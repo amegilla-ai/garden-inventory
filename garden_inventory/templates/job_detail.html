@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Job #{{ job.id }} - garden-inventory{% endblock %}
+{% block content %}
+<h1>Job #{{ job.id }} <span class="muted">({{ job.job_type }})</span></h1>
+
+<p>
+  <span class="status status-{{ job.status }}" id="job-status">{{ job.status }}</span>
+  <span id="job-message" class="muted">{{ job.message or '' }}</span>
+</p>
+
+{% if job.video_path %}<p class="muted"><code>{{ job.video_path }}</code></p>{% endif %}
+
+{% set running = job.status not in ('done', 'failed') %}
+{% if running %}
+<progress id="job-progress" max="1"
+          {% if job.stage_progress %}value="{{ job.stage_progress }}"{% endif %}></progress>
+{% endif %}
+
+{% if job.status == 'failed' %}
+<p class="error">{{ job.error or 'Job failed.' }}</p>
+<form action="/jobs/{{ job.id }}/retry" method="post">
+  <button type="submit">Retry from the failed stage</button>
+</form>
+{% elif job.status == 'queued' %}
+<form action="/jobs/{{ job.id }}/cancel" method="post">
+  <button type="submit">Cancel</button>
+</form>
+{% endif %}
+
+{% if attention is not none %}
+<section class="attention">
+  <h2>Attention</h2>
+  <ul class="counters">
+    <li><a href="/segments">{{ attention.segments }} segments to name</a></li>
+    <li><a href="/review">{{ attention.needs_review }} needs review</a></li>
+    <li><a href="/unknown">{{ attention.needs_id }} needs ID</a></li>
+  </ul>
+  <p>
+    <a class="cta" href="/review">Review and refine data</a>
+    <a class="cta" href="/runs/{{ job.run_id }}/render">Render annotated video</a>
+  </p>
+  {% if attention_total %}
+  <p class="warning" id="render-warning">
+    {{ attention_total }} item(s) still need attention. You can render now
+    anyway - unresolved items are simply left off the overlay.
+    <button type="button" onclick="this.parentElement.hidden=true">Dismiss</button>
+  </p>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if running %}
+<script>
+  // Live progress: the SSE stream emits one message per status change; a
+  // terminal status triggers a page reload to render the attention panel.
+  var es = new EventSource("/jobs/{{ job.id }}/events");
+  es.onmessage = function (e) {
+    var d = JSON.parse(e.data);
+    document.getElementById("job-status").textContent = d.status;
+    document.getElementById("job-message").textContent = d.message || "";
+    var bar = document.getElementById("job-progress");
+    if (bar && d.progress != null) bar.value = d.progress;
+    if (d.status === "done" || d.status === "failed") {
+      es.close();
+      location.reload();
+    }
+  };
+</script>
+{% endif %}
+{% endblock %}

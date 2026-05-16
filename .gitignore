@@ -1,0 +1,32 @@
+videos/
+plant-labels/
+data/
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+*.egg-info/
+
+# Pipeline scratch + outputs
+pipeline/outputs/
+pipeline/*/outputs/
+
+# Personal data - never publish. The whole experiments/ tree (recordings,
+# extracted frames, transcripts, raw LLM outputs) and pipeline/truth/
+# (ground truth with spoken phrases) derive from real garden videos.
+experiments/
+pipeline/truth/
+
+# Tests are local-only - the remote carries production code only
+# (decision 2026-05-16). Note: T-40's CI-runs-pytest is therefore not
+# possible as specced; CI could run ruff only.
+tests/
+
+# plant_list.txt - a generated report dump, not source
+plant_list.txt
+
+# Claude Code harness local state
+.claude/

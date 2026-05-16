@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Segments to name - garden-inventory{% endblock %}
+{% block content %}
+<h1>Segments to name</h1>
+
+<p class="muted">
+  These are spans of a walkthrough where the speaker had not yet named a zone.
+  Name each one to attribute its plants to a location.
+</p>
+
+{% if not segments %}
+<p>No unnamed segments. Every segment has a location.</p>
+{% else %}
+<datalist id="location-options">
+  {% for name in location_names %}<option value="{{ name }}">{% endfor %}
+</datalist>
+
+<table class="plants">
+  <thead>
+    <tr><th>Video</th><th>Timespan</th><th>Plants</th><th>Name this location</th></tr>
+  </thead>
+  <tbody>
+    {% for s in segments %}
+    <tr>
+      <td>{{ s.video_filename or 'run #' ~ s.run_id }}</td>
+      <td class="muted">
+        {{ '%.0f'|format(s.start_s or 0) }}s - {{ '%.0f'|format(s.end_s or 0) }}s
+      </td>
+      <td>{{ s.plant_count }}</td>
+      <td>
+        <form action="/segments/{{ s.id }}/name" method="post" class="inline-name">
+          <input type="text" name="location_name" list="location-options"
+                 placeholder="e.g. Greenhouse" required>
+          <button type="submit">Name</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

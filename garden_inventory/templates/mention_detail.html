@@ -1,0 +1,229 @@
+{% extends "base.html" %}
+{% block title %}Mention {{ m.id }} - garden-inventory{% endblock %}
+{% block content %}
+
+<nav class="mention-nav">
+  {% set q = ('?from=' ~ from_queue) if from_queue else '' %}
+  {% if prev_id %}<a id="prev-m" href="/mentions/{{ prev_id }}{{ q }}">&larr; Prev</a>{% endif %}
+  <span class="mention-pos">
+    mention {{ m.id }}{% if position %} ({{ position[0] }} of {{ position[1] }}){% endif %}
+  </span>
+  {% if next_id %}<a id="next-m" href="/mentions/{{ next_id }}{{ q }}">Next &rarr;</a>{% endif %}
+  {% if from_queue %}
+  <a class="back-link" href="/{{ from_queue }}">back to {{ from_queue }}</a>
+  {% endif %}
+</nav>
+
+<h1>"{{ m.spoken_text }}"</h1>
+
+<section>
+  <h2>Frame</h2>
+  {% if ts_ms is not none %}
+  <div class="frame-wrap">
+    <img class="frame-img" src="/frames/{{ m.run_id }}/{{ ts_ms }}"
+         alt="frame at {{ '%.1f'|format(m.video_ts_s) }}s">
+    {% if bbox %}
+    <div class="bbox"
+         style="left:{{ (bbox.x * 100)|round(2) }}%;
+                top:{{ (bbox.y * 100)|round(2) }}%;
+                width:{{ (bbox.w * 100)|round(2) }}%;
+                height:{{ (bbox.h * 100)|round(2) }}%;"></div>
+    {% endif %}
+  </div>
+  <p class="muted">
+    {% if bbox %}bounding box source: {{ bbox.source }}{% else %}no bounding box{% endif %}
+  </p>
+  {% else %}
+  <p class="muted">No timestamp - no frame for this mention.</p>
+  {% endif %}
+  <p>
+    <button type="button" disabled title="Bbox redraw lands in T-27a">
+      Redraw + re-identify
+    </button>
+  </p>
+</section>
+
+<section>
+  <h2>Transcript context</h2>
+  {% if segment %}
+  <p class="muted">
+    Segment {{ '%.0f'|format(segment.start_s or 0) }}s -
+    {{ '%.0f'|format(segment.end_s or 0) }}s
+    in {{ segment.location_name or 'an unnamed location' }}.
+    Mention spoken at {{ '%.1f'|format(m.video_ts_s) }}s.
+  </p>
+  {% else %}
+  <p class="muted">This mention has no segment.</p>
+  {% endif %}
+</section>
+
+<section>
+  <h2>Parse output</h2>
+  <dl class="taxonomy">
+    <dt>Forms</dt><dd>
+      {% set hit = [] %}
+      {% for k, v in forms.items() %}{% if v %}{{ hit.append(k) or '' }}{% endif %}{% endfor %}
+      {{ hit|join(', ') if hit else 'none' }}
+    </dd>
+    <dt>Reference</dt><dd>
+      deictic: {{ reference.get('is_deictic', false) }},
+      attach-to-previous: {{ reference.get('attach_to_previous', false) }}
+    </dd>
+    <dt>Count</dt><dd>{{ m.count if m.count is not none else '-' }}</dd>
+    <dt>Hedging</dt><dd>{{ m.hedging_text or '-' }}</dd>
+    <dt>Extraction confidence</dt>
+    <dd>{% if m.extraction_confidence is not none %}{{ '%.2f'|format(m.extraction_confidence) }}{% else %}-{% endif %}</dd>
+    <dt>Notes</dt><dd>{{ m.notes or '-' }}</dd>
+  </dl>
+</section>
+
+<section>
+  <h2>Candidates</h2>
+  {% if not candidates %}
+  <p class="muted">No candidates - the resolver found nothing to identify.</p>
+  {% else %}
+  {% for c in candidates %}
+  <div class="candidate{% if c.ordinal == 1 %} candidate-top{% endif %}">
+    <div class="candidate-head">
+      <strong>#{{ c.ordinal }} {{ c.display_name }}</strong>
+      {% if c.common_name %}<span class="muted">({{ c.common_name }})</span>{% endif %}
+      <span class="cand-score">{{ '%.2f'|format(c.score) }}</span>
+      {% if c.status %}<span class="status status-{{ c.status }}">{{ c.status }}</span>{% endif %}
+    </div>
+    <div class="slots">
+      {% for slot in ['text', 'image', 'garden_context'] %}
+      <span class="slot{% if c.slots_hit.get(slot) %} slot-hit{% endif %}">{{ slot }}</span>
+      {% endfor %}
+    </div>
+    {% if c.channel_evidence %}
+    <ul class="evidence">
+      {% for channel, value in c.channel_evidence.items() %}
+      <li>{{ channel }}: {{ '%.2f'|format(value) }}</li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="muted evidence">no channel evidence</p>
+    {% endif %}
+    {% if obs_id %}
+    {% if c.ordinal == 1 and obs_status == 'auto_confirm' %}
+    <p class="muted cand-action">confirmed identity</p>
+    {% else %}
+    <form method="post" action="/observations/{{ obs_id }}/pick-candidate"
+          class="cand-action">
+      <input type="hidden" name="candidate_id" value="{{ c.id }}">
+      {% if from_queue %}<input type="hidden" name="from" value="{{ from_queue }}">{% endif %}
+      <button type="submit">Pick this identity</button>
+    </form>
+    {% endif %}
+    {% endif %}
+  </div>
+  {% endfor %}
+  {% endif %}
+</section>
+
+{% if observation %}
+<section>
+  <h2>Edit observation</h2>
+  <form method="post" action="/observations/{{ obs_id }}/edit" class="obs-edit">
+    <label>Count
+      <input type="number" name="count" min="0" required
+             value="{{ observation.count }}">
+    </label>
+    <label>Extraction confidence
+      <input type="number" name="extraction_confidence" step="0.01"
+             min="0" max="1"
+             value="{% if observation.extraction_confidence is not none %}{{ observation.extraction_confidence }}{% endif %}">
+    </label>
+    <label>Identification confidence
+      <input type="number" name="identification_confidence" step="0.01"
+             min="0" max="1"
+             value="{% if observation.identification_confidence is not none %}{{ observation.identification_confidence }}{% endif %}">
+    </label>
+    <label>Timestamp (s)
+      <input type="number" name="timestamp_s" step="0.001" min="0"
+             value="{% if observation.timestamp_s is not none %}{{ observation.timestamp_s }}{% endif %}">
+    </label>
+    <label>Notes
+      <textarea name="notes" rows="3" maxlength="4000">{{ observation.notes or '' }}</textarea>
+    </label>
+    <button type="submit">Save changes</button>
+  </form>
+  <form method="post" action="/observations/{{ obs_id }}/delete"
+        class="obs-delete"
+        onsubmit="return confirm('Delete this observation? It is removed from the inventory but its history is kept.');">
+    <button type="submit" class="danger">Delete observation</button>
+  </form>
+</section>
+
+<section>
+  <h2>Change identity</h2>
+  <p class="muted">
+    Use this when none of the candidates above is right. Either pick an
+    existing plant or type a new identity - if you do both, the picked plant
+    wins.
+  </p>
+  <form method="post" action="/observations/{{ obs_id }}/reattribute"
+        class="obs-edit">
+    <label>Pick an existing plant
+      <select name="plant_id">
+        <option value="">- new identity below -</option>
+        {% for p in plant_options %}
+        <option value="{{ p.id }}">{{ p.label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Genus <input type="text" name="genus"></label>
+    <label>Species <input type="text" name="species"></label>
+    <label>Cultivar <input type="text" name="cultivar"></label>
+    <label>Common name <input type="text" name="common_name"></label>
+    <button type="submit">Change identity</button>
+  </form>
+</section>
+{% endif %}
+
+{% if cluster %}
+<section>
+  <h2>Discourse anchor</h2>
+  <p class="muted">
+    Cluster #{{ cluster.id }} - anchor <strong>{{ cluster.anchor }}</strong>,
+    strength {{ cluster.strength }}, {{ cluster.member_count }} member mention(s).
+  </p>
+</section>
+{% endif %}
+
+<section>
+  <h2>Raw artefacts</h2>
+  {% if m.reconsider_raw %}
+  <details>
+    <summary>reconsider LLM output</summary>
+    <pre>{{ m.reconsider_raw }}</pre>
+  </details>
+  {% endif %}
+  {% if plantnet_raw %}
+  <details>
+    <summary>PlantNet raw responses ({{ plantnet_raw|length }})</summary>
+    {% for p in plantnet_raw %}
+    <p class="muted">#{{ p.rank }} {{ p.latin_name }} ({{ '%.4f'|format(p.score) }})</p>
+    <pre>{{ p.raw_response }}</pre>
+    {% endfor %}
+  </details>
+  {% endif %}
+  {% if not m.reconsider_raw and not plantnet_raw %}
+  <p class="muted">No raw artefacts for this mention.</p>
+  {% endif %}
+</section>
+
+<script>
+  // Keyboard nav within the queue context: [ prev, ] next.
+  document.addEventListener("keydown", function (e) {
+    if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+    if (e.key === "[") {
+      var p = document.getElementById("prev-m");
+      if (p) location.href = p.href;
+    } else if (e.key === "]") {
+      var n = document.getElementById("next-m");
+      if (n) location.href = n.href;
+    }
+  });
+</script>
+{% endblock %}

@@ -1,0 +1,1058 @@
+# garden-inventory - Design
+
+> Status: APPROVED - amended as the build proceeds; see specs/journal.md for changes
+> Derived from `requirements.md`; last updated 2026-05-15
+> Every section references the REQ-### it satisfies.
+
+---
+
+## 1. High-level architecture
+
+Four categories of write:
+
+1. **Pipeline 1 - ingest & label** (background, async): produces inventory data, no video
+2. **Pipeline 2 - render** (background, async, user-triggered): produces annotated mp4 from current DB state
+3. **Pipeline 3 - compile** (background, async, user-triggered): concatenates existing rendered mp4s into one combined output, lossless
+4. **User updates** (synchronous HTTP): refine any field in the editor
+
+```
+Phone --upload--> +-------------------------+
+                  |  garden serve           |       +-----------------+
+                  |  (FastAPI + worker)     |       | jobs worker     |
+   editor POSTs ->|                         |------>|  - ingest       |
+   (sync writes,  |  - upload + queue       |       |  - render       |
+    recompute)    |  - dashboard / editor   |       |  - compile      |
+                  |  - SSE progress         |       +--------+--------+
+                  +------------+------------+                |
+                               |                             v
+                               v                  data/garden.db (SQLite)
+                        videos/                              ^
+                                                             |
+                                  plant-labels/<stem>-<render-id>.mp4
+                                  plant-labels/<name>-compilation.mp4
+                                                             ^
+                                                             |
+                              garden ingest / render / compile / worker (CLI)
+
+External services:
+  - PlantNet API (HTTPS)
+  - Local LLM via OpenAI-compatible HTTP (LLM_BASE_URL)
+  - Local VLM via OpenAI-compatible HTTP (VLM_BASE_URL, may equal LLM)
+```
+
+The web app is the primary interface (REQ-001, REQ-012, REQ-013, REQ-020, REQ-029, REQ-030, REQ-031). It serves the UI and runs a background worker that consumes the unified job queue. The CLI (`garden ingest`, `garden render`, `garden compile`, `garden worker`) is the scripting/debug path. Both share one Python package and one SQLite database.
+
+---
+
+## 2. Pipelines (REQ-001, REQ-020, REQ-029)
+
+Two pipelines, both run by the same background worker, distinguished by `jobs.job_type`.
+
+### 2a. Pipeline 1 - ingest & label
+
+Produces inventory data. Linear, non-blocking sequence. If a stage fails, the job and run are marked `failed` with the stage name and no inventory writes happen.
+
+```
+job status    stage                       input                              output                                       REQ
+------------- --------------------------- ---------------------------------- ------------------------------------------- ------
+queued                                    (job picked up by worker)
+transcribing  hash + transcribe           video path                         sha256, duration, segments                  002,010
+parsing       parse (LLM)                 transcript + segment index         mentions[] + location_events[],             003,004,035
+                                                                              aligned to segments by forward cursor
+locating      locate_in_frame (VLM)       mentions + video                   placements[{ts, bbox|null}]                 008
+validating    plantnet + gbif + wiki      mentions + video + placements      per-mention evidence channels               005,006,032
+                                                                              (PlantNet on the bbox crop; cached
+                                                                              via lookup_cache)
+resolving     resolve (LLM reconsider +   mentions + evidence + garden       candidates[] with score, slots_hit,         033,034,036,039,040
+              garden context)              context                            channel_evidence; status per top
+writing       write_inventory             everything                         DB rows                                     009,010,011,017,018,030
+done                                      (job complete, no video produced)
+```
+
+Determinism note: the `parse` stage is deterministic for a given transcript - the LLM returns byte-identical JSON across runs given fixed inputs. The `validating` and `resolving` stages are non-deterministic: PlantNet, Wikipedia, and the reconsider LLM all vary run-to-run (5pp top-1 swings have been observed in evaluation). This is expected; the candidate-and-status model absorbs the variation by routing borderline cases to the review queue (REQ-037).
+
+Segments where the LLM heard a name are linked to (or create) `locations` rows from the `location_events` stream during `parse` (exact normalised string match - no fuzzy logic, no suggested list). Segments with no spoken name keep `location_id = NULL` and surface in the dashboard's "segments to name" counter (REQ-007, REQ-012).
+
+### 2b. Pipeline 2 - render (user-triggered)
+
+Produces the annotated mp4. Reads current DB state at start.
+
+```
+job status   stage      input                                            output                                       REQ
+------------ ---------- ----------------------------------------------- ------------------------------------------ ------
+queued                  (render job created from web UI or CLI)
+rendering    render     run_id, current observations, placements,       plant-labels/<stem>-<render-id>.mp4         008,019,029
+                        location names, overlay options
+done                    (job complete; renders row inserted)
+```
+
+The render stage is a pure function of (source video, placements from ingest, current observations/locations at job start, overlay options). It does not call the LLM, VLM, or PlantNet. Multiple render jobs can coexist for one run; each writes a distinct output file referenced by a `renders` row.
+
+### 2c. Pipeline 3 - compile (user-triggered)
+
+Stitches existing rendered mp4s into one combined mp4. Reads no DB state beyond the `renders` rows it's concatenating.
+
+```
+job status   stage      input                                  output                                              REQ
+------------ ---------- ------------------------------------- -------------------------------------------------- ------
+queued                  (compile job created from web UI or CLI)
+compiling    concat     ordered list of render_ids            plant-labels/<name>-compilation.mp4 +              031
+                        + output_name                          compilations row + compilation_items rows
+done                    (job complete)
+```
+
+Implementation:
+1. Resolve render_ids -> output_path list (in `ordinal` order)
+2. Pre-check codec/resolution/framerate/audio consistency. Mismatch -> fail fast with which render and which attribute mismatched
+3. Write a temp `concat.txt` listing the inputs
+4. `ffmpeg -f concat -safe 0 -i concat.txt -c copy <output>`
+5. Insert `compilations` row + one `compilation_items` row per input
+
+No re-encoding, no label drawing, no DB changes beyond the two new rows. Near-instantaneous.
+
+### 2d. User updates (synchronous, not a pipeline)
+
+Editor POST routes run inline. Each handler updates the affected rows in one DB transaction and calls `recompute_inventory(affected_location_ids)` (and `recompute_presence(...)` where relevant) before returning. Not a job, not in the queue. See section 6 for routes.
+
+Each stage of either pipeline writes its raw output to the `runs` row's JSON columns before returning, so a `failed` retry can resume from a later stage by reusing prior outputs.
+
+---
+
+## 3. Data model (REQ-009)
+
+SQLite. Schema versioned with sequential SQL files in `migrations/`. Initial schema below.
+
+### Time conventions
+
+Two time domains, never mixed:
+
+- **`*_s` columns** (e.g. `start_s`, `end_s`, `timestamp_s`, `duration_s`) - REAL, seconds from the start of the source video. Used by all pipeline stages and ffmpeg.
+- **`*_at` columns** (e.g. `created_at`, `updated_at`, `started_at`, `imported_at`) - TEXT, ISO 8601 wall-clock (`YYYY-MM-DD HH:MM:SS.SSS`). Stored as TEXT per the [SQLite datetime convention](https://www.sqlite.org/lang_datefunc.html); sorts and compares correctly.
+
+### Segment alignment
+
+`location_segments` and `plant_observations` share the per-video seconds domain. An observation belongs to a segment when `start_s <= timestamp_s < end_s` (half-open interval). The pipeline computes this once at write time and denormalises `location_id` onto `plant_observations` for query speed; the segment table remains the source of truth.
+
+### videos
+```
+id              INTEGER PK
+sha256          TEXT UNIQUE NOT NULL
+filename        TEXT NOT NULL
+duration_s      REAL
+fps             REAL
+imported_at     TEXT (ISO8601)
+```
+
+### runs (REQ-010)
+```
+id              INTEGER PK
+video_id        INTEGER FK -> videos.id
+mode            TEXT CHECK (mode IN ('add_or_update','full_survey'))
+status          TEXT CHECK (status IN ('live','superseded','failed','in_progress'))
+started_at      TEXT
+completed_at    TEXT
+ingest_version  TEXT          -- code version for reproducibility
+transcript_json TEXT          -- raw transcript (audit, read-only per REQ-013)
+notes           TEXT
+```
+Index: (video_id, status), (started_at desc).
+
+### locations
+```
+id              INTEGER PK
+name            TEXT NOT NULL                 -- display form, e.g. "Greenhouse"
+normalised_name TEXT UNIQUE NOT NULL          -- lowercase trim, e.g. "greenhouse" - used for dedup
+created_at      TEXT
+```
+Not seeded. Rows are created by the pipeline (when the LLM hears a name) or by the user (rename / manual add). Lookup by normalised name only - no fuzzy matching.
+
+### location_segments (REQ-004, REQ-007)
+```
+id              INTEGER PK
+run_id          INTEGER FK -> runs.id
+start_s         REAL
+end_s           REAL
+ordinal         INTEGER       -- 1-based position in the video, for placeholder labels
+location_id     INTEGER FK -> locations.id NULL  -- populated if LLM heard a name; else NULL until edited
+```
+Placeholder display when `location_id IS NULL`: `Location {ordinal} @ {MM:SS of start_s}`.
+
+### mentions (REQ-003, REQ-035)
+```
+id                       INTEGER PK
+run_id                   INTEGER FK -> runs.id
+segment_id               INTEGER FK -> location_segments.id NULL  -- forward-cursor alignment; NULL when alignment failed
+spoken_text              TEXT NOT NULL
+forms                    TEXT NOT NULL    -- JSON: {binomial_phrase, single_token_phrase, common_name_phrase, cultivar_phrase}
+count                    INTEGER NULL
+hedging_text             TEXT NULL
+notes                    TEXT NULL
+reference                TEXT NOT NULL    -- JSON: {is_deictic, attach_to_previous}
+contains_identity_claim  INTEGER NOT NULL -- 0/1
+extraction_confidence    REAL CHECK (extraction_confidence BETWEEN 0 AND 1)
+video_ts_s               REAL NULL
+ordinal                  INTEGER NOT NULL -- order within run, drives discourse memory
+created_at               TEXT
+```
+One row per parse mention. The resolver reads this table and writes `candidates`. The LLM never emits timestamps; `video_ts_s` is derived from the aligned segment (REQ-035).
+
+### location_events (REQ-004)
+```
+id              INTEGER PK
+run_id          INTEGER FK -> runs.id
+segment_id      INTEGER FK -> location_segments.id NULL
+spoken_text     TEXT NOT NULL    -- verbatim phrase where the speaker named a zone
+name            TEXT NULL        -- verbatim zone name; the parser always sets it,
+                                 -- NULL is reserved for a future manual-segment flow
+hedging_text    TEXT NULL        -- uncertainty phrase about the location, if any
+kind            TEXT CHECK (kind IN ('movement_cue','name_only','both'))
+video_ts_s      REAL NULL        -- aligned timestamp; location_segments boundaries derive from this
+ordinal         INTEGER NOT NULL
+created_at      TEXT
+```
+Columns mirror the parse-stage `LocationEvent` (`spoken_text`, `name`, `hedging_text`, aligned `video_ts_s`). The parser only emits an event when the speaker names a zone, so `kind` is `name_only` in practice; `movement_cue` is reserved (see section 5.3).
+
+### candidates (REQ-033, REQ-034)
+```
+id                INTEGER PK
+mention_id        INTEGER FK -> mentions.id
+ordinal           INTEGER NOT NULL  -- 1 = top by score within the mention
+genus             TEXT NOT NULL
+species           TEXT NULL
+cultivar          TEXT NULL
+common_name       TEXT NULL
+score             REAL NOT NULL     -- weighted-evidence + multi-slot bonus
+slots_hit         TEXT NOT NULL     -- JSON: {"text":bool,"image":bool,"garden_context":bool}
+channel_evidence  TEXT NOT NULL     -- JSON: {"llm_extract":0.85,"plantnet":0.42, ...}
+status            TEXT NULL CHECK (status IN ('auto_confirm','needs_review','needs_id'))
+                                    -- populated on the top (ordinal=1) row only
+created_at        TEXT
+```
+UNIQUE (mention_id, ordinal). Multiple candidates per mention; only the top one carries a `status`. The top candidate is denormalised onto `plant_observations.plant_id` for query speed.
+
+### discourse_clusters (REQ-036)
+```
+id                INTEGER PK
+run_id            INTEGER FK -> runs.id
+anchor_genus      TEXT NULL
+anchor_species    TEXT NULL
+anchor_cultivar   TEXT NULL
+member_mention_ids TEXT NOT NULL   -- JSON array of mention.id
+normalised_forms  TEXT NOT NULL    -- JSON array of glue-stripped surface forms
+phonetic_codes    TEXT NOT NULL    -- JSON array of Double Metaphone codes
+anchor_strength   TEXT NOT NULL CHECK (anchor_strength IN ('tentative','supported','stable','canonical'))
+created_at        TEXT
+updated_at        TEXT
+```
+Per-run, rebuilt on resolve. `supported` and above are surfaced to downstream mentions as one channel of the garden-context slot.
+
+### known_corrections (REQ-040)
+```
+id                INTEGER PK
+spoken_normalised TEXT NOT NULL     -- glue-stripped lowercase surface form
+phonetic_code     TEXT NOT NULL     -- Double Metaphone, same algorithm as discourse
+chosen_genus      TEXT NOT NULL
+chosen_species    TEXT NULL
+chosen_cultivar   TEXT NULL
+count             INTEGER NOT NULL DEFAULT 1
+first_seen_at     TEXT NOT NULL
+last_used_at      TEXT NOT NULL
+UNIQUE (spoken_normalised, phonetic_code, chosen_genus, chosen_species, chosen_cultivar)
+```
+Cross-run memory of user corrections. Written whenever the user picks a non-top candidate, types a different name, or accepts a PlantNet result after redrawing the bbox. Read by the resolver as the `known_corrections` channel in the garden-context slot.
+
+### known_genera (view, REQ-039)
+```sql
+CREATE VIEW known_genera AS
+  SELECT DISTINCT p.genus
+  FROM plants p
+  JOIN plant_observations o ON o.plant_id = p.id
+  WHERE o.status != 'superseded';
+```
+A view, not a table. Whatever the user has approved into their garden inventory shows up here. Read by the resolver as the `known_genera` channel in the garden-context slot.
+
+### lookup_cache (REQ-032)
+```
+channel    TEXT NOT NULL CHECK (channel IN ('gbif','wikipedia'))
+query      TEXT NOT NULL
+response   TEXT NOT NULL    -- JSON
+fetched_at TEXT NOT NULL
+PRIMARY KEY (channel, query)
+```
+Survives across runs. Resolver short-circuits to cached responses. No TTL in v1; manual invalidation by deleting rows.
+
+### plants
+```
+id              INTEGER PK
+genus           TEXT NOT NULL
+species         TEXT          -- NULL when only genus is known
+cultivar        TEXT          -- NULL when no cultivar identified
+common_name     TEXT
+created_at      TEXT
+UNIQUE (genus, species, cultivar)  -- treat NULL as distinct value via COALESCE
+```
+
+Derived display values (computed in queries / models):
+- `rank`: `cultivar` if cultivar not null, else `species` if species not null, else `genus`
+- `display_name`:
+  - cultivar known: `Genus species 'Cultivar'` (or `Genus 'Cultivar'` if species null)
+  - species known: `Genus species`
+  - genus only: `Genus sp.`
+
+Merge logic (REQ-013) collapses duplicate `plants` rows by user choice (e.g. `Tulipa sp.` merging into `Tulipa gesneriana 'Apeldoorn'`), re-pointing all `plant_observations.plant_id` FKs to the surviving row. The merge is recorded in a `plant_merges` audit table so it can be reversed.
+
+### plant_observations (REQ-009, REQ-011, REQ-017, REQ-018, REQ-033, REQ-037)
+```
+id                        INTEGER PK
+run_id                    INTEGER FK -> runs.id
+mention_id                INTEGER FK -> mentions.id NULL    -- NULL for manual-add observations
+plant_id                  INTEGER FK -> plants.id           -- top candidate, denormalised from candidates
+location_id               INTEGER FK -> locations.id
+count                     INTEGER NOT NULL
+timestamp_s               REAL          -- in the source video
+source                    TEXT CHECK (source IN ('transcript','plantnet','manual'))
+status                    TEXT CHECK (status IN (
+                              'auto_confirm','needs_review','needs_id',
+                              'not_seen_this_run','superseded'))
+extraction_confidence     REAL CHECK (extraction_confidence BETWEEN 0 AND 1)
+identification_confidence REAL CHECK (identification_confidence BETWEEN 0 AND 1)
+hedging_text              TEXT          -- raw spoken phrase that drove extraction_confidence
+notes                     TEXT          -- free-form, max 4000 chars, nullable
+created_at                TEXT
+```
+Index: (location_id, plant_id), (run_id), (status), (mention_id). FTS index on `notes` (and join to `plants.common_name` / display) for search.
+
+`status` is set by the resolver from the top candidate (REQ-033) and is the field that routes observations into the three-tier editor UX (REQ-037). `not_seen_this_run` and `superseded` are inventory-layer states applied by `recompute_inventory` (REQ-011), orthogonal to the resolver statuses.
+
+### plantnet_candidates (REQ-005, REQ-013)
+```
+id              INTEGER PK
+observation_id  INTEGER FK -> plant_observations.id
+mention_id      INTEGER FK -> mentions.id NULL  -- populated when resolver wrote it; NULL for manual-only flows
+rank            INTEGER       -- 1 = top
+latin_name      TEXT
+common_name     TEXT
+score           REAL
+raw_response    TEXT          -- full API response for that candidate (read-only)
+bbox_source     TEXT CHECK (bbox_source IN ('original','manual_redraw')) DEFAULT 'original'
+is_selected     INTEGER       -- 0/1, exactly one per observation among non-superseded rows
+superseded_at   TEXT NULL     -- set when a redraw replaces this candidate set
+```
+Editor bbox-redraws (REQ-005, REQ-013) do not delete history: they insert a new set of rows with `bbox_source='manual_redraw'` and stamp the prior set's `superseded_at`. The "active" candidate list is `WHERE superseded_at IS NULL`.
+
+### plantnet_quota (REQ-006)
+```
+date_utc        TEXT PK       -- YYYY-MM-DD
+requests_made   INTEGER DEFAULT 0
+```
+
+### plantnet_queue (REQ-006)
+```
+id              INTEGER PK
+mention_id      INTEGER FK -> mentions.id NULL            -- set for ingest-time quota overflow
+observation_id  INTEGER FK -> plant_observations.id NULL  -- set for editor-redraw quota overflow
+frame_path      TEXT
+queued_at       TEXT
+processed_at    TEXT NULL
+```
+Ingest-time PlantNet runs per mention (observations do not exist yet), so an
+ingest overflow row carries `mention_id`. Editor bbox-redraws (REQ-005) act on
+an existing observation, so those carry `observation_id`. Exactly one is set.
+
+### plant_presence (REQ-017, REQ-041)
+Derived view, recomputed on every ingest and on demand:
+```
+plant_id, location_id, first_seen, last_seen, last_seen_run_id,
+presence ENUM('visible','not_visible_this_season','possibly_gone','dormant','archived')
+is_dormant_tagged BOOLEAN     -- user flag, sticky; presence stays at 'dormant'
+is_archived_tagged BOOLEAN    -- user flag, sticky; presence stays at 'archived'
+removed_on TEXT NULL          -- user-supplied date for archived; null otherwise
+```
+Materialised as a real table for query speed; updated by a single function `recompute_presence(location_ids=None)`. User-tagged states (`dormant`, `archived`) are sticky: `recompute_presence` leaves them alone unless a new positive observation triggers an un-archive prompt (REQ-041).
+
+### inventory_state (REQ-010, REQ-011)
+Materialised view of "current truth" per (location, plant):
+```
+location_id, plant_id, count, confidence, source_run_id, manual_override BOOLEAN
+```
+Rebuilt by `recompute_inventory(location_ids)` whenever:
+- A run is added, superseded, or deleted
+- A manual edit is made
+- Mode-specific merge logic runs (see section 5)
+
+This is the single source of truth the dashboard reads from. The DB is normalised; this is a denormalised cache.
+
+### count_conflicts (REQ-011 add_or_update, REQ-013)
+```
+id              INTEGER PK
+location_id     INTEGER FK
+plant_id        INTEGER FK
+existing_count  INTEGER
+new_count       INTEGER
+new_run_id      INTEGER FK -> runs.id
+created_at      TEXT
+resolved_at     TEXT NULL
+resolution      TEXT CHECK (resolution IN ('keep_existing','accept_new','custom'))
+custom_count    INTEGER NULL
+```
+
+### placements (REQ-008, REQ-013)
+```
+id              INTEGER PK
+mention_id      INTEGER FK -> mentions.id UNIQUE          -- written by the locate stage
+observation_id  INTEGER FK -> plant_observations.id UNIQUE -- back-filled by write_inventory
+timestamp_s     REAL              -- denormalised for fast render queries
+bbox_x          REAL NULL         -- 0..1 normalised, top-left origin
+bbox_y          REAL NULL
+bbox_w          REAL NULL
+bbox_h          REAL NULL
+vlm_confidence  REAL NULL         -- VLM's reported confidence for the bbox
+vlm_label       TEXT NULL         -- VLM's own name for the boxed plant
+vlm_match_level TEXT NULL         -- species|common|prominent|none - how the box
+                                  -- was chosen; 'prominent' = no match to the
+                                  -- named plant, the VLM boxed the most
+                                  -- prominent plant instead
+vlm_alternatives TEXT NULL        -- JSON list of other plausible identifications
+source          TEXT CHECK (source IN ('vlm','fallback','manual'))
+                                  -- vlm = computed during locating stage
+                                  -- fallback = bbox null, render uses bottom-third
+                                  -- manual = user dragged in editor
+created_at      TEXT
+updated_at      TEXT
+```
+`vlm_label` / `vlm_match_level` / `vlm_alternatives` preserve the VLM's own
+identification output (capture only - no stage or resolver behaviour depends on
+them). They make a prominent-fallback box distinguishable from a real match.
+One row per mention. The `locating` stage runs on mentions (observations do not
+exist until `write_inventory`), so it writes `mention_id`; `write_inventory`
+then back-fills `observation_id`. Editable by the user in the editor (drag the
+label, or revert to fallback).
+
+### renders (REQ-008, REQ-019, REQ-029)
+```
+id              INTEGER PK
+run_id          INTEGER FK
+output_path     TEXT
+overlay_stats   TEXT          -- {fields, position, scope} - settings, not labels
+label_style     TEXT          -- {fade_s, font, label_text_format} - settings
+created_at      TEXT
+```
+
+Per-render label data is captured in `render_labels` (next table), normalised rather than as a JSON blob.
+
+### render_labels (REQ-008, REQ-029)
+```
+id              INTEGER PK
+render_id       INTEGER FK -> renders.id
+observation_id  INTEGER FK -> plant_observations.id NULL  -- null if observation later deleted
+ordinal         INTEGER       -- order within the render
+timestamp_s     REAL          -- frozen at render time
+bbox_x, bbox_y, bbox_w, bbox_h  REAL NULL  -- frozen at render time
+display_name    TEXT          -- frozen label text as drawn
+common_name     TEXT          -- frozen label text as drawn
+location_name   TEXT          -- frozen location name as drawn (placeholder if unnamed at render time)
+```
+One row per drawn label per render. Written by the render stage as it builds the filter graph. Makes old renders fully describable via SQL even after the inventory is edited.
+
+### plant_merges (REQ-013)
+```
+id              INTEGER PK
+surviving_id    INTEGER FK -> plants.id
+merged_id       INTEGER FK -> plants.id   -- the row that was deleted
+merged_snapshot TEXT          -- JSON snapshot of merged_id row pre-delete (for reverse)
+created_at      TEXT
+reversed_at     TEXT NULL
+```
+
+### jobs (REQ-020, REQ-029, REQ-031)
+```
+id              INTEGER PK
+run_id          INTEGER FK -> runs.id NULL  -- set once run row exists (ingest); required for render; null for compile
+video_path      TEXT                        -- ingest only; absolute or relative to VIDEOS_DIR
+job_type        TEXT CHECK (job_type IN ('ingest','render','compile'))
+mode            TEXT CHECK (mode IN ('add_or_update','full_survey')) NULL  -- ingest only; see REQ-011
+render_opts     TEXT          -- JSON for render: overlay stats, label style, fade duration
+compile_opts    TEXT          -- JSON for compile: {render_ids:[...], output_name}
+status          TEXT CHECK (status IN (
+                  'queued',
+                  'transcribing','parsing','locating','validating','resolving','writing',
+                  'rendering','compiling',
+                  'done','failed'))
+                  -- one status per pipeline stage; ingest runs them in order
+stage_progress  REAL          -- 0..1 for current stage
+message         TEXT          -- human-readable current stage detail
+error           TEXT          -- populated if status='failed'
+created_at      TEXT
+updated_at      TEXT
+started_at      TEXT NULL
+completed_at    TEXT NULL
+```
+Index: (status, created_at), (run_id), (job_type, status).
+
+### compilations (REQ-031)
+```
+id              INTEGER PK
+output_path     TEXT NOT NULL
+created_at      TEXT
+notes           TEXT
+```
+
+### compilation_items (REQ-031)
+```
+id              INTEGER PK
+compilation_id  INTEGER FK -> compilations.id
+render_id       INTEGER FK -> renders.id
+ordinal         INTEGER NOT NULL    -- order in the concatenated output
+UNIQUE (compilation_id, ordinal)
+```
+
+---
+
+## 4. Inventory computation (REQ-010, REQ-011)
+
+State is always derivable from `{live runs ordered by completed_at} + {manual edits}`.
+
+`write_inventory` (stage 6 of ingest, §5.8) has already turned each run's resolved mentions into `plant_observations` rows - one observation per timestamped mention, each with its own count. `recompute_inventory` consumes those observation rows; it does not read mentions. Algorithm:
+
+```python
+def recompute_inventory(location_ids):
+    for loc in location_ids:
+        clear inventory_state for loc
+        clear unresolved count_conflicts for loc
+        for run in live_runs_touching(loc) ordered by completed_at:
+            # Sum this run's observation counts per plant. A walkthrough
+            # enumerates groups ("three Callitris" ... "five more"); each
+            # mention is its own observation and they add up. A null
+            # observation count counts as 1.
+            run_totals = sum(coalesce(obs.count, 1)) group by obs.plant_id
+                         over this run's non-superseded observations in loc
+            if run.mode == 'full_survey':
+                mark prior-seen-but-not-in-run plants as 'not_seen_this_run'
+                replace inventory_state[loc] entirely with run_totals
+            else:  # add_or_update
+                for (plant_id, total) in run_totals:
+                    # Latest run wins: upsert the run's total, replacing any
+                    # earlier run's total for this (plant, loc). Re-ingesting
+                    # the same video does not double-count.
+                    inventory_state[loc][plant_id] = total
+                # plants from earlier runs not in this run are left alone
+        apply manual edits for loc (overwrite count/species/etc.)
+    recompute_presence(location_ids)
+```
+
+A differing count between runs is **not** a conflict - latest-run-wins resolves it (REQ-011). `recompute_inventory` does not write `count_conflicts` rows. The table is retained, empty, in case a later feature needs a user-reconciliation prompt; the unresolved-rows clear above keeps recompute idempotent regardless.
+
+Why a materialised state table rather than computing on every dashboard read: with multiple runs and seasonal data the joins get expensive on phone-over-Tailscale. A recompute is cheap (typically <1s for a small garden) and only runs on mutation.
+
+When a run is superseded (REQ-010), `recompute_inventory` runs for every location that run touched.
+
+---
+
+## 5. Stage details
+
+### 5.1 hash + transcribe (REQ-002)
+
+- Transcriber: **whisper-timestamped** (openai-whisper plus DTW on the model's cross-attention weights for accurate per-word timestamps). Chosen in experiment E-14 - whisper.cpp's word offsets drift ~1s over a long file and misplace mention frames; whisper-timestamped put 11/12 mention frames on the right plant. Runs in PyTorch, uses the GPU when available (no CTranslate2, so no ARM64/Blackwell wheel problem). The app stage wraps `pipeline/transcribe/run.py`.
+- Model from `WHISPER_MODEL` (default `ggml-large-v3-turbo.bin`); `whisper_model_name()` maps it to the openai checkpoint name (`large-v3`).
+- Decoding: `condition_on_previous_text=False` - otherwise a repeated utterance ("I'm not sure what that is" twice) is suppressed as a repetition loop and a real mention is lost. `detect_disfluencies=True` keeps hesitations; the `[*]` marker tokens it emits are stripped - the gaps between the real words carry the pause signal.
+- Output: `segments` (sentence-sized, rebuilt from the word stream, for the LLM prompt) plus the per-word `words` list with start/end times (for parse's frame alignment and pause detection).
+- Stored as JSON in `runs.transcript_json`.
+
+### 5.2 parse (REQ-003, REQ-004, REQ-035)
+
+Single LLM call. OpenAI-compatible chat completion against `LLM_BASE_URL`.
+
+The LLM is given an indexed segment-level transcript and returns two streams: `mentions` and `location_events`. It does **not** identify plants (that is the resolver's job) and it does **not** emit timestamps (alignment is post-processed).
+
+Mentions follow the additive `forms` schema:
+
+```
+{
+  spoken_text,
+  forms: {
+    binomial_phrase, single_token_phrase,
+    common_name_phrase, cultivar_phrase
+  },              // multiple may be true
+  count,          // per the count rubric (REQ-003), null when vague/referential/bare
+  hedging_text,   // raw phrase that drove extraction_confidence
+  notes,
+  reference: { is_deictic, attach_to_previous },
+  contains_identity_claim,                            // false for descriptor-only utterances
+  extraction_confidence,                              // hedging-based
+  segment_hint                                        // the segment text/index the LLM observed
+}
+```
+
+Location events:
+
+```
+{
+  spoken_text,    // verbatim phrase where the speaker named a zone
+  name,           // verbatim zone name
+  hedging_text,   // uncertainty phrase about the location, or null
+  segment_hint
+}
+```
+
+The parser emits a location event only when the speaker explicitly names a zone (see section 5.3); `kind` is `name_only` in practice.
+
+Prompts are version-controlled at `pipeline/prompts/parse.md`. The legacy single-stage prompt at `prompts/extract.md` is retained for reference only and is not used in production.
+
+After the LLM call, `pipeline/parse.py` walks a forward cursor over the indexed transcript and binds each mention / event to the segment whose text contains its `spoken_text` (REQ-035). The cursor never rewinds within a run. Mentions whose spoken text cannot be located forward of the cursor are retained with `segment_id = NULL` and a parse warning; they still flow into the resolver but lose any timestamp-derived placement.
+
+The timestamp itself comes from the transcript's word-level timings. `build_indexed_transcript` builds a parallel per-character time map by walking the `words` list - each character inherits the audio start time of the word it belongs to. The forward cursor returns the time of the character where the match begins, so `video_ts_s` is the moment the matched phrase was actually spoken. (A no-`words` transcript falls back to per-segment character interpolation, but a `-dtw` whisper run always provides `words`.)
+
+Output is validated with Pydantic. On parse failure, the LLM is retried once with a stricter "fix this JSON" prompt. If still failing, the run is marked `failed`.
+
+The parse stage is deterministic for a given transcript and prompt (verified: byte-identical mentions JSON across repeated runs of E-12).
+
+### 5.3 link_locations (REQ-004, REQ-007)
+
+Runs inline as part of the parse stage's persistence step. No worker pause, no user prompt. Reads from the `location_events` stream emitted by parse.
+
+The promoted parse prompt emits a `location_event` only when the speaker
+explicitly names a zone ("Movement without a zone name is NOT an event") - so
+every event carries a name. Segments are built from the event timestamps:
+
+1. Events are taken in `ordinal` order; each event's aligned `ts` starts a
+   `location_segments` row that runs until the next event's `ts` (or video
+   end). The segment's `location_id` is resolved from the event name: normalise
+   (lowercase trim, strip leading articles like "the"), look up `locations` by
+   `normalised_name`, link if found, else create a `locations` row with
+   `name = name.title()` and link.
+2. If the first event's `ts` is greater than 0, the span `[0, first_event_ts)`
+   becomes a `location_segments` row with `location_id = NULL` - plants
+   mentioned before any zone was named. It shows up as `Location N @ MM:SS` in
+   the editor's "Segments to name" view (T-21). If the speaker never names a
+   zone, the whole run is one such unnamed segment.
+
+So an unnamed segment is a *gap before naming*, not a `movement_cue` event -
+the parser does not emit nameless events. The `kind='movement_cue'` enum value
+on `location_events` is unused by the current parser; retained for a possible
+future manual-segment flow.
+
+No suggested list, no fuzzy matching. Two strings differ -> two locations. The user merges them in the editor if they meant the same place. Same merge mechanism as plant merges (REQ-013).
+
+### 5.4 validate (REQ-005, REQ-006, REQ-032)
+
+Builds per-mention evidence channels in parallel. Three callouts per mention; all results cached via `lookup_cache` (GBIF/Wikipedia) or `plantnet_candidates` (PlantNet).
+
+Validate runs *after* locate (section 5.6), so the per-mention `placements` bbox is available - PlantNet identifies the bbox crop, not the whole frame.
+
+For each mention with a video timestamp:
+1. **PlantNet (image slot)** - extract 3 frames around `video_ts_s` via `ffmpeg`, pick the sharpest by Laplacian variance. Crop that frame to the mention's `placements` bbox (a greenhouse frame holds many plants and PlantNet identifies the most prominent; the VLM bbox isolates the plant the speaker named). A mention with only a `fallback` placement (null bbox) sends the full frame - locate never blocks, so a missing box degrades gracefully. POST the crop to `https://my-api.plantnet.org/v2/identify/all?api-key=...` with image + `organs=auto`. Filter results to top 60% by confidence (keep candidates whose score >= 0.6 * top_score). Parse `scientificName` into `genus`/`species`. Insert `plantnet_candidates` rows; the top one is marked `is_selected=1` provisionally (the resolver may demote it later).
+2. **GBIF (text slot)** - for each `forms` slot the LLM populated (binomial, single-token, common-name, cultivar), query `https://api.gbif.org/v1/species/match`. Store match status, GBIF confidence, and canonical name in `lookup_cache`.
+3. **Wikipedia (text slot)** - page lookup for the same surface forms. Store hit/no-hit, page title, and any infobox-derived binomial in `lookup_cache`.
+
+All three run for every timestamped mention regardless of `contains_identity_claim` - the validate stage is signal-gathering, not gating.
+
+Rate limit (REQ-006):
+- Before stage runs, count timestamped mentions, check `plantnet_quota` for today.
+- If `requests_made + needed > 500`, write excess to `plantnet_queue`, log a warning.
+- Editor-triggered bbox-redraw re-runs (REQ-005) count against the same quota and queue.
+- The worker drains the queue first on next invocation.
+- Quota row is incremented per actual API call (handles partial-day quota use).
+
+### 5.4a garden context: discourse memory + known-genera + known-corrections (REQ-036, REQ-039, REQ-040)
+
+The garden-context slot has three channels. All are gathered before scoring.
+
+**Discourse memory (within-run, REQ-036)**
+
+Built incrementally as the resolver walks mentions in `ordinal` order. Lives in `pipeline/discourse.py`.
+
+Normalisation: strip leading/trailing glue tokens ("the", "a", "those", "another", filler words). The resulting surface form is what feeds the phonetic clusterer.
+
+Clustering: Double Metaphone on the normalised form. Mentions whose phonetic code matches an existing cluster's codes are added as members. New codes start a new cluster.
+
+Anchor strength is recomputed after each membership change:
+- `tentative` - one member, any confidence.
+- `supported` - any resolved member at `identification_confidence >= 0.7`.
+- `stable` - 2+ members agreeing on identity with at least one at `>= 0.7`, OR 3+ members at any `>= 0.5`.
+- `canonical` - `stable` plus structured-DB confirmation (GBIF or Wikipedia agrees with the cluster identity).
+
+The resolver consumes anchors at strength `supported` and above for downstream mentions. Anchor identity feeds the candidate list via the `discourse` channel of the garden-context slot. Deictic mentions (`reference.is_deictic = true`) preferentially inherit from the most recent stable anchor.
+
+The relaxed `supported` rule (any resolved member at >= 0.7, not requiring a structured-DB match) was the result of a feedback iteration during E-12: stricter rules left too many follow-up mentions without an anchor. See journal (2026-05-14).
+
+**Known-genera membership (cross-run, REQ-039)**
+
+Source: `known_genera` view. The resolver checks each candidate's genus against the set. Hits add a small contribution to the candidate's garden-context slot. Membership is binary; there is no "more confirmed = bigger boost". A genus is either in the user's garden or not.
+
+This is a tiebreaker, not a promoter. It cannot lift a candidate above the speaker's specificity ceiling. If two candidates score equally on text and image evidence and one's genus is known to the garden, the known one wins the tie.
+
+**Known-corrections memory (cross-run, REQ-040)**
+
+Source: `known_corrections` table. The resolver looks up each mention by `(spoken_normalised, phonetic_code)`. Matches contribute to the garden-context slot proportionally to `count`:
+- 1 correction: small contribution (hint).
+- 2 corrections: stronger.
+- 3+: strong; the corrected identity becomes the canonical mapping in this user's vocabulary for that surface form.
+
+Correction events are recorded by the editor when the user picks a non-top candidate, types a different name, or accepts a redraw result. Pruning is done in the editor at `/known-corrections`.
+
+A first-time auto-apply of a strong correction still routes the observation through `needs_review` so the user sees that the correction fired and can override.
+
+### 5.5 resolve (REQ-033, REQ-034)
+
+The resolver is the heart of the new pipeline. For each mention, it produces an ordered list of candidate identities and a top-row `status` that routes the observation to one of the three editor tiers.
+
+Lives in `pipeline/resolve.py`. Reads `mentions`, validate-stage outputs (PlantNet candidates + cached GBIF/Wikipedia), the in-flight discourse memory, `known_genera`, and `known_corrections`. Writes `candidates`.
+
+All validate-stage evidence reaches the resolver through the **database**, not through files. The resolve stage wrapper reads `plantnet_candidates` (joined on `mention_id`) and `lookup_cache`, and supplies them to `pipeline/resolve.run()` as in-memory data. `pipeline/resolve.py`'s `e03_dir` file path (`scores.csv` + `frames/`) exists only for the standalone experiment harness; the app layer never uses it. The DB is the single runtime source of truth for every stage handoff.
+
+Candidate sources (channels):
+- `llm_extract` - the original parse-stage identity claim, if any.
+- `llm_reconsider` - a second LLM pass that revisits the mention with all collected evidence (see below).
+- `peel_and_validate` - tokens peeled off the spoken text and individually validated against GBIF (e.g. "Acer palmatum Bloodgood" peeled to {Acer, palmatum, Bloodgood}).
+- `wikipedia` - top page hit and any infobox-derived binomial.
+- `gbif_fuzzy` - GBIF fuzzy match results.
+- `plantnet` - top PlantNet candidates above floor.
+- `discourse` - identity inherited from a supported/stable/canonical anchor in the current run.
+- `known_genera` - candidate's genus is present in the user's live inventory (REQ-039).
+- `known_corrections` - the mention's surface form matches a recorded user correction (REQ-040).
+
+Slot map:
+- `text` slot (correlated, share the LLM's parse): `llm_extract`, `llm_reconsider`, `peel_and_validate`, `wikipedia`, `gbif_fuzzy`.
+- `image` slot (independent of the LLM): `plantnet`.
+- `garden_context` slot (partially independent, captures what the user has already told the system): `discourse` (within-run), `known_genera` (cross-run), `known_corrections` (cross-run).
+
+Scoring (per candidate identity):
+1. Sum weighted channel evidence within each slot. Weights are uniform within slot in v1 (tuneable). Each channel contributes its native score (PlantNet score, GBIF confidence, Wikipedia 0/1, LLM extraction_confidence, etc.).
+2. Apply multi-slot bonus: `+0.10` for a second slot hit, `+0.05` for a third.
+3. Total is the candidate's `score`. Clipped to `[0, 1]`.
+
+Status assignment (top candidate only):
+- `auto_confirm` if `score >= AUTO_CONFIRM_SCORE_MULTI` (default 0.80, multi-slot) or `score >= AUTO_CONFIRM_SCORE_SOLO` (default 0.90, single slot), AND no image-text disagreement at genus level.
+- `needs_review` if `score >= REVIEW_FLOOR` (default 0.30), or if image-text disagreement exists at any score.
+- `needs_id` otherwise.
+
+The image-text disagreement rule is load-bearing: if text channels converge on `Geranium` but PlantNet top is `Pelargonium`, the observation must hit the review queue even when the text-slot score is high. PlantNet is the only signal that does not flow through the LLM's parse decision.
+
+Reconsider (REQ-034) is a second LLM pass. Whether it fires is decided by
+`should_reconsider()` in `pipeline/resolve.py`, gated by three code constants
+(`RECONSIDER_SKIP_CONFIDENCE` 0.75, `RECONSIDER_LOW_CONFIDENCE` 0.5,
+`RECONSIDER_PLANTNET_STRONG` 0.6). When it fires, the prompt branches on
+whether the prior answer had a genus:
+- `pipeline/prompts/reconsider.md` - non-null prior (LLM previously named a plant). Confirm / refine / escape decision with burden-of-proof framing.
+- `pipeline/prompts/reconsider_null.md` - null prior (LLM emitted no identity). The prompt allows lifting the null only through one of three escalation paths; the thresholds for these live in the prompt text, not in code constants:
+  - Path 1 (structured): a GBIF EXACT match or an unambiguous Wikipedia P225 link for the spoken form.
+  - Path 2 (visual): PlantNet top-1 >= 0.75 commits genus + species; top-1 >= 0.6 with two of the top-3 sharing a genus commits genus only.
+  - Path 3 (discourse): a `stable` or `canonical` anchor in `prior_local_resolutions` matching the mention's surface-form family.
+  - If none apply the prompt returns `keep_null`.
+
+Anti-abstention rule in Mode B: global ambiguity is not by itself a reason to return null. The resolver still ranks candidates and assigns a status; uncertainty is the editor's problem, not the resolver's. This rule was restored after an iteration in E-11 where over-abstention was hiding recoverable mentions (see journal).
+
+Reconsider output feeds back into the candidate list as the `llm_reconsider` channel and triggers a re-score.
+
+### 5.6 locate_in_frame (REQ-008, writes to `placements`)
+
+In pipeline order locate runs *before* validate (it is documented after resolve
+only because resolve and validate are conceptually paired). The bbox it writes
+is what validate crops the PlantNet image to.
+
+Runs on the run's timestamped mentions - observations do not exist until
+`write_inventory`. For each mention with a `video_ts_s`:
+1. Extract one frame at `video_ts_s`. With `-dtw` word timestamps (§5.1) that moment is when the speaker named the plant; the speaker keeps the camera on the plant while naming it, so the frame shows the named plant.
+2. VLM call to `VLM_BASE_URL` with the frame and the `pipeline/prompts/locate.md` prompt. Gemma returns `box_2d` as `[y1,x1,y2,x2]` integers 0..1000 (descaled and reordered to normalised `[x,y,w,h]`), a `label`, a `match_level`, and `alternatives`; a missing box is treated as not-locatable.
+3. Insert a `placements` row keyed to `mention_id`. `source='vlm'` if a box was returned, `source='fallback'` if null. The VLM's `label`, `match_level`, `alternatives` are stored in `vlm_label` / `vlm_match_level` / `vlm_alternatives`. `write_inventory` later back-fills `observation_id`.
+4. Bbox is rendered as-is at render time; fallback rows get bottom-third placement.
+
+VLM choice is configurable. Gemma 4 is multimodal - the same llama-server serves
+LLM and VLM when launched with `--mmproj` (the default `VLM_BASE_URL` /
+`VLM_MODEL` fall back to the LLM values). User can later override bbox in the
+editor (`source='manual'`).
+
+### 5.7 render (REQ-008, REQ-019, REQ-029) - pipeline 2
+
+Runs as a render job, triggered by the user. Reads:
+- Source video by `runs.video_id` -> `videos.sha256` -> file in `VIDEOS_DIR`
+- `placements` joined to `plant_observations` joined to `plants` joined to `locations`
+- Render options from `jobs.render_opts`
+
+Produces:
+- Annotated mp4 at `plant-labels/<stem>-<render-id>.mp4`
+- One `renders` row with settings
+- One `render_labels` row per drawn label, capturing frozen position + label text
+
+Render uses ffmpeg with `drawtext` filters driven by a generated filter graph:
+- For each placement: `drawtext` with `enable=between(t,start,end)`, position derived from bbox (text just below the bbox), alpha animated for fade in/out
+- `source='fallback'` placements: pinned to bottom-third
+- `OVERLAY_STATS` fields: additional `drawtext` regions, location field shows placeholder text (`Location N @ MM:SS`) for segments where `location_id` is still NULL
+- `-an` mutes original audio
+
+Each `drawtext` written corresponds to one `render_labels` row inserted in the same transaction as the mp4 file write completes. Filter graph generation is in `pipeline/render.py`. Tests assert the filter graph's textual content.
+
+### 5.8 write_inventory
+
+Inserts rows transactionally:
+1. `runs.status = 'in_progress'` at stage start.
+2. Insert `mentions`, `location_events`, `candidates`, `discourse_clusters` rows. Editor-triggered correction events upsert `known_corrections` rows synchronously (not part of ingest writes).
+3. Materialise `plant_observations` from mentions + top candidates: `plant_id` = top-candidate's `(genus, species, cultivar)` row (lookup-or-create in `plants`), `status` = top-candidate's resolver status, `identification_confidence` = top-candidate's score, `extraction_confidence` inherited from the mention.
+4. `recompute_inventory(touched_location_ids)` and `recompute_presence(...)`.
+5. `runs.status = 'live'`, `completed_at = now()`.
+
+Any failure rolls back the transaction; `runs.status = 'failed'` is set on the existing row.
+
+---
+
+## 5a. Background worker (REQ-020)
+
+A single worker process consumes the `jobs` table. Started by `garden serve` (in the same process via `asyncio.create_task`) or standalone via `garden worker`.
+
+```python
+async def worker_loop():
+    while True:
+        job = pick_next_queued_job()  # SELECT ... FOR UPDATE-like via short tx
+        if not job:
+            await asyncio.sleep(2)
+            continue
+        try:
+            run_pipeline(job)
+        except VerificationPause:
+            # job already in awaiting_verification; resume happens via web form
+            continue
+        except Exception as e:
+            mark_failed(job, current_stage, e)
+```
+
+Properties:
+- **Single worker** - the queue is sequential. The DGX Spark can't really parallelise multiple ingests anyway (LLM/VLM/Whisper compete for GPU). Keeps the design tiny.
+- **Crash recovery** - on worker startup, any job not in `queued`, `done`, or `failed` is moved to `failed` with `error = "worker restarted mid-stage"`. The user can retry from the editor.
+- **Retry semantics** - retrying a failed job creates a new `jobs` row that references the same `run_id`. Stages that already completed (transcript, mentions, locations) are skipped by reusing the data on the `runs` row.
+- **Non-blocking** - no `awaiting_*` states. Jobs go straight from `queued` to `done` (or `failed`). Location naming and observation review happen in the editor at the user's pace.
+- **Progress events** - each stage updates `stage_progress`, `message`, `updated_at`. The web app polls or subscribes via SSE on `/jobs/{id}/events`.
+
+---
+
+## 6. Web app (REQ-001, REQ-012, REQ-013, REQ-020)
+
+FastAPI + Jinja2 templates + a small amount of vanilla JS (no SPA, no build step). Tailscale-friendly bind to `0.0.0.0`.
+
+### Routes
+
+Ingest + jobs (REQ-001, REQ-020):
+```
+GET  /upload                    upload form (drag/drop + file picker + existing-files list)
+POST /upload                    multipart upload OR pick-from-videos-dir; pre-flight check returned
+POST /jobs                      create ingest job (after pre-flight confirm)
+GET  /jobs                      job list with status, stage, progress
+GET  /jobs/{id}                 job detail page
+GET  /jobs/{id}/events          SSE stream of progress updates
+POST /jobs/{id}/retry           retry failed job (reuses prior stage outputs)
+POST /jobs/{id}/cancel          cancel queued job
+```
+
+Dashboard + editor (REQ-012, REQ-013):
+```
+GET  /                          dashboard summary
+GET  /locations                 list with per-location biodiversity
+GET  /locations/{id}            plant table for one location
+GET  /plants/{id}               plant detail across locations
+POST /plants/{id}/edit          edit species/common/confidence
+POST /observations/{id}/edit    edit count/timestamp/confidence/delete
+POST /observations/{id}/pick-candidate    pick one of the resolver's candidates
+POST /observations/{id}/reattribute       re-point to a different plant identity (free-text or pick existing)
+POST /observations/{id}/redraw-bbox       save new bbox + enqueue PlantNet re-run (REQ-005)
+POST /observations/{id}/mark-unknown      status -> needs_id
+POST /plants/{id}/archive                 archive across all locations; body: removed_on date
+POST /plants/{id}/archive/{location_id}   archive at one location only; body: removed_on date
+POST /plants/{id}/unarchive               clear archived state; presence recomputes
+GET  /segments                  unnamed location_segments; name each one (REQ-007)
+POST /segments/{id}/name         name a segment; cascades + recompute (REQ-007)
+GET  /glance                    auto_confirm observations, skim view (REQ-037)
+GET  /review                    needs_review queue: top-3 candidates + per-channel evidence (REQ-037)
+GET  /unknown                   needs_id queue: identify or mark "still unknown" (REQ-037)
+GET  /known-genera              read-only list of genera in the live inventory (REQ-039)
+GET  /known-corrections         list of cross-run corrections + counts; remove-correction buttons (REQ-040)
+POST /known-corrections/{id}/delete   prune a recorded correction
+POST /conflicts/{id}/resolve    accept_new | keep_existing | custom
+GET  /runs                      run history per video
+POST /runs/{id}/delete          delete superseded run
+POST /runs/{id}/render          trigger render with overlay options (creates render job)
+GET  /compilations              list compilations
+GET  /compilations/new          compile form (pick renders + order)
+POST /compilations              create compile job
+POST /compilations/{id}/delete  remove compilation file + rows
+POST /locations/{id}/rename     cascades + recompute
+POST /merge                     merge two plants into one
+POST /manual-add                manual plant observation (REQ-013)
+GET  /quota                     PlantNet daily usage + queue
+GET  /healthz
+```
+
+### Upload + ingest flow
+
+1. `/upload` shows two tabs: "Upload from device" (drag/drop, file picker - phone-friendly) and "From videos folder" (lists files in `VIDEOS_DIR` not yet ingested)
+2. Form fields: ingest mode (radio: Add or Update / Full Survey), overlay stats (checkboxes + position dropdown)
+3. Submit -> server hashes the file (or computes the hash for files already in place), runs the heuristic PlantNet pre-flight estimate, shows a confirmation page with estimated cost and mode impact
+4. Confirm -> a `jobs` row is created (`status=queued`), user is redirected to the job detail page
+5. Job detail page shows progress live until `done` or `failed`. After `done`, the dashboard shows any unnamed segments and low-confidence observations as non-blocking counters.
+
+### Dashboard
+
+- Top tiles: total species (visible / total), total plants (visible / total), Shannon H' and Simpson D at species-level (default) with toggle for cultivar-level
+- Filter toggles: "currently visible only", min-confidence slider, include-superseded toggle, biodiversity granularity (species | cultivar)
+- Per-location panel: counts, both indices, presence breakdown (visible / not_visible_this_season / possibly_gone / dormant)
+- Plant rows display `display_name`, common name in parens, count, confidence, presence, and a truncated `notes` preview (tap/hover to expand)
+- Free-text search box matches across `common_name`, `display_name`, and `notes`
+- Recent runs strip with status badges
+- "Active jobs" widget showing any non-terminal jobs (link to job detail)
+
+### Editor
+
+Inline edit forms per row, optimistic updates via small JS handlers. All edits go through validated POST routes. Locked fields (REQ-013) are read-only on render (no input element).
+
+The editor's three-tier review surface (REQ-037) is reached via `/glance`, `/review`, `/unknown`. The dashboard's attention panel (REQ-020) deep-links into these views with the appropriate filter. Each row in the review and unknown queues shows the top-3 candidates, a thumbnail of the frame from the user's own video at the mention timestamp (served by `GET /frames/...`), the per-channel evidence breakdown (LLM, GBIF, Wikipedia tile, PlantNet candidate list, discourse anchor link, known-genera badge, known-corrections badge), and the bbox-redraw + PlantNet re-run affordance.
+
+Two read-mostly pages expose the cross-run garden-context memory (REQ-039, REQ-040): `/known-genera` is a derived list of genera in the live inventory; `/known-corrections` lists the user's recorded corrections with counts and a "remove" affordance for pruning mistaken patterns.
+
+### Re-render
+
+Triggered from the run detail page or after edits. Runs the render stage only (no LLM, no PlantNet) using the latest inventory state. Status shown via SSE or simple polling.
+
+---
+
+## 7. Configuration (REQ-016)
+
+All env vars loaded via `pydantic-settings`. `.env` next to the project root.
+
+**`.env.example` in the repo root is the single source of truth for the
+variable list and defaults.** Do not duplicate the list here - it drifts. See
+REQ-016 for the canonical description of each variable.
+
+Notes that are not obvious from `.env.example`:
+
+- `VLM_BASE_URL` / `VLM_MODEL` fall back to the `LLM_*` values when unset.
+- The three resolver score knobs (`AUTO_CONFIRM_SCORE_MULTI`, `AUTO_CONFIRM_SCORE_SOLO`, `REVIEW_FLOOR`) are the only resolver constants exposed as env vars. The reconsider gates (`RECONSIDER_SKIP_CONFIDENCE`, `RECONSIDER_LOW_CONFIDENCE`, `RECONSIDER_PLANTNET_STRONG`) and `PLANTNET_FLOOR` are code-only calibration in `pipeline/resolve.py` - see REQ-016 and journal 2026-05-15.
+- `WHISPER_MODEL` is a GGML filename (whisper.cpp), not a faster-whisper model id - see journal 2026-05-15.
+
+### Launching the model server
+
+`llama-server` is launched separately from this app via `scripts/launch-llm.sh`. Pattern:
+
+```bash
+~/llama.cpp/build/bin/llama-server \
+  -m ~/.cache/huggingface/hub/<model>.gguf \
+  --host 127.0.0.1 --port 8060 \
+  -c 32768 -np 2 \
+  -ngl 99 --jinja -fa on
+```
+
+This project ships a convenience launcher at `scripts/launch-llm.sh` that wraps the above with a pinned model path and port 8060.
+
+---
+
+## 8. Project layout
+
+```
+inventory/
+├── README.md
+├── STATUS.md
+├── CLAUDE.md
+├── pyproject.toml             # ruff, pytest, deps
+├── .env.example
+├── .gitignore                 # videos/, plant-labels/, data/, .env, __pycache__/
+├── specs/
+│   ├── requirements.md
+│   ├── design.md
+│   ├── tasks.md
+│   └── journal.md
+├── docs/
+│   ├── glossary.md
+│   └── runbook.md
+├── migrations/
+│   └── 0001_initial.sql
+├── pipeline/                  # PRODUCTION parse + resolve (promoted from E-12)
+│   ├── parse.py               # LLM parse + forward-cursor alignment
+│   ├── resolve.py             # candidate build + slot scoring + reconsider
+│   ├── discourse.py           # Double Metaphone clusters + anchor strength
+│   ├── test.py                # end-to-end runner: parse + plantnet + resolve + carry + eval
+│   ├── RUN.md                 # how to invoke test.py and read its outputs
+│   ├── prompts/
+│   │   ├── parse.md
+│   │   ├── extract.md         # legacy two-job prompt, retained for reference only
+│   │   ├── reconsider.md
+│   │   └── reconsider_null.md
+│   ├── plantnet/run.py
+│   ├── transcribe/run.py
+│   ├── eval/
+│   │   ├── carry_truth.py
+│   │   └── eval.py
+│   ├── truth/ground_truth.md
+│   └── outputs/{parse,resolve}/
+├── experiments/               # E-01..E-12 retained for history; not source of truth
+├── garden_inventory/          # FastAPI app + worker + inventory layer
+│   ├── __init__.py
+│   ├── cli.py                 # garden ingest, garden serve, garden worker
+│   ├── config.py              # pydantic-settings
+│   ├── db.py                  # connection, migrations, low-level ops
+│   ├── models.py              # pydantic types passed between stages
+│   ├── stages/                # app-layer wrappers around pipeline/
+│   │   ├── hash.py
+│   │   ├── transcribe.py
+│   │   ├── parse.py           # thin wrapper calling pipeline.parse
+│   │   ├── validate.py        # plantnet + gbif + wiki
+│   │   ├── resolve.py         # thin wrapper calling pipeline.resolve
+│   │   ├── locate.py          # VLM call
+│   │   ├── render.py          # ffmpeg filter graph
+│   │   ├── inventory.py       # recompute_inventory, recompute_presence
+│   │   └── orchestrator.py    # run_pipeline(job): stage dispatcher with resume
+│   ├── worker.py              # worker_loop, crash recovery
+│   ├── biodiversity.py        # Shannon, Simpson
+│   ├── server.py              # FastAPI app factory, starts worker task
+│   ├── routes/
+│   │   ├── dashboard.py
+│   │   ├── editor.py          # /glance, /review, /unknown, candidate-pick, bbox-redraw
+│   │   ├── jobs.py            # upload, queue, progress, SSE
+│   │   └── api.py
+│   └── templates/
+│       ├── base.html
+│       ├── upload.html
+│       ├── job_detail.html
+│       ├── review.html
+│       └── ...
+├── tests/
+│   ├── conftest.py            # fixture DB, fixture video
+│   ├── test_parse.py
+│   ├── test_resolve_scoring.py
+│   ├── test_discourse.py
+│   ├── test_forward_cursor.py
+│   ├── test_inventory_merge.py
+│   ├── test_render_filter.py
+│   ├── test_routes.py
+│   └── fixtures/
+│       └── tiny.mp4           # 5 s test video, public-domain content
+└── scripts/
+    └── launch-llm.sh
+```
+
+The `pipeline/` directory holds the production parse + resolve code (REQ-038), promoted from E-12. The `garden_inventory/stages/` layer is a thin app-side wrapper that calls into `pipeline/` rather than reimplementing it - keeps the resolver iterable in isolation via `pipeline/test.py` while the FastAPI app handles persistence, jobs, and HTTP.
+
+---
+
+## 9. Testing strategy
+
+- **Unit** - each stage tested with hand-built inputs. LLM and PlantNet are mocked at the HTTP boundary. ffmpeg invocations tested by asserting the generated command/filter string.
+- **Resolver scoring** - `pipeline/resolve.py` candidate scoring is unit-tested under each slot combination: text-only solo, text-only multi-channel, image-only, text+image agreeing, text+image disagreeing (must always demote to `needs_review`), all-three-slots, etc.
+- **Discourse** - anchor strength transitions (`tentative` -> `supported` -> `stable` -> `canonical`); deictic mention inherits identity from the most recent stable anchor; relaxed-supported rule (single member at >= 0.7) holds.
+- **Forward-cursor alignment** - deterministic given a fixed transcript + LLM output; cursor does not rewind; mentions whose spoken text is not found forward of the cursor land with `segment_id = NULL`.
+- **Integration** - one end-to-end test against a tiny fixture video with mocked LLM/PlantNet/VLM/GBIF/Wikipedia responses; asserts DB rows match expected.
+- **Property tests** - `recompute_inventory` invariants: idempotent, order-of-runs respected, no plants in untouched locations changed, manual edits preserved across recomputes.
+- **No mocked DB**: tests use a real SQLite file in a tmpdir, with migrations applied. (Mirrors the saved feedback rule from prior projects.)
+- **Pipeline eval** - `pipeline/eval/eval.py` against `pipeline/truth/ground_truth.md` is the integration-level regression for resolver quality. Run via `pipeline/test.py --run`. Top-1 accuracy is the headline metric; top-3 is tracked alongside because non-determinism produces 5pp top-1 swings run to run.
+
+---
+
+## 10. Open design questions
+
+1. **VLM availability on Spark** - no multimodal llama-server is running today. First-cut implementation can ship with the fallback bottom-third placement only, then enable VLM positional labels in a follow-up task when an endpoint is live. Task-ordering decision, not a spec change.
+2. **`drawtext` for non-ASCII names** - Latin names are fine, common names occasionally aren't (e.g. accents). Requires `fontfile=` pointing to a Unicode font (DejaVu Sans is fine). Resolved in render stage.
+3. **Render performance** - per-mention `drawtext` filters can balloon. If a video has 100 mentions, ffmpeg handles it but it's slow. Acceptable for v1.
+4. **Manual-add photo upload** - upload to where? Decision: store in `data/uploads/<observation_id>.jpg`. Excluded from git by virtue of `data/` being gitignored.
+5. **Channel weights inside the text slot** - currently uniform. Tune empirically once we have a larger ground-truth corpus; track per-channel hit rate in `pipeline/eval/eval.py` output.
+6. **Editor PlantNet re-run scope** - when the user redraws a bbox and triggers PlantNet, do we re-run reconsider or only re-score the existing candidate list? Tentative answer: re-run reconsider (one extra LLM call per redraw) so mode escalation paths can fire on the new image evidence. Revisit if redraws become heavy.
+7. **`pipeline/` vs `garden_inventory/stages/` boundary** - the design pins the import direction (app -> pipeline). Whether the pipeline modules eventually move under `garden_inventory/` once the resolver stabilises is an open call; do not break the import direction in the meantime.
+
+---
+
+Approve, request changes, or ask for clarification. Once approved I'll draft `specs/tasks.md`.

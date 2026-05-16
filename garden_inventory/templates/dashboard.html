@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% block title %}Dashboard - garden-inventory{% endblock %}
+{% block content %}
+<h1>Dashboard</h1>
+
+{% set div = species_div if granularity == 'species' else cultivar_div %}
+
+<section class="tiles">
+  <div class="tile">
+    <span class="tile-num">{{ total_genera }}</span>
+    <span class="tile-label">genera</span>
+  </div>
+  <div class="tile">
+    <span class="tile-num">{{ total_species }}</span>
+    <span class="tile-label">species</span>
+  </div>
+  {% if has_cultivars %}
+  <div class="tile">
+    <span class="tile-num">{{ total_cultivars }}</span>
+    <span class="tile-label">cultivars</span>
+  </div>
+  {% endif %}
+  <div class="tile">
+    <span class="tile-num">{{ total_plants }}</span>
+    <span class="tile-label">plants</span>
+  </div>
+  <div class="tile">
+    <span class="tile-num">{{ '%.2f'|format(div.shannon) }}</span>
+    <span class="tile-label">Shannon H' ({{ granularity }})</span>
+  </div>
+  <div class="tile">
+    <span class="tile-num">{{ '%.2f'|format(div.simpson) }}</span>
+    <span class="tile-label">Simpson D ({{ granularity }})</span>
+  </div>
+</section>
+
+<section class="attention">
+  <h2>Attention</h2>
+  <ul class="counters">
+    <li><a href="/segments">{{ attention.segments }} segments to name</a></li>
+    <li><a href="/review">{{ attention.review }} to review</a></li>
+    <li><a href="/unknown">{{ attention.unknown }} to identify</a></li>
+  </ul>
+</section>
+
+{% if active_jobs %}
+<section class="active-jobs">
+  <h2>Active jobs</h2>
+  <ul>
+    {% for j in active_jobs %}
+    <li>
+      <a href="/jobs/{{ j.id }}">#{{ j.id }} {{ j.job_type }}</a>
+      <span class="status status-{{ j.status }}">{{ j.status }}</span>
+      <span class="muted">{{ j.message or '' }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<form class="filters" method="get" action="/">
+  <label>
+    <input type="checkbox" name="visible_only" value="true"
+           {% if visible_only %}checked{% endif %}>
+    Currently visible only
+  </label>
+  <label>
+    Min ID confidence: <span id="conf-val">{{ '%.2f'|format(min_conf) }}</span>
+    <input type="range" name="min_conf" min="0" max="1" step="0.05"
+           value="{{ min_conf }}"
+           oninput="document.getElementById('conf-val').textContent =
+                    parseFloat(this.value).toFixed(2)">
+  </label>
+  <label>
+    Diversity granularity:
+    <select name="granularity">
+      <option value="species" {% if granularity == 'species' %}selected{% endif %}>
+        Species
+      </option>
+      <option value="cultivar" {% if granularity == 'cultivar' %}selected{% endif %}>
+        Cultivar
+      </option>
+    </select>
+  </label>
+  <button type="submit">Apply</button>
+</form>
+
+{% if not locations %}
+<p>No inventory yet. <a href="/upload">Upload a video</a> to ingest one.</p>
+{% else %}
+{% for loc in locations %}
+<section class="location-panel">
+  <h2><a href="/locations/{{ loc.rows[0].location_id }}">{{ loc.name }}</a></h2>
+  <p class="muted">
+    {{ loc.indices.bucket_count }} {{ granularity }},
+    {{ loc.indices.total_individuals }} plants,
+    H' {{ '%.2f'|format(loc.indices.shannon) }},
+    D {{ '%.2f'|format(loc.indices.simpson) }}
+  </p>
+  {# sort links carry the other filter params; ?sort= changes only the column #}
+  {% set qbase = '?granularity=' ~ granularity
+       ~ ('&visible_only=true' if visible_only else '')
+       ~ ('&min_conf=' ~ min_conf if min_conf else '') %}
+  <table class="plants">
+    <thead>
+      <tr>
+        <th><a href="/{{ qbase }}&sort=name"
+              {% if sort == 'name' %}class="sorted"{% endif %}>Plant</a></th>
+        <th><a href="/{{ qbase }}&sort=common"
+              {% if sort == 'common' %}class="sorted"{% endif %}>Common name</a></th>
+        <th><a href="/{{ qbase }}&sort=count"
+              {% if sort == 'count' %}class="sorted"{% endif %}>Count</a></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in loc.rows %}
+      <tr>
+        <td><a href="/plants/{{ row.plant_id }}">{{ row.display_name }}</a></td>
+        <td class="muted">{{ row.common_name or '-' }}</td>
+        <td>{{ row.count if row.count is not none else '-' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endfor %}
+{% endif %}
+{% endblock %}

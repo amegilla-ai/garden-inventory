@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "garden-inventory"
+version = "0.1.0"
+description = "Catalogue garden plants from spoken video walkthroughs"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "pydantic",
+    "pydantic-settings",
+    "httpx",
+    "python-multipart",
+    "jinja2",
+    "rich",
+    "click",
+    "numpy",
+    "metaphone",
+    "pillow",
+    "whisper-timestamped",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff"]
+
+[project.scripts]
+garden = "garden_inventory.cli:cli"
+
+[tool.setuptools]
+packages = ["garden_inventory", "garden_inventory.stages", "garden_inventory.routes", "pipeline", "pipeline.plantnet", "pipeline.transcribe", "pipeline.eval"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

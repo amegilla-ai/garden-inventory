@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+{% block title %}{{ display_name }} - garden-inventory{% endblock %}
+{% block content %}
+
+{% set locq = ('?location=' ~ location_id) if location_id else '' %}
+<nav class="plant-nav">
+  {% if prev_id %}<a id="prev-plant" href="/plants/{{ prev_id }}{{ locq }}">&larr; Prev</a>{% endif %}
+  {% if location_name %}
+  <span class="muted">walking {{ location_name }}</span>
+  {% endif %}
+  {% if next_id %}<a id="next-plant" href="/plants/{{ next_id }}{{ locq }}">Next &rarr;</a>{% endif %}
+</nav>
+
+<h1>
+  {{ display_name }}
+  {% if plant.common_name %}<span class="muted">({{ plant.common_name }})</span>{% endif %}
+</h1>
+
+<section>
+  <h2>Taxonomy</h2>
+  <dl class="taxonomy">
+    <dt>Genus</dt><dd>{{ plant.genus }}</dd>
+    <dt>Species</dt><dd>{{ plant.species or '-' }}</dd>
+    <dt>Cultivar</dt><dd>{{ plant.cultivar or '-' }}</dd>
+    <dt>Common name</dt><dd>{{ plant.common_name or '-' }}</dd>
+  </dl>
+</section>
+
+<section>
+  <h2>Per-location summary</h2>
+  {% if not summary %}
+  <p>Not currently in the inventory.</p>
+  {% else %}
+  <table class="plants">
+    <thead><tr><th>Location</th><th>Count</th><th>Presence</th></tr></thead>
+    <tbody>
+      {% for s in summary %}
+      <tr>
+        <td><a href="/locations/{{ s.location_id }}">{{ s.location_name }}</a></td>
+        <td>{{ s.count if s.count is not none else '-' }}</td>
+        <td><span class="presence presence-{{ s.presence or 'visible' }}">
+          {{ s.presence or 'visible' }}</span></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</section>
+
+<section>
+  <h2>Observations</h2>
+  {% if not observations %}
+  <p>No observations.</p>
+  {% else %}
+  <p class="muted">Open an observation to see its frame, bounding box, and the
+    candidate evidence behind the identification.</p>
+  <table class="plants">
+    <thead>
+      <tr><th>Frame</th><th>When</th><th>Location</th><th>Count</th>
+          <th>Status</th><th>Notes</th><th>Evidence</th></tr>
+    </thead>
+    <tbody>
+      {% for o in observations %}
+      <tr>
+        <td>
+          {% if o.timestamp_s is not none %}
+          {% set href = '/mentions/' ~ o.mention_id if o.mention_id is not none else None %}
+          {% set img %}<img class="thumb" loading="lazy"
+               src="/frames/{{ o.run_id }}/{{ (o.timestamp_s * 1000)|round|int }}"
+               alt="frame at {{ '%.1f'|format(o.timestamp_s) }}s">{% endset %}
+          {% if href %}<a href="{{ href }}">{{ img }}</a>{% else %}{{ img }}{% endif %}
+          {% else %}
+          <span class="thumb thumb-none">no frame</span>
+          {% endif %}
+        </td>
+        <td class="muted">{{ o.created_at or '-' }}</td>
+        <td>{{ o.location_name or '-' }}</td>
+        <td>{{ o.count if o.count is not none else '-' }}</td>
+        <td><span class="status status-{{ o.status }}">{{ o.status }}</span></td>
+        <td class="notes">
+          {% if o.notes %}
+          <span title="{{ o.notes }}">{{ o.notes|truncate(80, true) }}</span>
+          {% else %}-{% endif %}
+        </td>
+        <td>
+          {% if o.mention_id is not none %}
+          <a href="/mentions/{{ o.mention_id }}">evidence &rarr;</a>
+          {% else %}-{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</section>
+
+{% if merges %}
+<section>
+  <h2>Merge history</h2>
+  <ul>
+    {% for m in merges %}
+    <li>
+      Merged from plant #{{ m.merged_id }} on {{ m.created_at }}
+      {% if m.reversed_at %}<span class="muted">(reversed {{ m.reversed_at }})</span>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if renders %}
+<section>
+  <h2>Renders</h2>
+  <ul>
+    {% for r in renders %}
+    <li><a href="/runs">Render #{{ r.id }}</a> <span class="muted">{{ r.created_at }}</span></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<script>
+  // Keyboard nav: [ previous plant, ] next plant.
+  document.addEventListener("keydown", function (e) {
+    if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+    if (e.key === "[") {
+      var p = document.getElementById("prev-plant");
+      if (p) location.href = p.href;
+    } else if (e.key === "]") {
+      var n = document.getElementById("next-plant");
+      if (n) location.href = n.href;
+    }
+  });
+</script>
+{% endblock %}

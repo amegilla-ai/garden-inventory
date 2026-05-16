@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Glance pass - garden-inventory{% endblock %}
+{% block content %}
+<h1>Glance pass</h1>
+
+<p class="muted">
+  Auto-confirmed observations. Skim them; tap "Looks wrong" on anything the
+  pipeline got wrong to send it to the review queue.
+</p>
+
+<p class="sortbar">
+  Sort:
+  <a href="/glance?sort=location" {% if sort == 'location' %}class="active"{% endif %}>location</a>
+  <a href="/glance?sort=time" {% if sort == 'time' %}class="active"{% endif %}>time</a>
+</p>
+
+{% if not rows %}
+<p>No auto-confirmed observations.</p>
+{% else %}
+<ul class="glance-list">
+  {% for r in rows %}
+  <li class="glance-row">
+    {% if r.timestamp_s is not none %}
+    <img class="thumb" loading="lazy"
+         src="/frames/{{ r.run_id }}/{{ (r.timestamp_s * 1000)|round|int }}"
+         alt="frame at {{ '%.1f'|format(r.timestamp_s) }}s">
+    {% else %}
+    <span class="thumb thumb-none">no frame</span>
+    {% endif %}
+    <span class="glance-name">
+      <a href="/plants/{{ r.plant_id }}">{{ r.display_name }}</a>
+      {% if r.common_name %}<span class="muted">({{ r.common_name }})</span>{% endif %}
+    </span>
+    <span class="glance-meta muted">
+      {{ r.location_name or 'unnamed' }}
+      {% if r.timestamp_s is not none %} - {{ '%.0f'|format(r.timestamp_s) }}s{% endif %}
+      {% if r.count is not none %} - {{ r.count }}{% endif %}
+    </span>
+    {% if r.mention_id is not none %}
+    <a class="glance-detail" href="/mentions/{{ r.mention_id }}?from=glance">detail</a>
+    {% endif %}
+    <form action="/observations/{{ r.id }}/looks-wrong" method="post">
+      <button type="submit">Looks wrong</button>
+    </form>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endblock %}

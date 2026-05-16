@@ -1,0 +1,237 @@
+"""Location and plant detail pages (REQ-012).
+
+- GET /locations          - all locations with per-location diversity
+- GET /locations/{id}     - one location's plant table
+- GET /plants/{id}        - one plant: taxonomy, per-location summary, every
+                            observation chronologically, presence, merge and
+                            render history; prev/next walk alphabetically by
+                            display_name.
+
+Reads `inventory_state` for current counts, `plant_observations` for the
+chronological history and notes, `plant_presence` for presence, `plant_merges`
+and `renders`/`render_labels` for history.
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import HTMLResponse
+
+from garden_inventory import biodiversity
+from garden_inventory.config import get_settings
+from garden_inventory.db import connect
+from garden_inventory.models import Plant
+from garden_inventory.server import render
+
+router = APIRouter()
+
+
+def _plant(row) -> Plant:
+    return Plant(
+        genus=row["genus"], species=row["species"],
+        cultivar=row["cultivar"], common_name=row["common_name"],
+    )
+
+
+def _location_rows(conn, location_id: int) -> list[dict]:
+    """Live inventory rows for one location, with the taxon fields the
+    biodiversity helpers and the plant table need.
+
+    The `notes` field is the most recent observation's notes for that
+    plant+location - inventory_state itself carries no notes.
+    """
+    rows = []
+    for r in conn.execute(
+        """
+        SELECT i.plant_id, i.count, i.confidence,
+               p.genus, p.species, p.cultivar, p.common_name,
+               pp.presence,
+               (SELECT o.notes FROM plant_observations o
+                 WHERE o.plant_id = i.plant_id AND o.location_id = i.location_id
+                   AND o.notes IS NOT NULL
+                 ORDER BY o.created_at DESC, o.id DESC LIMIT 1) AS notes
+        FROM inventory_state i
+        JOIN plants p ON p.id = i.plant_id
+        LEFT JOIN plant_presence pp
+               ON pp.plant_id = i.plant_id AND pp.location_id = i.location_id
+        WHERE i.location_id = ?
+        """,
+        (location_id,),
+    ).fetchall():
+        plant = _plant(r)
+        rows.append({
+            "plant_id": r["plant_id"],
+            "count": r["count"],
+            "identification_confidence": r["confidence"],
+            "genus": r["genus"], "species": r["species"], "cultivar": r["cultivar"],
+            "display_name": plant.display_name,
+            "common_name": r["common_name"],
+            "presence": r["presence"] or "visible",
+            "notes": r["notes"],
+        })
+    return sorted(rows, key=lambda x: x["display_name"])
+
+
+@router.get("/locations", response_class=HTMLResponse, name="location_list")
+def location_list(request: Request) -> HTMLResponse:
+    """All locations with their per-location Shannon and Simpson."""
+    conn = connect(get_settings().db_path)
+    try:
+        locs = []
+        for loc in conn.execute(
+            "SELECT id, name FROM locations ORDER BY name"
+        ).fetchall():
+            rows = _location_rows(conn, loc["id"])
+            locs.append({
+                "id": loc["id"], "name": loc["name"],
+                "indices": biodiversity.indices(rows, "species"),
+            })
+    finally:
+        conn.close()
+    return render(request, "location_list.html", locations=locs)
+
+
+@router.get("/locations/{location_id}", response_class=HTMLResponse,
+            name="location_detail")
+def location_detail(request: Request, location_id: int) -> HTMLResponse:
+    """One location's plant table plus its diversity indices."""
+    conn = connect(get_settings().db_path)
+    try:
+        loc = conn.execute(
+            "SELECT id, name FROM locations WHERE id = ?", (location_id,)
+        ).fetchone()
+        if loc is None:
+            raise HTTPException(status_code=404, detail=f"no location {location_id}")
+        rows = _location_rows(conn, location_id)
+    finally:
+        conn.close()
+    return render(
+        request, "location_detail.html",
+        location=loc, rows=rows,
+        indices=biodiversity.indices(rows, "species"),
+    )
+
+
+def _plant_neighbours(
+    conn, plant_id: int, location_id: int | None = None
+) -> tuple[int | None, int | None]:
+    """Prev/next plant ids in display_name order.
+
+    When `location_id` is given, the walk is scoped to the plants in that
+    location's current inventory - so prev/next steps through one location's
+    plants. Otherwise it walks every plant. display_name is computed, not a
+    column, so the ordering is done in Python.
+    """
+    if location_id is not None:
+        rows = conn.execute(
+            "SELECT p.id, p.genus, p.species, p.cultivar, p.common_name "
+            "FROM plants p "
+            "JOIN inventory_state i ON i.plant_id = p.id "
+            "WHERE i.location_id = ?",
+            (location_id,),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT id, genus, species, cultivar, common_name FROM plants"
+        ).fetchall()
+    plants = [
+        {"id": r["id"], "display_name": _plant(r).display_name} for r in rows
+    ]
+    plants.sort(key=lambda x: x["display_name"])
+    ids = [p["id"] for p in plants]
+    if plant_id not in ids:
+        return None, None
+    i = ids.index(plant_id)
+    return (ids[i - 1] if i > 0 else None,
+            ids[i + 1] if i < len(ids) - 1 else None)
+
+
+@router.get("/plants/{plant_id}", response_class=HTMLResponse, name="plant_detail")
+def plant_detail(
+    request: Request, plant_id: int, location: int | None = None
+) -> HTMLResponse:
+    """One plant across all locations: taxonomy, observations, history.
+
+    `?location=<id>` scopes the prev/next chevrons to that location's plants
+    instead of walking every plant alphabetically.
+    """
+    conn = connect(get_settings().db_path)
+    try:
+        prow = conn.execute(
+            "SELECT id, genus, species, cultivar, common_name "
+            "FROM plants WHERE id = ?",
+            (plant_id,),
+        ).fetchone()
+        if prow is None:
+            raise HTTPException(status_code=404, detail=f"no plant {plant_id}")
+        plant = _plant(prow)
+
+        # Per-location current summary.
+        summary = conn.execute(
+            """
+            SELECT l.id AS location_id, l.name AS location_name,
+                   i.count, i.confidence, pp.presence
+            FROM inventory_state i
+            JOIN locations l ON l.id = i.location_id
+            LEFT JOIN plant_presence pp
+                   ON pp.plant_id = i.plant_id AND pp.location_id = i.location_id
+            WHERE i.plant_id = ?
+            ORDER BY l.name
+            """,
+            (plant_id,),
+        ).fetchall()
+
+        # Every observation, chronological (oldest first). `mention_id` lets
+        # each row link to the mention detail page - the frame + bbox +
+        # candidate evidence behind that observation.
+        observations = conn.execute(
+            """
+            SELECT o.id, o.mention_id, o.run_id, o.count, o.timestamp_s,
+                   o.status, o.notes, o.identification_confidence,
+                   o.created_at, l.name AS location_name
+            FROM plant_observations o
+            LEFT JOIN locations l ON l.id = o.location_id
+            WHERE o.plant_id = ?
+            ORDER BY o.created_at, o.id
+            """,
+            (plant_id,),
+        ).fetchall()
+
+        # Merge history: rows where this plant survived a merge.
+        merges = conn.execute(
+            "SELECT merged_id, created_at, reversed_at "
+            "FROM plant_merges WHERE surviving_id = ? ORDER BY created_at",
+            (plant_id,),
+        ).fetchall()
+
+        # Renders that carried a label for any observation of this plant.
+        renders = conn.execute(
+            """
+            SELECT DISTINCT r.id, r.output_path, r.created_at
+            FROM renders r
+            JOIN render_labels rl ON rl.render_id = r.id
+            JOIN plant_observations o ON o.id = rl.observation_id
+            WHERE o.plant_id = ?
+            ORDER BY r.created_at DESC
+            """,
+            (plant_id,),
+        ).fetchall()
+
+        prev_id, next_id = _plant_neighbours(conn, plant_id, location)
+        location_name = None
+        if location is not None:
+            loc_row = conn.execute(
+                "SELECT name FROM locations WHERE id = ?", (location,)
+            ).fetchone()
+            location_name = loc_row["name"] if loc_row else None
+    finally:
+        conn.close()
+
+    return render(
+        request, "plant_detail.html",
+        plant=prow, display_name=plant.display_name,
+        summary=summary, observations=observations,
+        merges=merges, renders=renders,
+        prev_id=prev_id, next_id=next_id,
+        location_id=location, location_name=location_name,
+    )

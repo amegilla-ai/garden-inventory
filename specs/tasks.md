@@ -1,0 +1,566 @@
+# garden-inventory - Tasks
+
+> Status: APPROVED - in progress. Phase 0 + Phase 1 done; see [x] marks.
+> Derived from `requirements.md` and `design.md`; last updated 2026-05-15
+> Each task references the REQ-### it satisfies and lists its acceptance test.
+> Tasks are ordered so the system is runnable as early as possible.
+
+---
+
+## How to use this file
+
+- Work top-to-bottom within a phase. Mark completed tasks with `[x]`.
+- A task isn't done until its acceptance test passes.
+- If scope changes mid-task, update `requirements.md` and `design.md` first, then `journal.md`.
+
+## Phases
+
+- **Phase 0 - Pipeline** (DONE). The parse + validate + resolve code in `pipeline/`. Listed for context; do not redo.
+- **Phase 1 - App scaffolding + ingest persistence**. SQLite schema, config, CLI, worker, FastAPI scaffolding, and thin app-layer wrappers around `pipeline/` that persist parse + resolve output to the DB.
+- **Phase 2 - Editor and three-tier review UX**. Dashboard, glance/review/unknown queues, mention detail page with nav and search, all the per-row edit affordances including bbox redraw + PlantNet re-run.
+- **Phase 3 - Render + compile pipelines**. Annotated mp4 output and lossless concatenation.
+- **Phase 4 - Polish and release prep**. README, fixtures, LICENSE, CI, eval regression.
+
+---
+
+## Phase 0 - Pipeline (DONE)
+
+Listed here so future sessions know what is already built and where it lives. All references are `pipeline/*` unless noted.
+
+- [x] **T-P01** - Parse stage with additive `forms` schema and forward-cursor segment alignment. `pipeline/parse.py`, `pipeline/prompts/parse.md`. [REQ-003, REQ-004, REQ-035]
+- [x] **T-P02** - Validate stage: PlantNet image identification, GBIF fuzzy match, Wikipedia page lookup, all cached. `pipeline/plantnet/run.py`. [REQ-005, REQ-006, REQ-032]
+- [x] **T-P03** - Discourse memory with Double Metaphone clustering and anchor strength rules. `pipeline/discourse.py`. [REQ-036]
+- [x] **T-P04** - Resolver with slot scoring, multi-slot bonus, image/text disagreement rule, status assignment. `pipeline/resolve.py`. [REQ-033]
+- [x] **T-P05** - Reconsider variants for non-null and null priors with mode precedence. `pipeline/prompts/reconsider.md`, `pipeline/prompts/reconsider_null.md`. [REQ-034]
+- [x] **T-P06** - End-to-end runner: parse + plantnet + resolve + carry truth + eval. `pipeline/test.py`, `pipeline/eval/`. [REQ-038]
+- [x] **T-P07** - Promotion from `experiments/E-12/` to `pipeline/`. Experiments retained as history. [REQ-038]
+
+---
+
+## Phase 1 - App scaffolding + ingest persistence
+
+### T-01 - Project scaffolding [REQ-014, REQ-015, REQ-016] [x]
+- `pyproject.toml` with deps: `fastapi`, `uvicorn`, `pydantic`, `pydantic-settings`, `httpx`, `python-multipart`, `jinja2`, `rich`, `click`, `numpy`, `metaphone`, `pillow`, `pytest`, `ruff` (no `faster-whisper` - transcription is whisper.cpp, see T-05 / journal 2026-05-15)
+- Directory layout per design.md section 8, including `pipeline/` at project root and `garden_inventory/stages/` as thin wrappers
+- `.gitignore`: `videos/`, `plant-labels/`, `data/`, `.env`, `__pycache__/`, `.venv/`, `*.egg-info/`, `experiments/*/raw/`, `pipeline/outputs/`
+- `.env.example` with every env var from REQ-016: standard pipeline vars plus the 3 resolver score knobs (`AUTO_CONFIRM_SCORE_MULTI`, `AUTO_CONFIRM_SCORE_SOLO`, `REVIEW_FLOOR`). Reconsider gates and `PLANTNET_FLOOR` are code-only, not env vars - see REQ-016 / journal 2026-05-15.
+- `scripts/launch-llm.sh` - wraps `llama-server` with a pinned model path (default Gemma 4 26B-A4B from `~/.cache/huggingface/hub/`), port 8060
+- **Acceptance:** `pip install -e .` works in `~/Projects/.venv`; `import garden_inventory` and `import pipeline.resolve` both succeed; `scripts/launch-llm.sh` starts a llama-server that responds 200 on `GET /v1/models`
+
+### T-02 - Config loader [REQ-016] [x]
+- `garden_inventory/config.py` using pydantic-settings
+- All env vars from REQ-016 with defaults including the 5 resolver knobs
+- `VLM_BASE_URL` / `VLM_MODEL` default to `LLM_BASE_URL` / `LLM_MODEL` when unset
+- **Acceptance:** unit test loads from a fake `.env`, asserts defaults applied, asserts resolver knobs flow through to imported `pipeline.resolve` constants
+
+### T-03 - SQLite migrations [REQ-009, REQ-020, REQ-029, REQ-031] [x]
+- `migrations/0001_initial.sql` covering:
+  - Core: `videos`, `runs`, `jobs` (with `job_type` in ingest/render/compile), `locations` (with `normalised_name`), `location_segments` (with `ordinal`, nullable `location_id`), `plants` (genus/species/cultivar triple, unique on triple)
+  - Parse outputs: `mentions` (with `reconsider_raw TEXT NULL`), `location_events`
+  - Resolver outputs: `candidates`, `discourse_clusters`
+  - External lookups: `lookup_cache`
+  - Observations: `plant_observations` with `mention_id`, two confidences (`extraction_confidence`, `identification_confidence`), status enum (`auto_confirm|needs_review|needs_id|not_seen_this_run|superseded`)
+  - PlantNet: `plantnet_candidates` with `mention_id`, `bbox_source`, `superseded_at`; `plantnet_quota`, `plantnet_queue`
+  - Inventory layer: `count_conflicts`, `plant_presence` (with `archived` state, `is_archived_tagged`, `removed_on`), `inventory_state`, `plant_merges`, `known_corrections`
+  - Render layer: `placements`, `renders`, `render_labels`, `compilations`, `compilation_items`
+- FTS5 virtual table on `plant_observations.notes` + `mentions.spoken_text`
+- Indexes per design.md section 3
+- `db.py` with connection helper and idempotent migration runner
+- **Acceptance:** `garden init-db` creates the file with all tables; rerun is a no-op; FTS query returns expected matches; schema dump matches the design
+
+### T-04 - Typed data models [REQ-003, REQ-005, REQ-018, REQ-033, REQ-036] [x]
+- `models.py` with pydantic types matching the parse output (additive `forms`, `reference`, `contains_identity_claim`, two confidences) and the resolver output (`Candidate` with slots_hit + channel_evidence, `DiscourseCluster`, `LocationEvent`)
+- Helpers: `Plant.display_name`, `Plant.rank`, `forms_label(forms)` for UI display
+- **Acceptance:** unit tests for `display_name`: `Tulipa sp.`, `Lavandula angustifolia`, `Acer palmatum 'Bloodgood'`, `Tulipa 'Queen of Night'`; placeholder helper for unnamed segments produces `Location N @ MM:SS`; pydantic round-trips a sample mention with `forms.binomial_phrase=true, forms.cultivar_phrase=true`
+
+### T-05 - Hash + transcribe stage [REQ-001, REQ-002, REQ-010] [x]
+- `garden_inventory/stages/hash.py` - sha256
+- `garden_inventory/stages/transcribe.py` - thin wrapper around the proven
+  whisper.cpp transcriber in `pipeline/transcribe/run.py`. ffmpeg audio
+  extraction and the repetition-loop mitigation (`-mc 0`) are inherited from
+  there. (Reversed 2026-05-15 from a faster-whisper wrapper - see journal;
+  the experiments settled on whisper.cpp and we keep what worked.)
+- **Acceptance:** integration test transcribes a 5 s fixture, asserts segment count > 0
+
+### T-06 - Parse stage wrapper [REQ-003, REQ-004, REQ-035] [x]
+- `garden_inventory/stages/parse.py` - thin wrapper that calls `pipeline.parse.run(transcript, model, base_url)` and writes results to the DB
+- Writes `mentions` rows (with `forms`, `reference`, `contains_identity_claim`, `extraction_confidence`, `video_ts_s`, `segment_id`, `ordinal`)
+- Writes `location_events` rows
+- Creates `location_segments` from the event stream
+- **Acceptance:** end-to-end test against a fixture transcript produces byte-identical `mentions` JSON when compared with a direct `pipeline/test.py --run --resolve-only` invocation on the same transcript
+
+### T-07 - Location segment linking [REQ-004, REQ-007] [x]
+Location linking runs inline inside the parse stage's persistence step
+(design.md 5.3) - it is not a separate module or a second pass. T-06's
+`garden_inventory/stages/parse.py` already implements it: `normalise_location_name`
+(trim, lowercase, strip a leading article), `_get_or_create_location` (look up
+or create a `locations` row by `normalised_name`), and `_build_segments`
+(named events -> segments with `location_id`; the leading gap and the
+no-events case -> `location_id = NULL`). T-07 is the verification of that
+behaviour, not new code.
+- **Acceptance:** unit tests in `tests/test_parse_stage.py`:
+  - "greenhouse" creates a Greenhouse row
+  - Subsequent "the greenhouse" links to the same row
+  - "Greenhouse" (case difference) links to the same row
+  - Null / no name -> `location_id = NULL` segment (placeholder)
+
+### T-08 - PlantNet stage wrapper [REQ-005, REQ-006] [x]
+- `garden_inventory/stages/validate.py` - PlantNet half: frame extraction, sharpness pick, API POST, runs against every timestamped mention
+- Writes `plantnet_candidates` rows with `bbox_source='original'`, `mention_id`, `is_selected=1` on top per the floor rule
+- Quota tracking (`plantnet_quota`) and queue (`plantnet_queue`)
+- **Acceptance:** mocked PlantNet response inserts candidates with `is_selected=1` on top; over-limit case writes to queue; cache hit on second invocation makes no HTTP call
+
+### T-08a - GBIF + Wikipedia validation [REQ-032] [x]
+- `garden_inventory/stages/validate.py` - GBIF and Wikipedia halves: per-mention parallel HTTP calls
+- Both backed by `lookup_cache` (channel + query is the PK); survives across runs
+- Writes results into `candidates.channel_evidence` JSON via the resolver wrapper (T-08c), not directly
+- **Acceptance:** unit tests with mocked HTTP show cache hit on second call; missing API returns are tolerated (logged, no exception); a known surface form ("Lavandula angustifolia") matches in both GBIF and Wikipedia fixtures
+
+### T-08b - Add a `run()` entry point to `pipeline/resolve.py` [REQ-033, REQ-034, REQ-036] [x]
+Architecture note (corrected 2026-05-15 - see journal): resolve and discourse
+are NOT two separate stages. `pipeline/resolve.py` walks mentions in `ordinal`
+order; a single `DiscourseMemory` (from `pipeline/discourse.py`) is shared
+across the walk and mutated by each `resolve_mention()` call as it commits.
+Earlier resolutions become anchors for later phonetically-similar mentions.
+The "discourse half / resolver half" split in the earlier task draft did not
+exist in the promoted code.
+
+`pipeline/resolve.py` currently exposes only `resolve_mention()` (per-mention,
+needs an httpx client + dir paths) and a click `main()`. This task adds a pure
+`run()` function so the app layer can call it without going through the CLI:
+- `run(mentions, e03_dir, model, base_url) -> list[dict]` - constructs the
+  shared `DiscourseMemory`, walks mentions in order building the `nearby`
+  window with prior resolutions injected, calls `resolve_mention()` per
+  mention, returns the per-mention result dicts plus the discourse dump.
+- `main()` is refactored to call `run()` (port-and-trim, like `parse.run()`).
+- **Acceptance:** `run()` over a fixture mention stream returns the same
+  per-mention results as the equivalent `pipeline/resolve.py` CLI invocation;
+  a stream where the speaker says "lavender" three times yields a discourse
+  cluster reaching `supported`; a deictic follow-up inherits from the most
+  recent stable anchor.
+
+### T-08c - Resolve stage wrapper [REQ-033, REQ-034, REQ-036] [x]
+- `garden_inventory/stages/resolve.py` - one stage. Calls `pipeline.resolve.run()`
+  (T-08b) over the run's mentions, then persists the output.
+- Writes `candidates` rows for top-N (default 3) per mention with `score`,
+  `slots_hit`, `channel_evidence`, `ordinal`
+- Sets `status` on the top (ordinal=1) candidate per REQ-033
+- Writes `discourse_clusters` rows from the discourse dump (`anchor_strength`,
+  `member_mention_ids`, `normalised_forms`, `phonetic_codes`)
+- Writes the reconsider LLM's literal JSON output to `mentions.reconsider_raw`
+  when reconsider fires
+- **Acceptance:** end-to-end test against a fixture (transcript + mocked
+  PlantNet/GBIF/Wikipedia responses) produces candidate rows and
+  discourse_clusters rows matching the equivalent `pipeline.resolve.run()`
+  output; image-text disagreement fixture yields `status='needs_review'` on
+  the top candidate regardless of score
+
+### T-08d - Garden-context channels: known-genera + known-corrections [REQ-039, REQ-040] [x]
+- Extend `pipeline/resolve.py` with two channels in the garden-context slot: `known_genera` (membership check against the `known_genera` view) and `known_corrections` (lookup by `(spoken_normalised, phonetic_code)` against `known_corrections` table)
+- Membership and correction-match contributions follow REQ-039/REQ-040 scoring rules: tiebreakers, never promotions above the speaker's specificity ceiling
+- Slot rename: the third slot's name changes from `discourse` to `garden_context` everywhere (`pipeline/resolve.py` constants, `slots_hit` JSON keys, eval tooling)
+- Editor side: record a `correction_event` whenever the user picks a non-top candidate (T-27), redraws bbox + accepts result (T-27a), or types a different name (T-23). Upsert to `known_corrections` synchronously inside the same handler.
+- **Acceptance:**
+  - Resolver test: a mention scoring text=Callitris (weak), image=Callistemon (weak), with Callitris in `known_genera` -> Callitris auto_confirms via text + garden_context multi-slot. Callistemon stays solo-slot.
+  - Resolver test: a mention scoring text=Geranium, image=Pelargonium, with a `known_corrections` row `(spoken_normalised="geranium", phonetic_code=..., chosen=Pelargonium, count=4)` -> Pelargonium gets the garden-context channel; resolver routes to `needs_review` with Pelargonium top.
+  - `known_corrections` row count increments by 1 each time the editor records a correction event for the same surface form + chosen identity.
+  - Speaker-ceiling test: single-token mention "brachychiton" with 4 confirmed Brachychiton in `known_genera` -> top candidate is `Brachychiton sp.`, not a specific species (the prior cannot promote).
+
+### T-09 - VLM positional labelling [REQ-008] [x]
+- `garden_inventory/stages/locate.py` - per-mention frame extract, POST to `VLM_BASE_URL`, parse Gemma `box_2d`. Runs on mentions, not observations (observations do not exist until write_inventory); writes `placements.mention_id`, write_inventory back-fills `observation_id`.
+- Insert one `placements` row per timestamped mention: `source='vlm'` when a box returned, `source='fallback'` when null or the VLM errors (locate never blocks the pipeline).
+- `pipeline/prompts/locate.md` holds the prompt (ported from E-02).
+- Gemma 4 is the VLM - the same llama-server serves it when launched with `--mmproj` (scripts/launch-llm.sh updated). The earlier "no VLM endpoint / fallback-only" scoping is obsolete (journal 2026-05-15).
+- **Acceptance:** mocked VLM response inserts a placement with bbox + `source='vlm'`; null response inserts placement with null bbox + `source='fallback'`; a VLM error yields a fallback, not a crash; `gemma_box_to_xywh` converts the canonical corner-corner box and rejects degenerate input.
+
+### T-09b - PlantNet identifies the VLM bbox crop; reorder locate before validate [REQ-005, REQ-006] [x]
+> Added 2026-05-15 after a real ingest showed false-positive reviews. See journal Decisions 2026-05-15 "PlantNet identifies the VLM bbox crop". **This is the next session's first task** - it improves resolution quality directly.
+- Reorder the ingest pipeline so `locate` runs before `validate`: transcribe -> parse -> **locate** -> **validate** -> resolve -> write_inventory. locate and validate are independent; resolve consumes both. Update `orchestrator.py`'s `_STAGES` table and the stage sequence in `run_ingest`.
+- Update `_stage_done` checkpoint logic for the new order (each stage still checks its own output table; the order of the checks changes).
+- `validate.py` `run_plantnet`: for each mention, read its `placements` bbox; crop the extracted frame to that box (Pillow) before `identify()`. When a mention has only a `fallback` placement (null bbox), send the full frame as today - locate never blocks, so a missing box must degrade gracefully.
+- Update the `jobs.status` enum order note and design.md 5.4/5.5 stage tables to match the reorder.
+- Update affected tests: `test_orchestrator.py` stage-order assertions, `_stub_stages` ordering, `test_validate_plantnet.py` (crop path).
+- **Acceptance:** a real or mocked ingest where the bbox isolates the plant - PlantNet receives the crop, not the full frame; a mention with a `vlm` placement sends a cropped image; a `fallback` placement sends the full frame; orchestrator runs locate before validate and both before resolve; the "strawberry plant" class of false-positive review (text says Fragaria, full-frame PlantNet says Rhipsalis from a different plant in shot) no longer occurs because PlantNet sees only the strawberry.
+
+### T-10 - Inventory recompute [REQ-009, REQ-010, REQ-011, REQ-017] [x]
+- `garden_inventory/stages/inventory.py` - `recompute_inventory(location_ids)` per design.md section 4
+- `recompute_presence(location_ids)` driven by `NOT_VISIBLE_DAYS` / `POSSIBLY_GONE_DAYS`
+- Status enum on `plant_observations` includes the resolver-set values (`auto_confirm|needs_review|needs_id`) and the inventory-set values (`not_seen_this_run|superseded`). Resolver and inventory layers do not overwrite each other's states.
+- Add-or-Update mode: count differences write to `count_conflicts`; repeated mentions (same count) and unquantified mentions for known plants are presence-refresh only
+- Full Survey mode: replace counts; species in covered locations not seen this run flagged `not_seen_this_run`
+- User-tagged presence states (`dormant`, `archived`) are sticky: `recompute_presence` does not auto-demote them. Positive observations on an `archived` (plant, location) do not auto-unarchive; they create an un-archive prompt (REQ-041, T-23b).
+- **Acceptance:** property tests:
+  - Idempotent
+  - Untouched locations unchanged
+  - Manual edits survive recompute
+  - Add-or-Update: matching count -> no conflict, no new observation, `last_seen` refreshed
+  - Add-or-Update: unquantified mention for known plant -> no conflict, no new observation, `last_seen` refreshed
+  - Add-or-Update: differing count -> conflict row created, inventory unchanged
+  - Add-or-Update: new (plant, location) -> observation inserted
+  - Full Survey: missing species flagged `not_seen_this_run`
+  - Presence transitions correct at the configured thresholds
+  - Resolver `needs_review` status is preserved across `recompute_inventory`
+
+### T-11 - Biodiversity calculator [REQ-012] [x]
+- `biodiversity.py` - Shannon H' and Simpson D
+- Two granularities: group by `(genus, species)` and by full plant_id (cultivar-level)
+- Optional confidence-threshold exclusion (uses `identification_confidence`)
+- **Acceptance:** known-input tests: single species -> H=0; even N -> H=ln(N); species vs cultivar diverge on cultivar fixtures; threshold filter excludes low-confidence observations from indices
+
+### T-12 - Pipeline 1 orchestrator [REQ-001, REQ-020] [x]
+- `garden_inventory/stages/orchestrator.py` - `run_ingest(job)` dispatches stages in the order: transcribe -> parse -> validate (PlantNet + GBIF + Wiki) -> resolve (discourse + candidates + reconsider) -> locate -> write_inventory
+- Each stage updates `jobs.status`, `stage_progress`, `message`
+- Stage failures roll back the run's transactional writes; mark run + job `failed` with stage name
+- No render step; pipeline ends after `write_inventory`
+- **Acceptance:** end-to-end test on a fixture video with mocked LLM/VLM/PlantNet/GBIF/Wiki; `inventory_state` rows match expected; no mp4 produced; on injected mid-stage failure the job is marked `failed` with the right stage name and no partial writes remain
+
+### T-13 - CLI entry points [REQ-001] [x]
+- `cli.py` using click
+- `garden init-db`, `garden ingest <video> [--mode add_or_update|full_survey] [--yes]`, `garden serve`, `garden worker`
+- `--yes` skips the pre-flight confirmation
+- **Acceptance:** `garden ingest videos/test.mp4 --yes --mode add_or_update` runs end-to-end against mocked services, writes to a tmpdir DB
+
+### T-14 - Job state machine + crash recovery [REQ-020] [x]
+- `worker.py` - `worker_loop()`, status transitions, crash recovery (on startup, mark in-flight jobs as failed with stage name)
+- Retry: a new `jobs` row referencing the same `run_id` reuses prior persisted stage outputs (transcript, mentions, candidates, plantnet_candidates) by reading from the DB rather than re-running upstream stages
+- **Acceptance:** test creates a queued ingest job, worker runs it, status progresses through every stage; kill mid-stage and restart -> marked failed with stage name; retry resumes from the failed stage without re-running earlier ones
+
+### T-15 - Worker started by `garden serve` [REQ-020] [x]
+- `server.py` launches `worker_loop()` as `asyncio.create_task`; cancels on shutdown
+- `garden worker` runs the loop standalone
+- **Acceptance:** `garden serve` picks up a pre-queued job; SIGTERM cleanly cancels
+
+---
+
+## Phase 2 - Web app: editor and three-tier review UX
+
+### T-16 - FastAPI scaffolding [REQ-012, REQ-020] [x]
+- App factory, Jinja2 templates, static dir
+- Top nav on every page: `Dashboard | Jobs | Review N | Unknown K | Segments J | Renders | Quota` plus global search box (T-22f)
+- Mobile-friendly base layout (system fonts, dark/light auto)
+- `/healthz` returns DB connection status
+- **Acceptance:** `garden serve` binds 0.0.0.0; `/healthz` 200; top-nav counters render zero when DB is empty
+
+### T-17 - Upload + ingest form [REQ-001, REQ-006] [x]
+- `routes/jobs.py` - `GET /upload` with tabs (Upload from device / From videos folder)
+- `POST /upload` saves to `videos/<sha256>.<ext>` (or accepts existing path); pre-flight estimate uses "all timestamped mentions" (not just needs_id) per the new validate stage
+- Confirmation page with mode selector and pre-flight warnings
+- `POST /jobs` creates queued ingest job, redirects to `/jobs/{id}`
+- **Acceptance:** uploading a fixture mp4 redirects to the job detail page; `jobs` row exists with `status=queued`, `job_type=ingest`; pre-flight reasonably estimates PlantNet calls from a rough plants-per-minute heuristic
+
+### T-18 - Job list + detail with SSE [REQ-020] [x]
+- `GET /jobs` lists all jobs with status badges
+- `GET /jobs/{id}` shows progress; for ingest jobs in `done`, renders the **attention panel** with four counters (N segments to name, M needs_review, K needs_id, J conflicts) and two CTAs ("Review and refine data", "Render annotated video")
+- The "Render annotated video" CTA shows a dismissable warning when any attention counter is non-zero; never blocks
+- `GET /jobs/{id}/events` SSE stream
+- `POST /jobs/{id}/retry` enqueues a new job referencing the same run; reuses prior stage outputs
+- `POST /jobs/{id}/cancel` removes from queue
+- **Acceptance:** end-to-end test creates ingest job, polls SSE, watches status transition through every stage to `done`; attention panel renders correct counters from the resolver-set status
+
+### T-19 - Dashboard [REQ-012] [x]
+- `routes/dashboard.py` - summary tiles, both species- and cultivar-level Shannon and Simpson, filter toggles, per-location panels
+- Three attention counters: "N segments to name", "M to review", "K to identify"
+- Active jobs widget
+- Plant rows display `display_name`, common name in parens, count, `identification_confidence`, presence chip, truncated `notes` preview (tap/hover to expand)
+- Filters: "currently visible only", min identification_confidence slider, biodiversity granularity (species | cultivar)
+- **Acceptance:** seeded DB renders dashboard; filters update via query params; confidence slider removes low-confidence rows; attention counters deep-link to the right queue views (T-22, T-22a, T-22b)
+
+### T-20 - Location and plant pages [REQ-012] [x]
+- `GET /locations/{id}` - per-location plant table with `display_name`, common name, count, identification_confidence, presence, notes preview; per-location Shannon and Simpson
+- `GET /plants/{id}` - taxonomy (inline-editable), per-location summary, all observations chronologically with status and notes, presence breakdown, merge history, renders history
+- Prev/next chevrons on plant detail navigate alphabetically by display_name; keyboard `[` `]`
+- **Acceptance:** rendered HTML contains expected plant rows; notes truncated to ~80 chars; prev/next walks alphabetically; merge history shows when a plant was merged from another
+
+### T-21 - Segments-to-name view [REQ-007, REQ-013] [x]
+- `GET /segments` lists `location_segments` with `location_id IS NULL`
+- Each row: video, timestamp, plant count, inline name input with autocomplete from existing `locations`
+- `POST /segments/{id}/name` writes/creates location, cascades, recomputes
+- **Acceptance:** name an unnamed segment, observations re-attribute, dashboard counter decreases
+
+### T-22 - Glance pass view [REQ-037] [x]
+- `GET /glance` - compact rows of `auto_confirm` observations
+- Per-row: thumbnail (cached frame from video), `display_name`, common name, location, timestamp, "Looks wrong" button
+- "Looks wrong" demotes status to `needs_review`
+- Sortable by location/time
+- Mobile-optimised: one row per line, no horizontal scroll
+- **Acceptance:** seeded DB renders skimmable list; clicking "Looks wrong" moves the row to `/review`; sorting toggles work
+
+### T-22a - Review queue list [REQ-037] [x]
+- `GET /review` - list of `needs_review` observations
+- Each list card shows: thumbnail, spoken_text, location, timestamp, top candidate's identity and score, count of remaining candidates
+- Clicking a card opens the mention detail page (T-22c) with `?from=review`
+- **Acceptance:** list query matches `SELECT WHERE plant_observations.status='needs_review'`; cards link to mention detail with the right context
+
+### T-22b - Unknown queue list [REQ-037] [x]
+- `GET /unknown` - list of `needs_id` observations
+- Same card layout as review. No inline "mark unknown" action: a `needs_id`
+  row is already unknown and stays unknown. The queue is a standing worklist -
+  a row leaves it only by being resolved (pick-candidate, re-attribute, or
+  delete the observation). It shrinks by identifying, not by acknowledging.
+  (Corrected 2026-05-15 - see journal: `mark-unknown` is the demote action
+  FROM /review, it has no meaning on a row already in /unknown.)
+- Clicking a card opens mention detail with `?from=unknown`
+- **Acceptance:** list query matches `SELECT WHERE plant_observations.status='needs_id'`; a row disappears from `/unknown` only after it is identified or deleted
+
+### T-22c - Mention detail page [REQ-037, REQ-005, REQ-013] [x]
+- `GET /mentions/{id}` - full audit view of one mention
+- Sections:
+  - Header: `< prev | m_XX (n of N) | jump to: [_] go | next >`, status chip
+  - Video frame with bbox overlay; "Redraw + re-identify" button (T-27a)
+  - Transcript context (segment text around `mentions.video_ts_s`)
+  - Parse output: `forms`, `reference`, `count`, `hedging_text`, `extraction_confidence`, `notes`
+  - Top-3 candidates with per-channel evidence (LLM, GBIF, Wikipedia tile, PlantNet thumbnails, discourse anchor link)
+  - Discourse anchor: cluster id, strength, members
+  - Raw artefacts (collapsible): `mentions.reconsider_raw`, `plantnet_candidates.raw_response`, `lookup_cache` GBIF + Wikipedia entries
+- Manual-add observations get the same page minus the parse + candidates sections
+- **Acceptance:** for a `needs_review` mention with text + image + garden-context evidence, every channel's score renders in the right slot; raw artefacts collapsible defaults closed; `reconsider_raw` shows when present, absent section when null
+
+### T-22d - Mention nav: prev/next + jump-to-position [REQ-037]
+- Queue context carried via `?from=review|unknown|glance|run|plant&id=...`
+- Prev/next walks within that context's ordered set (run ordinal for run-scope, queue order for queue-scope, observation order for plant-scope)
+- Jump-to-position: input accepts either a numeric ordinal within the current context, or a literal mention ID (`m_55`)
+- Position picker (T-22e) integrates with the same nav
+- Picking a candidate auto-advances to next (configurable; default on)
+- Keyboard shortcuts: `[` `]` prev/next, `1` `2` `3` pick candidate, `u` mark unknown, `b` redraw
+- **Acceptance:** integration test starts at `m_05`, walks prev/next correctly within each queue context; jump-to `m_55` lands directly; out-of-context jumps reject with a clear message
+
+### T-22e - Position picker [REQ-037]
+- Sidebar on desktop, collapsible drawer on mobile (default collapsed on mobile, expanded on desktop)
+- Lists all mentions in the current queue context: ordinal, timestamp, truncated spoken_text, status chip
+- Current mention highlighted
+- Click any row to jump
+- **Acceptance:** renders all mentions in the run on `?from=run`; renders only review queue on `?from=review`; mobile-default collapsed; expanded state persists across page nav via localStorage
+
+### T-22f - Global name search [REQ-012, REQ-013]
+- Search box in the top nav; also a dedicated `GET /search?q=...` results page
+- Substring match (`LIKE '%term%'`) plus FTS5 on `notes` and `spoken_text`
+- Searches: `mentions.spoken_text`, `candidates.genus`, `candidates.species`, `candidates.cultivar`, `candidates.common_name`, `plants.display_name`, `plant_observations.notes`
+- Results grouped by match field; clicking a result opens the mention detail or plant detail as appropriate
+- Scope toggle: "this run only" / "all runs"
+- **Acceptance:** seeded DB with known plants returns expected matches across each field; substring "geran" matches both "Geranium" and "Pelargonium"; scope toggle constrains correctly
+
+### T-22g - Known-genera + known-corrections editor pages [REQ-039, REQ-040]
+- `GET /known-genera` - read-only sidebar/page listing distinct genera in the live inventory (joined to `plant_observations` non-superseded), with observation counts. Derived from the `known_genera` view; no edit affordance because it is computed.
+- `GET /known-corrections` - list of `known_corrections` rows: surface form, chosen identity, count, last_used_at. "Remove correction" button per row.
+- `POST /known-corrections/{id}/delete` - removes the row; if the same surface form is seen again it will start counting fresh.
+- Both pages reachable from the top nav (small link, not a primary tab) and from a "How is this scored?" affordance on the mention detail page (T-22c) for transparency.
+- **Acceptance:** seeded DB with 5 distinct genera in inventory renders `/known-genera` with 5 rows; after deleting a correction the resolver no longer picks up that channel on the next run (verified via the per-mention `channel_evidence` JSON).
+
+### T-23 - Edit observations [REQ-013, REQ-018, REQ-030] [x]
+- `POST /observations/{id}/edit` - count, `extraction_confidence`, `identification_confidence`, `timestamp_s`, notes
+- `POST /observations/{id}/delete` - mark superseded
+- All handlers run `recompute_inventory` synchronously before returning
+- Presence/dormant is NOT part of T-23 (corrected 2026-05-16, see journal): presence lives in `plant_presence` keyed by `(plant, location)`, not on the observation. `plant_observations` has no presence column. Dormant tagging, if built, belongs with T-23b (archive) - both are sticky `plant_presence` flags. REQ-017 dropped from this task's reference list for the same reason.
+- **Acceptance:** edit notes via form, refresh, see update; recompute triggered; both confidences editable independently
+
+### T-23a - Re-attribute observation to a different plant [REQ-013, REQ-030, REQ-040] [x]
+- `POST /observations/{id}/reattribute` - body: either an existing `plant_id` (from an autocomplete pick) OR a new identity `{genus, species?, cultivar?, common_name?}` to look up or create a `plants` row for
+- The observation keeps its `mention_id`, `timestamp_s`, `location_id`, transcript/frame/PlantNet history. Only `plant_id` and `identification_confidence` change. Status set to `auto_confirm` (user has confirmed).
+- Records a correction event in `known_corrections` (REQ-040) using the mention's normalised spoken form + phonetic code + chosen identity
+- Recomputes inventory for the affected location
+- Editor surface: a "Change identity" affordance on the mention detail page (T-22c) and on the plant detail page's observation rows (T-20). The affordance opens a small form with autocomplete on existing `plants` rows + a "create new plant" option that takes a free-text genus/species/cultivar/common_name.
+- **Acceptance:**
+  - Auto_confirm observation pointing at `Brachychiton acerifolius`; re-attribute to a freshly-created `Brachychiton populneus` row. Observation now points at populneus, history (mention, frame, PlantNet candidates) untouched, `known_corrections` row inserted/incremented for the spoken form.
+  - Re-attribute to an existing inventory plant: no new `plants` row created; observation re-points.
+  - Re-attribute on a manual-add observation (no `mention_id`): same flow, but no correction event recorded (there is no spoken form to learn from).
+
+### T-23b - Archive plants that are gone [REQ-013, REQ-017, REQ-041]
+- `POST /plants/{id}/archive` - body: optional `removed_on` (default today). Archives across all locations: sets `plant_presence.presence='archived'`, `is_archived_tagged=1`, `removed_on=<date>` on every row for this plant.
+- `POST /plants/{id}/archive/{location_id}` - same as above but scoped to one (plant, location) pair.
+- `POST /plants/{id}/unarchive` (and per-location variant) - clears `is_archived_tagged` and `removed_on`; `recompute_presence` reassigns the state from `last_seen`.
+- Editor surface: on plant detail page (T-20), an "Archive" button per location row and a global "Archive in all locations" button. Date input defaults to today; user can backdate. On dashboard plant rows, archived (plant, location) pairs render with the `removed_on` date and a muted style.
+- Filters (REQ-012, REQ-041):
+  - "Currently visible only" -> excludes `archived` and `possibly_gone`
+  - "All plants ever recorded" -> includes everything including archived
+  - Biodiversity indices: default excludes archived; toggle to include
+- Re-ingest behaviour: if a future ingest produces an observation on an archived (plant, location) pair, the worker does NOT auto-unarchive. Instead, it creates a `count_conflicts` row of a new kind: an "un-archive prompt" surfaced in the attention panel. The user confirms whether the plant has come back (un-archives, observation accepted) or denies (observation dropped, archive stands).
+- **Acceptance:**
+  - Archive `Brachychiton acerifolius` in `Front bed` with `removed_on=2026-04-12`. Dashboard "currently visible" count decreases by 1; plant detail page shows the archive entry with the date. The same plant in `Side path` stays visible.
+  - Un-archive the same: state recomputes from `last_seen` (likely `not_visible_this_season` if old). `removed_on` cleared.
+  - Re-ingest produces a positive observation on an archived pair: un-archive prompt appears in attention panel, not auto-applied.
+  - Biodiversity index excludes archived plants by default; toggle includes them and recomputes.
+
+### T-24 - Edit plants and merge [REQ-013, REQ-030]
+- `POST /plants/{id}/edit` - genus, species, cultivar, common_name
+- `POST /merge` - snapshot to `plant_merges`, re-point FKs
+- `POST /merges/{id}/reverse` - restore from snapshot
+- **Acceptance:** merge `Tulipa sp.` into `Tulipa gesneriana 'Apeldoorn'`; observations re-point; reverse restores
+
+### T-25 - Rename locations [REQ-007, REQ-013, REQ-030]
+- `POST /locations/{id}/rename` - cascades; updates `normalised_name`
+- **Acceptance:** rename location, dashboard updates immediately
+
+### T-26 - Edit segment boundaries [REQ-013, REQ-030]
+- `POST /segments/{id}/edit` - adjust `start_s` / `end_s`; recomputes mention -> segment alignment for affected mentions
+- **Acceptance:** shifting a segment boundary re-attributes mentions that cross it; inventory recomputes for both affected locations
+
+### T-27 - Pick candidate [REQ-013, REQ-030, REQ-037, REQ-040] [x]
+- `POST /observations/{id}/pick-candidate` - body: `candidate_id`
+- Flips the chosen candidate to ordinal=1 within its mention; updates `plant_observations.plant_id` and `identification_confidence`
+- Sets `status='auto_confirm'` on the observation (user has confirmed)
+- Recomputes inventory for the affected location
+- **If the picked candidate was not the original top**, record a correction event: upsert into `known_corrections` with `(spoken_normalised, phonetic_code, chosen_genus, chosen_species, chosen_cultivar)`, increment count, update `last_used_at` (REQ-040)
+- Returns the next mention in the same queue context (T-22d auto-advance)
+- **Acceptance:** picking candidate 2 on a `needs_review` mention swaps ordinals, updates observation, status flips to `auto_confirm`, inventory reflects new plant_id; `known_corrections` row inserted/incremented; response includes next-mention link
+
+### T-27a - Redraw bbox + PlantNet re-run [REQ-005, REQ-013, REQ-030, REQ-037]
+- `GET /observations/{id}/placement` - sample frame from source video at `mentions.video_ts_s` (extracted on-demand via ffmpeg, cached at `data/frames/<run_id>/<video_ts_ms>.jpg`), bbox overlay drawn
+- `POST /observations/{id}/redraw-bbox` - body: new bbox normalised 0..1 (or null to revert to fallback)
+  - Updates the `placements` row with `source='manual'`, new bbox
+  - Stamps existing `plantnet_candidates` rows for this mention with `superseded_at`
+  - Enqueues a PlantNet job using the new crop (counts against quota)
+  - On PlantNet response, inserts new `plantnet_candidates` rows with `bbox_source='manual_redraw'`
+  - Re-runs `pipeline.resolve` for the single mention; updates `candidates` rows and observation status
+  - If the user then accepts a candidate that was not the original top, records a correction event via T-27 (REQ-040)
+- **Acceptance:** redraw bbox on a `Geranium` observation where PlantNet originally returned `Pelargonium` (image-text disagreement); new PlantNet call returns text-agreeing identity; observation transitions to `auto_confirm`; historical `render_labels` rows are untouched
+
+### T-27b - Mark still unknown [REQ-013, REQ-030, REQ-037]
+- `POST /observations/{id}/mark-unknown` - sets `status='needs_id'`, clears `plant_id` (or sets a sentinel "unknown" plant)
+- Auto-advances to next in queue context
+- **Acceptance:** observation moves from review to unknown queue; next-mention link returned in response
+
+### T-27c - Nudge a mention's frame [REQ-013, REQ-030, REQ-037]
+> Added 2026-05-16 after E-14. whisper-timestamped puts 11/12 mention frames on the right plant; the remaining miss class is "speaker named the plant before the camera reached it" (the grapevine case - word timed correctly at 305.5s, camera arrives ~307s). The timestamp is not wrong, so a re-transcribe cannot fix it - the user corrects the frame by hand. This is distinct from T-27a (redraw bbox = wrong box on the right frame); T-27c = wrong frame.
+- On the mention detail page (T-22c), frame-nudge controls beside the displayed frame: step the shown frame backward / forward (e.g. -1s, -0.5s, +0.5s, +1s, and single-frame steps), re-served via the existing `GET /frames/{run_id}/{ts_ms}` route (extracts on demand at any millisecond).
+- `POST /observations/{id}/nudge-frame` - body: new `timestamp_s`. Updates `placements.timestamp_s` for the mention (the placement frame the locate/validate/render stages key on); leaves `bbox_*` and `source` unchanged - this corrects *which frame*, not the box.
+- A nudged placement keeps `source='vlm'` (or `'manual'` if also redrawn). The mention's `video_ts_s` is the spoken time and is NOT changed - only the placement's frame timestamp.
+- Optional: after a nudge, offer "redraw bbox on this frame" (hand-off to T-27a) since a new frame likely needs a new box.
+- **Acceptance:** on the grapevine observation (frame at the mention timestamp shows the previous plant), nudge the frame forward ~1.5s; the displayed frame updates to show the grapevine; the placement's `timestamp_s` is saved; the mention detail page and any later render use the corrected frame; `mentions.video_ts_s` is untouched.
+
+### T-28 - Count conflict resolution [REQ-011, REQ-013, REQ-030] [OBSOLETE]
+~~- `POST /conflicts/{id}/resolve` - accept_new | keep_existing | custom~~
+~~- `GET /conflicts` list view~~
+**Obsolete (2026-05-16, see journal).** REQ-011 changed to latest-run-wins for counts: a differing count between runs is not a conflict, so `recompute_inventory` no longer writes `count_conflicts` rows. There is nothing for a `/conflicts` resolution UI to act on. The `count_conflicts` table is retained empty in the schema (no migration) in case a future feature needs a user-reconciliation prompt. The attention-panel conflict counter was removed (`routes/jobs.py`, `job_detail.html`).
+
+### T-29 - Manual add [REQ-013, REQ-030]
+> Scope extended 2026-05-16 with an optional video-position picker. The parse
+> LLM occasionally merges or drops a plant (e.g. "I'm not sure what that is, I'm
+> not sure what that is, another finger lime" parsed as 2 mentions, not 3 - the
+> second unknown swallowed). Rather than build pause-detection to fix that one
+> failure mode, manual-add is the general recovery: any plant the parser missed
+> is added by hand, and can be pinned to where it appears in the video.
+- An "Add new" affordance (dashboard, location page, and from a run's mention list) opens a manual-add form.
+- The form takes the plant identity (genus / species? / cultivar? / common_name?, or an existing-plant pick) and an **optional video position**: the user picks a run + a timestamp by scrubbing the video (a frame is shown via the existing `GET /frames/{run_id}/{ts_ms}` route). When set, the observation gets that `run_id`, `timestamp_s`, `location_id` (from the segment the timestamp falls in), and a frame - so it behaves like a real mention. When not set, it is a plain manual observation with no video link.
+- `POST /manual-add` - new observation with `source='manual'`, `status='auto_confirm'`, no `mention_id`. Body: the identity, and optionally `run_id` + `timestamp_s`.
+- Optional photo upload to `data/uploads/<obs_id>.jpg` (for a manual-add with no video position).
+- Runs `recompute_inventory` for the affected location.
+- **Acceptance:**
+  - Add a manual observation with no video position: appears on the dashboard, recompute runs.
+  - Add a manual observation *with* a video position (pick a run, scrub to a timestamp): the observation has that `run_id` / `timestamp_s` / `location_id`, the frame at that timestamp is viewable, and it sits in sequence with the run's other observations. This recovers a plant the parser merged or dropped - e.g. adding the missed unknown plant at ~110s of the finger-lime sequence.
+
+---
+
+## Phase 3 - Render + compile pipelines
+
+### T-30 - Render stage [REQ-008, REQ-019, REQ-029]
+- `garden_inventory/stages/render.py` - read `placements` joined to current `plant_observations`, `plants`, `locations` at job start
+- Build ffmpeg filter graph: per-placement `drawtext` with fade in/out; `source='fallback'` -> bottom-third; overlay stats; `-an` for audio mute
+- Write mp4 to `plant-labels/<stem>-<render-id>.mp4`; insert `renders` row with options
+- Insert one `render_labels` row per drawn label freezing bbox + display_name + common_name + location_name
+- **Acceptance:** unit test asserts filter graph contains expected entries; integration test renders a fixture and ffmpeg returns 0; `render_labels` row count matches drawtext count; edit a plant name post-render and verify the historical `render_labels` text is unchanged
+
+### T-31 - Render orchestrator + worker dispatch [REQ-029]
+- `orchestrator.py` - `run_render(run_id, render_opts)` reads current DB state, calls render stage
+- Worker dispatches on `job_type`: ingest -> `run_ingest`, render -> `run_render`, compile -> `run_compile`
+- **Acceptance:** queue a render job, worker picks it up, mp4 written, `renders` row inserted
+
+### T-32 - Render form + CTA [REQ-013, REQ-029]
+- `POST /runs/{id}/render` form: stats fields, position, scope, label style, fade duration
+- "Render annotated video" CTA on job detail page; warning if attention items exist (dismissable, non-blocking)
+- `GET /runs/{id}` lists all renders with options summary and a "Use as compile input" affordance
+- **Acceptance:** submit render form from a done ingest; new render job appears in queue; eventual mp4 listed on run page
+
+### T-33 - CLI render [REQ-029]
+- `garden render <run-id> [--stats ...] [--label-style ...] [--position ...]`
+- **Acceptance:** CLI command queues a render job with the supplied options; worker produces output
+
+### T-33a - Compile pipeline [REQ-031]
+- `garden_inventory/stages/compile.py` - validate input renders share codec/resolution/framerate/audio, write temp concat.txt, run ffmpeg with `-f concat -safe 0 -c copy`, insert `compilations` + `compilation_items` rows
+- Worker dispatches `job_type='compile'` to `run_compile`
+- Mismatch -> fail with clear error pointing at the offending render and attribute
+- **Acceptance:** integration test with two compatible renders produces a stitched mp4; with one incompatible render the job fails with the expected error message
+
+### T-33b - Compile web + CLI [REQ-031]
+- `GET /compilations` lists existing compilations
+- `GET /compilations/new` - form to pick renders and reorder them (drag-and-drop)
+- `POST /compilations` - creates compile job
+- `POST /compilations/{id}/delete` - removes file + rows
+- CLI: `garden compile <render-id-1> <render-id-2> ... [--output name.mp4]`
+- **Acceptance:** create a compilation from the web app from two existing renders; resulting mp4 plays end-to-end with labels intact
+
+### T-34 - Run history + delete [REQ-010]
+- `GET /runs` per video; superseded runs visible with toggle
+- `POST /runs/{id}/delete` for superseded runs; triggers recompute
+- **Acceptance:** delete superseded run; live runs unaffected; inventory recomputes
+
+### T-35 - Quota + queue view [REQ-006]
+- `GET /quota` - today's PlantNet usage, queued items
+- Distinguishes ingest-triggered calls from editor-triggered redraw re-runs (T-27a)
+- **Acceptance:** correct counts from `plantnet_quota` and `plantnet_queue`; editor-triggered calls shown separately
+
+---
+
+## Phase 4 - Polish and release prep
+
+### T-36 - Maintain dev journal as decisions land [process]
+- Whenever a decision, challenge, workaround, reversal, or lesson surfaces during implementation, add an entry to `specs/journal.md` in the relevant section
+- Newest at the top of each section; dated `YYYY-MM-DD`
+- Entries are short (3-6 lines); long discussions belong in PR descriptions or commit bodies
+- This is a continuous task, not a single-shot deliverable - no acceptance test
+
+### T-37 - README and docs [REQ-015]
+- Setup, env vars, workflow (record -> upload -> review/refine -> render), screenshots, license note
+- Document the three-tier review workflow (glance / review / unknown) and bbox redraw flow
+- Document the spoken-cue workflow and ingest modes
+- **Acceptance:** a new user can install, configure, ingest, and render a fixture from the README alone
+
+### T-38 - Sample fixture and seed data [REQ-015]
+- `tests/fixtures/tiny.mp4` - 5 s public-domain garden video
+- A multi-channel-disagreement fixture (e.g. spoken "geranium" with a Pelargonium image) so the review queue is exercised in demos
+- `scripts/seed-demo.py` - sample plants, one run, observations with notes; all generic
+- **Acceptance:** seeded DB renders sensibly on dashboard; review queue has at least one disagreement card for visual demo
+
+### T-39 - LICENSE [REQ-015]
+- MIT or Apache-2.0 (decision deferred until publish)
+- **Acceptance:** LICENSE file present, referenced from README
+
+### T-40 - CI [REQ-015]
+- GitHub Actions: ruff + pytest on push/PR
+- **Acceptance:** workflow runs on a sample PR and passes
+
+### T-41 - Resolver eval regression in CI [REQ-038]
+- A CI job runs `pipeline/test.py --run --no-e03 --no-eval` (skip PlantNet to avoid quota, skip live eval) against a frozen transcript fixture
+- Compares resolve output to expected (within tolerance: top-1 may flap by up to 5pp run-to-run because of LLM non-determinism; track top-3 as the stable metric)
+- With the eval harness running, fix the **family-vs-genus ranking** issue diagnosed 2026-05-15 (see journal Challenges): a family-rank candidate from a Wikipedia P225 hit must not outrank a more specific genus-rank candidate that has image support; and a single Wikipedia P225 hit derived from a hedged common-name phrase must not weight 1.0. This is a resolver-scoring change - retune against the full ground truth, not one mention.
+- **Acceptance:** CI runs the eval on every PR; regression beyond tolerance fails the build with a diff between expected and actual. Plus a regression check: the "some kind of succulent" mention ranks its genus-rank `Rhipsalis` candidate above the family-rank `Cactaceae` candidate.
+
+---
+
+## Open task-time decisions
+
+1. **T-09 VLM**: requires multimodal endpoint. If not available when T-09 starts, ship the bottom-third fallback only and revisit when the endpoint is up.
+2. **T-17 pre-flight**: PlantNet estimate before transcript is coarse. Use file size and a rough plants-per-minute factor; mark estimate as approximate in the UI. Per-mention now means per-mention with timestamp.
+3. **T-22c evidence tile layout**: visual design of the per-channel evidence panel left to implementation. Constraint: text + image + garden-context slots must be visually distinguishable so users can see which channel a candidate came from.
+4. **T-30 fonts**: ship DejaVu Sans bundled for Unicode common names, or rely on system fonts and accept variability.
+5. **T-22c reconsider_raw display**: render as collapsible pretty-printed JSON, or as a parsed view (mode chosen, escalation path taken)? Default to pretty-printed JSON for v1; parse for v2 if it earns its keep.
+
+---
+
+## v2 backlog
+
+Captured here so they are not lost, but explicitly out of scope for v1:
+
+- **Plant summary across locations** - one plant viewed across all its locations with comparison affordances (counts, trends, presence side-by-side). v1 plant detail page (T-20) covers the data; v2 adds the comparison view. Cross-references the journal entry 2026-05-14.
+- **Cross-run discourse memory** - anchors persist across runs so a follow-up walk can inherit identity from the prior run's stable anchors. v1 discourse is per-run only.
+- **Parsed reconsider audit view** - render `reconsider_raw` as a structured "mode chosen + escalation path + decision" view instead of raw JSON.
+- **Tuned text-slot channel weights** - currently uniform; tune empirically once we have a larger ground-truth corpus.
+
+## UI tweaks backlog
+
+Small editor polish, not blocking v1 functionality. Captured so they are not lost.
+
+- **Sortable plant lists** - the dashboard, location, and plant-list tables sort by `display_name` only. Add a `?sort=` toggle (name | count | confidence | presence) like `/glance` already has for location/time. Column headers click to sort; the chosen sort carries in the query string.
+
+---
+
+Approve, request reordering, or flag tasks to split/merge. Once approved, the new session starts at T-01.

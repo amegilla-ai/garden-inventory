@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Upload - garden-inventory{% endblock %}
+{% block content %}
+<h1>Upload a garden video</h1>
+
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+<div class="tabs">
+  <button class="tab-btn active" data-tab="device">Upload from device</button>
+  <button class="tab-btn" data-tab="folder">From videos folder</button>
+</div>
+
+<section class="tab-panel" id="tab-device">
+  <form action="/upload" method="post" enctype="multipart/form-data">
+    <input type="hidden" name="source" value="device">
+    <p>
+      <label for="file">Video file</label><br>
+      <input type="file" id="file" name="file" accept="video/*" required>
+    </p>
+    <p><button type="submit">Continue</button></p>
+  </form>
+</section>
+
+<section class="tab-panel" id="tab-folder" hidden>
+  {% if folder_files %}
+  <form action="/upload" method="post">
+    <input type="hidden" name="source" value="folder">
+    <ul class="filelist">
+      {% for f in folder_files %}
+      <li>
+        <label>
+          <input type="radio" name="existing_path" value="{{ f.path }}"
+                 {% if loop.first %}required{% endif %}>
+          {{ f.name }}
+          {% if f.ingested %}<span class="badge">already ingested</span>{% endif %}
+        </label>
+      </li>
+      {% endfor %}
+    </ul>
+    <p><button type="submit">Continue</button></p>
+  </form>
+  {% else %}
+  <p>No videos found in the videos folder.</p>
+  {% endif %}
+</section>
+
+<script>
+  document.querySelectorAll('.tab-btn').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      document.querySelectorAll('.tab-btn').forEach(function (b) {
+        b.classList.toggle('active', b === btn);
+      });
+      document.querySelectorAll('.tab-panel').forEach(function (p) {
+        p.hidden = p.id !== 'tab-' + btn.dataset.tab;
+      });
+    });
+  });
+</script>
+{% endblock %}

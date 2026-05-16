@@ -1,0 +1,681 @@
+# garden-inventory - Requirements
+
+> Status: APPROVED - amended as the build proceeds; see specs/journal.md for changes
+> Last updated: 2026-05-15
+
+## Purpose
+
+Walk a garden, record video while naming plants and locations, and produce:
+- An annotated video with species labels positioned near each plant
+- A persistent inventory of plants with counts and locations
+- Biodiversity indices (whole property and per-location)
+- A web app to browse, edit, and correct everything
+
+Single-user for now. Open-source release is a future goal, so no personally identifying data goes in the repo.
+
+---
+
+## User stories and acceptance criteria
+
+### REQ-001 - Ingest a garden video
+
+**As** a gardener
+**I want** to upload a video from my phone in the web app and have it processed end-to-end
+**So that** I don't need to SSH or use a terminal after recording
+
+**Acceptance:**
+- Primary path is the web app: upload form (drag-and-drop or file picker) accepting mp4/mov/mkv, with selectors for ingest mode (`add_or_update` / `full_survey`)
+- The web app also lists any video files already in `videos/` (placed via Syncthing/scp/etc.) for ingest without re-upload
+- Submitting creates a queued **ingest** job (REQ-020) that runs straight through (no pauses): audio extraction -> transcription -> plant + location extraction -> unknown-plant ID -> positional labelling -> DB write
+- Ingest does **not** render the annotated video. Rendering is a separate, user-triggered pipeline (REQ-008, REQ-029)
+- A pre-flight check before queueing shows estimated PlantNet usage (REQ-006) and ingest-mode impact, and asks the user to confirm
+- Secondary path: CLI command `garden ingest <path-to-video>` for scripting and power-user use, with the same stages and a `--yes` flag to skip the confirmation
+- Failure at any stage transitions the job to `failed` with the stage name, prints a clear error, and does not corrupt the DB
+- Re-running on the same video creates a new run (REQ-010), it does not overwrite
+
+---
+
+### REQ-002 - Transcribe spoken audio with timestamps
+
+**As** the system
+**I need** word-level timestamps from the audio
+**So that** plant mentions can be aligned to video frames
+
+**Acceptance:**
+- Uses **whisper-timestamped** (openai-whisper + DTW on the model's attention weights for accurate word timing) - chosen in experiment E-14 over whisper.cpp, whose word timestamps drift ~1s over a long file. Runs in PyTorch, uses the GPU when available. Model configurable via `WHISPER_MODEL` (default `ggml-large-v3-turbo.bin`, mapped to the `large-v3` checkpoint).
+- Run with `condition_on_previous_text=False` so a repeated utterance is not suppressed as a repetition loop, and `detect_disfluencies=True` (its `[*]` markers are stripped; real-word gaps carry the pause information).
+- Output: `segments` (sentence-sized, for the LLM prompt) and `words` (the per-word timeline, with start/end in seconds - used for frame alignment and pause detection). English only for v1.
+
+---
+
+### REQ-003 - Extract plant mentions from transcript
+
+**As** the system
+**I need** to identify plant names spoken in the transcript
+**So that** I can label them and add them to inventory
+
+**Acceptance:**
+- Parse is a single LLM pass over the transcript that emits two streams: plant `mentions` and `location_events` (REQ-035).
+- Each mention has: `id`, `spoken_text`, `forms` (additive booleans, see below), `count` (nullable), `hedging_text`, `notes`, `reference` (deictic + attach-to-previous flags), `contains_identity_claim` (boolean), `extraction_confidence` (REQ-018), and a segment reference (alignment is post-processed forward-cursor, REQ-035).
+- `forms` is an additive object - multiple booleans may be true on the same mention:
+  - `binomial_phrase` - speaker uttered a Latin binomial ("Lavandula angustifolia")
+  - `single_token_phrase` - one Latin/genus-like token ("Tulipa", "a maple")
+  - `common_name_phrase` - common-name phrasing including colour and modifiers ("red tulip", "Japanese maple")
+  - `cultivar_phrase` - cultivar fragment present ("Bloodgood", "Queen of Night")
+- Identification (genus/species/cultivar) is NOT produced by the parse LLM. It is the job of the resolve stage (REQ-034) which builds a candidate list from multiple channels (REQ-033). Parse only captures what was said.
+- `contains_identity_claim` is `false` for descriptor-only or navigational utterances ("this is huge", "moving on"). These rows are still emitted (they may carry deictic references or counts) but contribute no identification signal.
+- `reference.is_deictic` is `true` for follow-up phrasings ("the one on the left", "another"). `reference.attach_to_previous` flags that the count or scope belongs to the prior mention rather than starting a new one. This replaces the older `count_deictic` field.
+- **Deictic count-statement folds into the plant mention.** When the speaker names a plant and then quantifies it deictically *without naming a new plant* - "...the staghorn ferns. I've got about eight of those." - that is ONE mention, not two. "Eight of those" is the speaker continuing to talk about the plant just named; its count becomes that mention's `count`, and no separate mention is emitted. This is the sibling of the self-correction rule: a count-statement about the same plant, like a corrected identity for the same plant, stays one mention. (If the deictic instead carries "more" / "another" - "five *more* Callitris" - it IS a separate sighting and stays a separate mention; "more" marks an addition, a bare "N of those" is the total for the named plant.)
+- Count handling - LLM returns `count` based on what was spoken:
+  - Numeric quantifier ("a juniper", "one rosemary", "two lavenders", "a pair of yews") -> the integer ("a" / "one" = 1)
+  - Range ("three or four junipers") -> the lower bound (conservative); the spoken phrase is preserved in `hedging_text`
+  - Vague quantifier ("some lavender", "a few rosemary", "lots of tulips") -> `null`; the spoken phrase preserved in `hedging_text`
+  - Referential ("the junipers", "these lavenders") or bare mention with no quantifier ("juniper grows well here") -> `null`
+  - A `null` count on an observation counts as 1 when the run's per-(plant, location) total is summed (REQ-011). `null` records "the plant is here" without a spoken number; it still contributes one plant to the location total.
+- The system never fabricates a count from a vague quantifier - vague stays `null` so biodiversity calculations are not polluted by guesses.
+- Notes slot captures anything else said about the plant that isn't name/count/location cue ("the ones by the path are looking ragged", "needs splitting").
+- `extraction_confidence` is hedging-based ("I think", "probably", "not sure"); `identification_confidence` is set later by the resolver (REQ-018).
+- LLM endpoint and model name are env-var configurable. The same endpoint may serve both the LLM (text) and VLM (multimodal) calls if it supports both - `VLM_BASE_URL` / `VLM_MODEL` default to the LLM values if unset.
+
+---
+
+### REQ-004 - Detect location changes and names
+
+**As** the system
+**I need** to know when the user has moved to a new location, and use any location name they spoke
+**So that** plants are attributed to the right zone without forcing the user to name them again later
+
+**Acceptance:**
+- The parse LLM emits a stream of `location_events` alongside `mentions`. It emits an event only when the speaker explicitly names or renames a zone - movement without a zone name is not an event. Each event has: `id`, `spoken_text` (verbatim phrase where the zone was named), `name` (verbatim zone name), `hedging_text` (location uncertainty, nullable), `kind`, and an aligned `video_ts_s` (forward-cursor alignment, REQ-035).
+- The pipeline normalises spoken names (trim + lowercase for storage, title-case for display) and links each segment to a `locations` row by exact normalised string match, creating a new `locations` row if needed.
+- A segment is left with `location_id = NULL` (placeholder `Location N @ MM:SS`) when it is the span before the first named event, or when no zone is ever named. This is editable any time (REQ-007, REQ-013). See design.md 5.3.
+- Each plant mention is assigned to the active segment at its timestamp.
+- No suggested list, no fuzzy matching - exact normalised string only. Variations like "greenhouse" and "the greenhouse" produce two `locations` rows until the user merges them in the editor.
+
+---
+
+### REQ-005 - PlantNet image identification as a resolver channel
+
+**As** a gardener
+**When** the camera captures a plant
+**I want** PlantNet's image identification fed into the resolver alongside text channels
+
+**Acceptance:**
+- PlantNet runs against **every mention with a video timestamp**, not just those the LLM couldn't identify. It is one channel among several (REQ-033), not a gate.
+- The system extracts a frame (or short burst of frames) from the video at the mention's timestamp and sends to the PlantNet API.
+- Stores the **top 60% of candidates by confidence**, not just the top match.
+- PlantNet's top score for each candidate feeds the resolver's image slot (REQ-033). The image slot is the only signal that is independent of the LLM's text decisions.
+- In the editor (REQ-013) the gardener can:
+  - Pick a different PlantNet candidate.
+  - Redraw the plant bbox on the sample frame and request a PlantNet re-run against the new crop. Re-runs count toward the daily quota (REQ-006) and replace the stored candidate list for that observation.
+  - Mark the observation as "still unknown".
+- API key configured via `PLANTNET_API_KEY` env var. See REQ-006 for rate-limit handling.
+
+---
+
+### REQ-006 - PlantNet rate limit awareness
+
+**As** the system
+**I need** to respect PlantNet's free-tier rate limit (500 requests/day)
+**So that** ingestion does not silently fail
+
+**Acceptance:**
+- The upload form's pre-flight check (REQ-001) shows an *estimate* of PlantNet calls (one per mention with a timestamp) and warns if it would exceed the daily remaining budget.
+- During ingest, before the identify stage runs, the exact count is known; if it would exceed budget, the excess is queued for the next day.
+- Editor-triggered PlantNet re-runs (REQ-005 bbox redraw) also count against the quota and are queued under the same rule.
+- On next ingest, the queue is processed first.
+- The web app shows current daily PlantNet usage and any queued items.
+- Suggested workflow ("one walk per day") is documented in the README.
+
+---
+
+### REQ-007 - Name unnamed location segments
+
+**As** a gardener
+**When** a segment had no spoken name (REQ-004)
+**I want** to assign a name to it from the editor whenever I'm ready
+
+**Acceptance:**
+- Non-blocking: ingest runs straight through without a verification step. Segments without spoken names get placeholder labels `Location N @ MM:SS` and `location_id = NULL`
+- The dashboard surfaces a counter: "N segments to name" (REQ-012). Clicking opens a list view (REQ-013) with one row per unnamed segment, showing video, timestamp, plant count, and a name input
+- The name input autocompletes against existing `locations` rows; free text is always allowed and creates a new row
+- Submitting a name links the segment to the matched/created `locations` row, cascades to all observations in that segment, and triggers an inventory recompute
+- Re-rendering the annotated video with the new name is an explicit user action (REQ-029) - placeholder labels show in the overlay if not yet renamed
+
+---
+
+### REQ-008 - Annotated video output
+
+**As** a gardener
+**I want** the output video to show species labels next to each plant
+**And** the render to use the current DB state so my refinements are reflected
+
+**Acceptance:**
+- Always produced by a **render job** (REQ-029), never automatically at the end of ingest
+- Reads current state of the DB at render start: plant names, location names, counts, notes, overlay options. Edits made after render start are not reflected in that render but will be in the next
+- Labels positioned **near the plant in the frame** using bounding boxes computed during the ingest `locating` stage and stored in the `placements` table, one row per observation. The render stage reads placements and composites only - no VLM call at render time
+- The `locating` stage extracts one frame at each mention's timestamp. With `-dtw` word timestamps (REQ-035) that moment is when the speaker named the plant - and the speaker keeps the camera on the plant while naming it - so the frame shows the named plant
+- Bbox source is recorded per placement: `vlm` (computed), `fallback` (null bbox, render places at bottom-third), or `manual` (user-edited in the editor)
+- **Labels are tied to the moment of speech, not the plant's continued presence on screen.** A label appears around the timestamp at which the speaker named the plant, holds briefly (~2 seconds, env-var configurable), then fades out. If the camera moves past the plant during that window the label may end up over background pixels - this is expected and acceptable. The label is a confirmation of what was just spoken, like a lower-third caption, not a tracked annotation of an on-screen object.
+- Label text shows display name (e.g. `Lavandula angustifolia 'Hidcote'`) and common name by default; configurable per render
+- Default fade timing: 0.2s fade in, 1.5s hold, 0.5s fade out (configurable via `LABEL_FADE_IN_S` / `LABEL_HOLD_S` / `LABEL_FADE_OUT_S`)
+- Original audio is muted (user adds music in their editor)
+- Output written to `plant-labels/<video-stem>-<render-id>.mp4` (multiple renders can coexist)
+- Each render writes one `render_labels` row per drawn label, freezing bbox + display_name + common_name + location_name as drawn. This makes any historical render fully describable in SQL even after the inventory is later edited
+- Render reads the current `location_id` for each segment. Segments still unnamed show their placeholder text (REQ-004); the render UI warns about unnamed segments before starting (REQ-020)
+
+---
+
+### REQ-009 - Inventory storage
+
+**As** the system
+**I need** persistent storage of plants, locations, runs, and provenance
+**So that** the inventory survives across ingests and edits
+
+**Acceptance:**
+- SQLite database at `data/garden.db`.
+- Schema covers: videos, runs, jobs (REQ-020), locations, location_segments, location_events, mentions, candidates, discourse_clusters, known_corrections, plants, plant_observations, plantnet_candidates, plantnet_quota, plantnet_queue, count_conflicts, plant_presence, inventory_state, renders, render_labels, placements, compilations, compilation_items. A `known_genera` view derives from `plant_observations` joined to `plants` (REQ-039).
+- `plants` rows have: `genus` (NOT NULL), `species` (nullable), `cultivar` (nullable), `common_name`, with UNIQUE constraint on the (genus, species, cultivar) triple. Derived `display_name` follows convention `Genus species 'Cultivar'` with sensible fallbacks (`Genus sp.` when species null, etc.).
+- `mentions` rows store parse output: `spoken_text`, `forms` (JSON), `count`, `hedging_text`, `notes`, `reference` (JSON), `contains_identity_claim`, `extraction_confidence`, segment ref, video timestamp.
+- `candidates` rows store resolver output, one row per (mention_id, candidate plant identity) with columns: `mention_id`, `genus`, `species`, `cultivar`, `score`, `slots_hit` (JSON: text/image/garden_context), `channel_evidence` (JSON: per-channel scores), and ordinal. The top candidate per mention is denormalised onto `plant_observations` for inventory queries.
+- `plant_observations` rows have: count (INTEGER), timestamp_s, location_id, run_id, mention_id, plant_id (top candidate), `status` enum {`auto_confirm`, `needs_review`, `needs_id`} (REQ-033), `extraction_confidence` and `identification_confidence` (REQ-018), `source` (transcript|plantnet|manual), hedging_text, and `notes` (free-form text, nullable, no length cap beyond 4000 chars).
+- `location_events` rows store parse output: `spoken_text`, `name`, `hedging_text`, `kind`, `video_ts_s`, segment ref (REQ-004, REQ-035).
+- `discourse_clusters` rows store the per-run discourse memory: anchor genus/species, member mention IDs (JSON), anchor strength (`tentative` / `supported` / `stable` / `canonical`), normalised surface forms (REQ-036).
+- Original transcript text, raw LLM responses, and raw PlantNet responses are stored verbatim and are not editable (audit trail).
+- Schema is versioned; migrations live in `migrations/`.
+
+---
+
+### REQ-010 - Re-ingest creates a new run
+
+**As** a gardener
+**When** I ingest the same video twice
+**I want** a new version, not an overwrite
+
+**Acceptance:**
+- Each video file is identified by content hash (sha256)
+- Each ingest creates a `runs` row referencing the video hash
+- Prior runs for the same video are marked `superseded` but retained
+- The dashboard shows the latest non-superseded run by default
+- The user can view or delete superseded runs in the web app
+- When a run is superseded, its effects on the inventory are rolled back and the replacement run's effects are applied per its REQ-011 mode (`add_or_update` or `full_survey`). Manual edits made after the superseded run are preserved.
+- Inventory state is always derivable from `{live runs} + {manual edits}`; superseding triggers a recompute for the affected locations
+
+---
+
+### REQ-011 - Multiple videos and ingest modes
+
+**As** a gardener
+**I want** to record different parts of the garden in different videos, and walk the garden across seasons without losing or double-counting plants
+**So that** I'm not forced to do everything in one take and bulbs don't disappear in summer
+
+**Acceptance:**
+- Each ingest takes a `--mode` flag: `add_or_update` (default) or `full_survey`
+- **Counts sum within a run.** A walkthrough enumerates plants in groups - the speaker passes "three Callitris" here and "five more Callitris" there. Every timestamped mention of a plant becomes an observation carrying its own count (a `null` spoken count counts as 1). The inventory count for a `(plant, location)` pair from one run is the **sum** of that run's observation counts for the pair. Three Callitris observations of 3, 5, 1 in one location -> inventory count 9.
+- **Add or Update mode** (default): for each `(plant, location)` the run covers:
+  - The run's summed total for the pair **replaces** any earlier run's total for that pair - latest run wins. Re-recording the garden gives a fresh count; the same video re-ingested does not double-count.
+  - New `(plant, location)` -> the run's summed total is inserted.
+  - Species in covered locations not mentioned in this run are left alone (silent doesn't equal absent; presence drift via REQ-017 catches removals over time).
+  - A differing count between runs is not a conflict - latest-run-wins resolves it. The system does not ask the user to reconcile counts; the most recent walkthrough is the truth.
+- **Full Survey mode**: this video is a complete survey of its locations. Each `(plant, location)` count is set to this run's summed total. Species in covered locations not seen in this run get flagged `not_seen_this_run` immediately (REQ-017).
+- Locations a video does not cover are never affected, regardless of mode
+- The user can manually override any count, species, or presence flag in the editor
+- Ingest mode is recorded on the `runs` row
+
+---
+
+### REQ-012 - Web app: dashboard
+
+**As** a gardener
+**I want** a web view of my inventory and biodiversity
+
+**Acceptance:**
+- FastAPI app, runs locally, binds `0.0.0.0` for Tailscale phone access
+- Dashboard shows: total species, total plants, biodiversity indices (whole property and per-location), per-location breakdowns, recent runs
+- Biodiversity indices shown at **two granularities**, both for whole property and per-location:
+  - Species-level: groups by `(genus, species)` (a `Tulipa sp.` and `Tulipa gesneriana` both fold into one species group when species is null; treated as distinct when species is known)
+  - Cultivar-level: groups by `display_name` (each cultivar is its own bucket)
+- Both Shannon (H') and Simpson (D) computed at each granularity
+- Dashboard plant rows show `display_name`, common name, and count - sortable by any of those columns (clickable headers; count sorts descending, name/common ascending). The dashboard plant table does **not** show a per-plant confidence column (every dashboard plant is `auto_confirm`; confidence is acted on in `/review`) and does **not** show a presence column (presence is on the location and plant-detail pages). Location and plant-detail plant tables still show presence + a truncated notes preview. Confidence still drives the min-confidence filter / biodiversity threshold; it is just not a displayed column. (Changed 2026-05-16.)
+- Filters: "currently visible" (excludes `archived` and `possibly_gone`) vs "all plants ever recorded" (includes everything); minimum confidence threshold (default 0.0, i.e. include all); free-text search across common name, display_name, and notes
+- Biodiversity indices can optionally exclude observations below a confidence threshold (toggle in the UI); archived plants are excluded by default with a "include archived" toggle (REQ-041)
+- Three non-blocking attention counters:
+  - "N segments to name" (REQ-007 - links to the to-name list)
+  - "M observations to review" (`status='needs_review'`, REQ-037)
+  - "K observations to identify" (`status='needs_id'`, REQ-037)
+- Mobile-friendly layout (will be viewed on phone via Tailscale)
+
+---
+
+### REQ-013 - Web app: edit everything
+
+**As** a gardener
+**I want** to correct any data the pipeline got wrong
+
+**Acceptance:**
+- Video upload + ingest controls (REQ-001) and job progress views (REQ-020) live in the same app
+- Editable per plant: `genus`, `species`, `cultivar`, `common_name` (each its own input). `display_name` is derived, never edited directly.
+- Editable per observation: count, confidence (REQ-018), presence status / dormant flag (REQ-017), timestamp boundaries, **notes** (free-form, multi-line text), observation deletion, **re-attribute to a different plant identity** (free-text name or pick from existing inventory) when the right answer was not among the resolver's candidates - the observation keeps its mention/transcript/frame/PlantNet history; only `plant_id` changes. A re-attribute records a correction event (REQ-040).
+- Editable per placement: drag bbox on a sample frame to reposition the label, or revert to fallback (bottom-third). Sets `placements.source='manual'`. Affects subsequent renders, not historical `render_labels`.
+- Re-run PlantNet against a redrawn bbox: a "Re-identify with this crop" affordance sends the new bbox crop to PlantNet, replaces the stored candidates for the observation, and re-runs the resolver for that single mention. Counts against the daily quota (REQ-006).
+- Editable per location: name, with autocomplete from existing `locations` rows; free text always allowed and creates a new row
+- Dedicated views (the three-tier review UX, REQ-037):
+  - "Segments to name" - lists unnamed `location_segments` with video, timestamp, plant count, and an inline name input (REQ-007).
+  - "Glance pass" - `auto_confirm` observations, listed for skim only; one-click "looks wrong" to demote to review.
+  - "Review queue" - `needs_review` observations, each showing top-3 candidates with per-channel evidence (LLM, GBIF, Wikipedia, PlantNet thumbnails, discourse anchor, known-genera membership, known-corrections match) plus the bbox-redraw + re-identify affordance (REQ-005).
+  - "Unknown queue" - `needs_id` observations, same affordances as review queue plus "still unknown".
+- Merge duplicate plants: combines two `plants` rows into one (e.g. merging `Tulipa sp.` into `Tulipa gesneriana 'Apeldoorn'` when you later identify the cultivar). All observations re-point to the surviving row; merge is reversible from the run history
+- Picking PlantNet candidates: the web app shows the stored top-60% candidates with thumbnails and confidences; user picks one, types in a different name, or marks the observation as "still unknown"
+- Resolving Add-or-Update count conflicts: the web app shows pending count changes from later runs and lets the user accept the new count, keep the old one, or set a different value
+- Manual additions: user can add a plant observation that wasn't in any video (location, genus/species/cultivar/common name, count, notes, optional photo upload)
+- Free-text search covers `common_name`, `display_name`, and `notes`
+- Re-render: after edits that change labels, user can trigger a re-render of the annotated video (creates a render-only job, REQ-020)
+- Locked fields (read-only): video hash, original transcript text, raw PlantNet response
+
+---
+
+### REQ-014 - File and folder layout
+
+**As** a gardener
+**I want** a predictable place for inputs and outputs
+
+**Acceptance:**
+- Input videos: `videos/`
+- Annotated outputs: `plant-labels/`
+- Database: `data/garden.db`
+- All four (`videos/`, `plant-labels/`, `data/`, `.env`) are gitignored
+
+---
+
+### REQ-015 - Open-source readiness
+
+**As** the project owner
+**I want** the repo to be safe to publish
+
+**Acceptance:**
+- No real-world location data, GPS coordinates, addresses, or recognisable garden imagery in the repo
+- Zone names themselves are not sensitive and may appear as defaults
+- Sample fixtures use a fictional garden with public-domain plant photos
+- LICENSE present (MIT or Apache-2.0; choose during release prep)
+- README explains setup, config, and the spoken-cue workflow
+
+---
+
+### REQ-016 - Configuration
+
+**As** an operator
+**I want** all environment-specific settings in env vars
+**So that** the same code runs on different machines
+
+**Acceptance:**
+- `LLM_BASE_URL` - OpenAI-compatible endpoint for text-only calls
+- `LLM_MODEL` - model name string the server reports
+- `VLM_BASE_URL` - multimodal endpoint (defaults to `LLM_BASE_URL` if unset, suitable for Gemma 3 / Qwen3-VL which serve both)
+- `VLM_MODEL` - multimodal model name (defaults to `LLM_MODEL` if unset)
+- `PLANTNET_API_KEY`
+- `WIKIPEDIA_CONTACT` - contact string for the Wikipedia API User-Agent (default a generic project URL; no personal address in committed code)
+- `WHISPER_MODEL` - GGML model filename (default `ggml-large-v3-turbo.bin`)
+- `WHISPER_CLI` - path to the whisper.cpp `whisper-cli` binary (default `~/whisper.cpp/build/bin/whisper-cli`)
+- `WHISPER_MODEL_DIR` - directory holding GGML models (default `~/whisper.cpp/models`)
+- `DB_PATH` (default `data/garden.db`)
+- `VIDEOS_DIR`, `OUTPUT_DIR`
+- `NOT_VISIBLE_DAYS`, `POSSIBLY_GONE_DAYS` (REQ-017)
+- `OVERLAY_STATS` (REQ-019); `LABEL_FADE_IN_S`, `LABEL_HOLD_S`, `LABEL_FADE_OUT_S` (REQ-008); `PLANTNET_DAILY_LIMIT` (REQ-006)
+- `REVIEW_THRESHOLD` (REQ-018, default 0.7; dashboard filter only, not status routing)
+- Resolver scoring knobs (REQ-033): `AUTO_CONFIRM_SCORE_MULTI` (default 0.80), `AUTO_CONFIRM_SCORE_SOLO` (default 0.90), `REVIEW_FLOOR` (default 0.30). These three control queue routing and are the only resolver constants exposed as env vars.
+- Reconsider gates and `PLANTNET_FLOOR` are NOT env vars. They are internal resolver calibration in `pipeline/resolve.py` (`RECONSIDER_SKIP_CONFIDENCE`, `RECONSIDER_LOW_CONFIDENCE`, `RECONSIDER_PLANTNET_STRONG`, `PLANTNET_FLOOR`), tuned against ground truth in E-08. Exposing them invites misconfiguration with no operational benefit. Re-tune in code, not config. (Corrected 2026-05-15; the earlier `RECONSIDER_NULL_VISUAL_THRESHOLD` / `RECONSIDER_TIER2_PLANTNET_FLOOR` names matched nothing in the promoted code - see journal.)
+- `.env.example` ships in the repo; `.env` is gitignored
+
+---
+
+### REQ-017 - Seasonality and presence tracking
+
+**As** a gardener
+**I want** the inventory to remember plants that aren't visible right now (e.g. bulbs in summer)
+**So that** seasonal absence is not mistaken for the plant being gone
+
+**Acceptance:**
+- Each (plant, location) pair tracks: `first_seen`, `last_seen`, `removed_on` (nullable), and a `presence` status
+- `presence` values:
+  - `visible` - seen in the most recent run that covered its location
+  - `not_visible_this_season` - last_seen older than `NOT_VISIBLE_DAYS` but younger than `POSSIBLY_GONE_DAYS`
+  - `possibly_gone` - last_seen older than `POSSIBLY_GONE_DAYS` (default 365)
+  - `dormant` - user-tagged; never demoted to `possibly_gone` (e.g. bulbs)
+  - `archived` - user-tagged; the plant is gone (died, removed) but the history is retained. Carries a `removed_on` date. Excluded from "currently visible" filters and biodiversity indices by default; included in "all plants ever recorded" views (REQ-041)
+- Thresholds configurable via env vars (`NOT_VISIBLE_DAYS` default 90, `POSSIBLY_GONE_DAYS` default 365)
+- The user can mark any plant as `dormant` or `archived` in the web app
+- Presence status is recomputed on every ingest and on demand; user-tagged states (`dormant`, `archived`) are sticky and not auto-demoted
+- Dashboard filters use these states (REQ-012)
+
+---
+
+### REQ-018 - Confidence scores
+
+**As** a gardener
+**I want** every plant observation to carry a confidence score
+**So that** I know which entries are reliable and which need review
+
+**Acceptance:**
+- Every `plant_observations` row carries two confidences (range 0.0-1.0):
+  - `extraction_confidence` - set at parse time, based on the speaker's hedging language (REQ-003).
+  - `identification_confidence` - set at resolve time, the top candidate's score (REQ-033).
+- Default `extraction_confidence` by hedging cue:
+  - User stated specific Latin name -> 1.0
+  - User stated common name only -> 0.85
+  - User hedged ("I think it's X", "probably") -> 0.5
+  - User said "not sure" / "needs checking" -> 0.3
+  - Manual entry in web app -> 1.0
+- `identification_confidence` comes from the candidate score (REQ-033): channel-weighted evidence with multi-slot bonus.
+- The LLM extraction prompt (REQ-003) returns `extraction_confidence` per mention; the rubric above is in the prompt.
+- Both confidences are editable per observation in the web app (REQ-013).
+- Routing to the three-tier UX (REQ-037) is by `status` (`auto_confirm` / `needs_review` / `needs_id`), not by a raw confidence threshold. `REVIEW_THRESHOLD` is retained as a dashboard filter knob (REQ-012) for ad-hoc views but does not drive queue assignment.
+
+---
+
+### REQ-019 - Optional running stats overlay on video
+
+**As** a gardener
+**I want** the annotated video to optionally show running totals as I walk
+**So that** I can see the inventory build up in real time
+
+**Acceptance:**
+- Off by default. Enabled via `--stats` CLI flag or `OVERLAY_STATS=1` env var
+- Configurable fields, comma-separated via `--stats-fields` (default `species,plants,location`):
+  - `species` - cumulative count of unique species seen so far in this video
+  - `plants` - cumulative sum of observation counts so far
+  - `location` - current detected location name
+  - `shannon` - rolling Shannon index for the video so far
+- Configurable position via `--stats-position` (one of `top-left`, `top-right`, `bottom-left`, `bottom-right`; default `top-right`)
+- Configurable scope via `--stats-scope` (one of `global` = whole video so far, `location` = resets per location; default `global`)
+- Counters reset at video start; in `location` scope they also reset on each detected location change
+- The web app exposes the same toggles and can re-render the annotated video with different overlay settings
+- HUD styling is unobtrusive: small monospace font, semi-transparent background, never covers the species labels (REQ-008)
+- `location` field displays the placeholder text (`Location N @ MM:SS`) for segments that have not yet been named
+
+---
+
+### REQ-020 - Job queue and progress
+
+**As** a gardener
+**I want** to submit an ingest and see progress without keeping a terminal open
+**So that** I can walk away while the pipeline runs and check back from my phone
+
+**Acceptance:**
+- A `jobs` table tracks two job types:
+  - **Ingest jobs** (`job_type='ingest'`) with status: `queued`, `transcribing`, `extracting`, `identifying`, `locating`, `done`, `failed`
+  - **Render jobs** (`job_type='render'`) with status: `queued`, `rendering`, `done`, `failed`
+- After an ingest job reaches `done`, the job detail page shows an **attention panel** with non-blocking counters:
+  - N unnamed location segments (REQ-007)
+  - M observations with `status='needs_review'` (REQ-037)
+  - K observations with `status='needs_id'` (REQ-037)
+  - J unresolved count conflicts (REQ-011)
+  And two CTAs side-by-side: "Review & refine data" (opens the editor pre-filtered to attention items) and "Render annotated video" (opens render options)
+- The "Render annotated video" CTA shows a dismissable warning when attention items exist: "You have N unnamed segments and M items needing review - the rendered video will use placeholders/current values. Render anyway?". Warning never blocks.
+- One background worker process consumes both queues. Started by `garden serve`; can also run standalone via `garden worker`
+- Each stage emits progress events (status change + optional percentage and message), persisted to the job row
+- The web app shows a job list with current stage, progress, elapsed time, and a button to view details
+- Job detail page updates live (SSE or polling at ~2 s)
+- If the worker crashes mid-job, on restart the in-flight job is marked `failed` with the stage it died in
+- Failed jobs can be retried from the stage they failed in; earlier stage outputs (transcript, extracted mentions, etc.) are reused from the `runs` row
+- Single-machine, single-worker design: no Redis, no Celery, no external broker. Queue is just the `jobs` table polled by the worker
+
+---
+
+### REQ-029 - Render pipeline (user-triggered)
+
+**As** a gardener
+**I want** to render the annotated video on demand using the current state of my inventory
+**So that** my edits and refinements are reflected, and I can render multiple variants
+
+**Acceptance:**
+- Render is a separate pipeline (`job_type='render'`) triggered from the web app (job detail page, run history page, or any plant/location page with a "render with these settings" affordance)
+- Render-options form before submission: overlay stats fields/position/scope (REQ-019), label fade duration, label text fields (display_name only / display_name + common / common only)
+- Submitting creates a queued render job referencing a `run_id`
+- The render worker reads current DB state (latest plant names, location names, observations) at job start
+- Output written to `plant-labels/<video-stem>-<render-id>.mp4`; a `renders` row records the path and options
+- Multiple renders can coexist for the same run (different overlay options); each is listed on the run page with timestamp and options summary
+- Failure transitions the job to `failed` with a stage error; retry uses the same options
+- CLI alternative: `garden render <run-id> [--stats ...] [--label-style ...]`
+
+---
+
+### REQ-030 - User updates
+
+**As** a gardener
+**I want** to refine inventory data any time
+**So that** I can correct mistakes and add detail without re-ingesting
+
+**Acceptance:**
+- Every user-update endpoint (REQ-013) is a synchronous HTTP POST. No worker, no queue.
+- After any update that affects observations, plants, locations, or merges, the handler runs `recompute_inventory(affected_location_ids)` and (where relevant) `recompute_presence(...)` before returning
+- Updates are independent of ingest and render pipelines:
+  - Updates may happen while an ingest job is running; the running ingest's writes happen at its own `write_inventory` step
+  - Updates may happen between ingest done and render start; this is the expected workflow
+  - Updates made during an in-flight render do not affect that render but will be reflected in the next
+- Updates are not jobs and do not appear in the `jobs` table
+- All updates respect the locked fields rule (REQ-013): video hash, original transcript text, raw PlantNet responses are never editable
+- The editor's "attention panel" (REQ-020) routes users to the most impactful updates after a fresh ingest: name segments, resolve conflicts, review low-confidence observations
+
+---
+
+### REQ-031 - Compile renders
+
+**As** a gardener
+**I want** to stitch multiple already-rendered annotated videos into one combined mp4
+**So that** I can produce a single video covering several walks of the garden
+
+**Acceptance:**
+- A `compile` job (`job_type='compile'`) takes an ordered list of `render_id`s and produces one combined mp4 via ffmpeg's concat demuxer with `-c copy` (lossless, no re-encode)
+- Inputs must share codec, resolution, framerate, audio config; if not, the job fails fast with a clear error pointing at the mismatched render
+- Output written to `plant-labels/<name>-compilation.mp4`; one `compilations` row records the output path; one `compilation_items` row per input render with its `ordinal`
+- Triggered from the web app (compile form on the renders list, drag-to-reorder) and from CLI (`garden compile <render-id-1> <render-id-2> ... [--output name.mp4]`)
+- A compilation can be deleted: removes the mp4 file and the `compilations` / `compilation_items` rows; component renders are unaffected
+- No new labels are drawn at compile time. Labels in the output are exactly what was in each input render at the time it was produced
+
+---
+
+### REQ-032 - Structured-DB validation
+
+**As** the system
+**I need** every parse mention validated against authoritative botanical references
+**So that** the resolver has independent text-channel evidence beyond the LLM
+
+**Acceptance:**
+- For each mention, the pipeline queries:
+  - **GBIF** via the fuzzy name match endpoint (`/v1/species/match`). Stores match status, confidence, and the matched canonical name.
+  - **Wikipedia** via the page lookup endpoint. Stores hit/no-hit, page title, and any infobox-derived binomial.
+- Both calls are cached by query string; cache survives across runs (a separate `lookup_cache` table or on-disk JSON).
+- Results are persisted as channel evidence on `candidates` rows (REQ-033), one entry per channel.
+- GBIF/Wikipedia results are stored even when the LLM returned no identity claim - they may surface a candidate the LLM missed.
+
+---
+
+### REQ-033 - Candidate scoring and status
+
+**As** the system
+**I need** a deterministic scoring rule that combines text, image, and garden-context signals into a single status per mention
+**So that** the editor can route work to glance/review/identify queues without per-mention judgement
+
+**Acceptance:**
+- Resolver builds a candidate list per mention from these channels: `llm_extract`, `llm_reconsider`, `peel_and_validate`, `wikipedia`, `gbif_fuzzy`, `plantnet`, `discourse`, `known_genera`, `known_corrections`.
+- Channels are grouped into three slots:
+  - `text` (correlated, share the LLM's parse): `llm_extract`, `llm_reconsider`, `peel_and_validate`, `wikipedia`, `gbif_fuzzy`
+  - `image` (independent of the LLM): `plantnet`
+  - `garden_context` (partially independent, captures what the user has already told the system): `discourse` anchors (within-run, REQ-036), `known_genera` (cross-run, REQ-039), `known_corrections` (cross-run, REQ-040)
+- Scoring: weighted sum of channel evidence inside each slot, then a multi-slot bonus (`+0.10` for a second slot hit, `+0.05` for a third). Weights are tuneable.
+- Each candidate row stores `score`, `slots_hit`, and the per-channel breakdown.
+- Top candidate's `status` is derived:
+  - `auto_confirm` if `score >= AUTO_CONFIRM_SCORE_MULTI` (multi-slot) or `score >= AUTO_CONFIRM_SCORE_SOLO` (single slot), AND no image-slot disagreement with the text-slot top.
+  - `needs_review` if `score >= REVIEW_FLOOR`, or if there is image/text disagreement at any score.
+  - `needs_id` otherwise (no candidate met the floor, or `contains_identity_claim` was false but a candidate still emerged below the floor).
+- Image-slot disagreement: PlantNet's top candidate disagrees at genus level with the text-slot top. Example: text channels converge on `Geranium`, PlantNet top is `Pelargonium`. This always triggers `needs_review` regardless of text-slot score.
+- Top-N candidates (default 3) are persisted; UI shows them in the review queue (REQ-037).
+
+---
+
+### REQ-034 - Reconsider stage
+
+**As** the system
+**I need** a second LLM pass that revisits each mention with all collected evidence
+**So that** clear cases auto-confirm and ambiguous ones get the right candidate ranking
+
+**Acceptance:**
+- After initial extraction + structured-DB validation + PlantNet, a reconsider LLM pass revisits each mention with: the current candidate list, PlantNet results, segment context.
+- Whether reconsider fires is gated by `should_reconsider()` in `pipeline/resolve.py` using three code constants (`RECONSIDER_SKIP_CONFIDENCE`, `RECONSIDER_LOW_CONFIDENCE`, `RECONSIDER_PLANTNET_STRONG`); these are calibration, not env vars (see REQ-016).
+- Two prompt variants:
+  - `reconsider.md` - non-null prior (LLM previously named a plant). Confirm / refine / escape decision with burden-of-proof framing.
+  - `reconsider_null.md` - null prior (LLM previously emitted no identity). The prompt lifts the null only via one of three escalation paths; their thresholds live in the prompt text, not code constants:
+    - Path 1 (structured): GBIF EXACT match or unambiguous Wikipedia P225 link.
+    - Path 2 (visual): PlantNet top-1 >= 0.75 -> genus + species; top-1 >= 0.6 with two of top-3 sharing a genus -> genus only.
+    - Path 3 (discourse): a `stable` or `canonical` within-run anchor matching the surface-form family.
+    - None apply -> `keep_null`.
+- Reconsider outputs feed back as the `llm_reconsider` channel in REQ-033.
+- Anti-abstention rule in Mode B: global ambiguity is not by itself a reason to return null. The resolver still ranks candidates; status routing handles uncertainty downstream.
+
+---
+
+### REQ-035 - Forward-cursor timestamp alignment
+
+**As** the system
+**I need** every mention and location event tied to a transcript segment without asking the LLM to produce timestamps
+**So that** alignment is deterministic and free of LLM hallucination
+
+**Acceptance:**
+- The LLM is given an indexed segment-level transcript and emits mentions/events referencing segment indices (or spoken-text snippets).
+- A post-processing step walks a forward cursor over the indexed segments and binds each mention/event to the segment whose text contains its spoken phrase.
+- The cursor never rewinds within a run; this enforces monotonic ordering and matches the speaker's natural narration order.
+- The timestamp assigned to a mention is the audio time of the **word** where its spoken phrase begins, read from whisper.cpp's per-word timestamps - not interpolated by character position across a segment. A long transcript segment ("...grapevine and a peppermint and this alocasia...") covers many seconds and several plants; character interpolation cannot place a fast-listed plant within it. whisper.cpp is run with `-dtw <preset>` (dynamic time warping), which aligns each token to the audio - without it, word offsets smear across silences and the misplaced timestamp feeds a wrong video frame to the locate stage. `-dtw` **requires `-nfa`** (flash attention off): whisper.cpp silently disables `-dtw` when flash attention is on (its default). See journal 2026-05-16.
+- Mentions whose spoken text cannot be located forward of the cursor are flagged (parse warning) but retained, with a `null` segment ref; the resolver still scores them but the UI shows them without timestamp-derived placement.
+
+---
+
+### REQ-036 - Discourse memory
+
+**As** the system
+**I need** a within-run memory of plants the speaker has already named confidently
+**So that** later vague or deictic mentions can inherit identity from earlier strong ones
+
+**Acceptance:**
+- Resolver builds discourse clusters over the mention stream as it processes mentions in order.
+- Clustering uses Double Metaphone phonetic codes on normalised surface forms (after a glue-strip normalisation that removes leading/trailing fillers).
+- Each cluster has members (mention IDs + their resolver outputs) and an anchor strength:
+  - `tentative` - one member, any confidence
+  - `supported` - any resolved member at `identification_confidence >= 0.7`
+  - `stable` - 2+ members agreeing on identity, at least one at `>= 0.7`, OR 3+ members at any `>= 0.5`
+  - `canonical` - structured-DB confirmation (GBIF or Wikipedia agrees) on top of `stable`
+- Resolver consumes anchors at strength `supported` and above as the within-run `discourse` channel in the garden-context slot (REQ-033). It is one channel among the slot's three (the others are `known_genera` per REQ-039 and `known_corrections` per REQ-040).
+- Discourse is per-run; cross-run plant linkage is the inventory layer's job (REQ-009).
+
+---
+
+### REQ-037 - Three-tier editor review UX
+
+**As** a gardener
+**I want** the editor to surface only the observations that actually need my attention
+**So that** I'm not eyeballing rows the system already got right
+
+**Acceptance:**
+- Editor surfaces mentions in three tiers, derived from `plant_observations.status`:
+  - **Glance pass** - `auto_confirm` rows, listed for skim. Sortable by location/time. One-click "looks wrong" demotes to review.
+  - **Review queue** - `needs_review` rows, each showing top-3 candidates with per-channel evidence (LLM, GBIF, Wikipedia tile, PlantNet thumbnails, discourse anchor link, known-genera badge, known-corrections badge). User picks a candidate, types a different name, or marks "still unknown". Includes the bbox-redraw + PlantNet re-run path (REQ-005, REQ-013).
+  - **Unknown queue** - `needs_id` rows, same affordances as review queue plus "still unknown".
+- Picking any candidate in any tier writes the chosen identity to `plant_observations` and recomputes inventory (REQ-030).
+- Tier assignment is derivable; no new fields beyond REQ-033.
+
+---
+
+### REQ-039 - Known-genera membership (garden context)
+
+**As** a gardener
+**When** I have already approved a plant in my inventory
+**I want** the resolver to know that genus is in my garden so it prefers familiar genera over unfamiliar ones
+
+**Acceptance:**
+- Set of "known genera" is derived from the live inventory: distinct `genus` from `plants` where any non-superseded `plant_observations` row references that plant. Source of truth is the same inventory the dashboard shows; whatever the user has accepted into their garden counts (system-auto-confirmed-then-not-demoted, user-picked, user-typed, or manual-add).
+- Resolver consumes it as the `known_genera` channel in the **garden context slot** (REQ-033 renamed slot, see REQ-036 for the slot definition).
+- Scoring rule: membership is a tiebreaker between candidates with comparable text/image evidence, not a promoter. The channel cannot lift a candidate above the speaker's evidence ceiling (REQ-033 specificity rule).
+- Worked example: speaker says something the resolver could parse as either `Callitris` or `Callistemon`. Text channels weakly support Callitris; image channel weakly supports Callistemon. If the user already has Callitris confirmed in the garden, the known-genera channel adds to Callitris's garden-context slot. With two slots hit (text + garden context) Callitris outscores solo-slot Callistemon and becomes the **top** candidate. Note: because the image slot still disagrees at genus level, the image-text disagreement rule (REQ-033) routes the observation to `needs_review`, not `auto_confirm` - known-genera decides the ranking, it does not bypass the disagreement gate. The observation auto-confirms only when no disagreeing image candidate exists.
+- New genera enter the set the moment the user confirms the first observation; no friction.
+- Surfaced in the editor: `GET /known-genera` lists the genera in the garden with observation counts. Read-only (derived from inventory).
+- Implementation: small SQL view; no new tables.
+
+---
+
+### REQ-040 - Known-corrections memory
+
+**As** a gardener
+**When** I've corrected the same misidentification several times
+**I want** the resolver to learn my correction so I don't keep redoing the same fix
+
+**Acceptance:**
+- A "correction event" is recorded every time the user performs an editor action that changes a system decision, regardless of what the system was going to do: picked a non-top candidate, typed a different name, or redrew the bbox and accepted the new PlantNet candidate. Each event captures the mention's normalised spoken form, its Double Metaphone phonetic code, and the chosen `(genus, species, cultivar)`.
+- `known_corrections` table aggregates events by `(spoken_normalised, phonetic_code, chosen_genus, chosen_species, chosen_cultivar)`: stores `count`, `first_seen_at`, `last_used_at`.
+- Resolver consumes it as the `known_corrections` channel in the **garden context slot**. Lookup is by phonetic code AND normalised surface form; matches contribute proportionally:
+  - 1 correction: weak hint (small score contribution)
+  - 2 corrections: stronger hint
+  - 3+ corrections: strong signal; the corrected identity becomes the canonical mapping for that surface form in this user's vocabulary
+- Even strong corrections still route the observation through `needs_review` on first auto-application so the user sees that the correction was applied (and can demote or remove the correction if it was a mistake).
+- Cannot override the speaker's evidence ceiling (REQ-033 specificity rule). A correction of "geranium" -> `Pelargonium x hortorum` cannot reach cultivar level unless the speaker also said something cultivar-shaped.
+- Worked example: user has corrected "geranium" -> `Pelargonium` 4 times across past runs. Next mention "geranium" gets a known-corrections channel contribution toward Pelargonium. Combined with PlantNet (image slot) image-slot evidence, the resolver routes the observation to review with Pelargonium as the top candidate rather than Geranium.
+- Surfaced in the editor: `GET /known-corrections` lists pairs with counts, last-used dates, and a "Remove correction" button so the user can prune mistaken patterns.
+- Storage: new `known_corrections` table (REQ-009 schema amendment).
+
+---
+
+### REQ-041 - Archive plants that are gone
+
+**As** a gardener
+**When** a plant has died, been removed, or is otherwise no longer in the garden
+**I want** to archive it with a removal date so it stops showing up as current inventory but its history is retained
+
+**Acceptance:**
+- Archive is a presence state (REQ-017), not a deletion. The `plants` row, all `plant_observations`, mentions, candidates, and render history stay intact.
+- User-triggered from the editor: per-plant ("archive all locations") or per-(plant, location) ("archive this location only").
+- Sets the presence state on the affected `plant_presence` rows to `archived`. Sets `removed_on` to the user-supplied date (default today).
+- Archived (plant, location) pairs are excluded from "currently visible" dashboard counts and from biodiversity indices by default. A toggle on the dashboard surfaces them.
+- The plant detail page (T-20) shows the archive in its presence breakdown and surfaces the `removed_on` date.
+- Reversible: the user can un-archive (clears `removed_on`, presence recomputes from `last_seen`).
+- A plant can be archived in one location while remaining visible in another (e.g. you removed the front-bed Brachychiton but the side-path one survives). State is per-(plant, location), not per-plant.
+- Future ingests that mention an archived (plant, location) pair create a count_conflict if the spoken count differs, or auto-unarchive if a positive observation lands - the user is asked to confirm the un-archive on next dashboard load.
+- Biodiversity at "all plants ever recorded" granularity includes archived plants weighted by `last_seen - first_seen` duration; default current-visibility excludes them.
+
+---
+
+### REQ-038 - Pipeline directory as source of truth
+
+**As** the maintainer
+**I want** one canonical location for the production parse + resolve code
+**So that** future work amends pipeline behaviour without grepping experiment directories
+
+**Acceptance:**
+- `pipeline/` holds the production parse, resolve, discourse, prompts, eval, and PlantNet stage runner.
+- `experiments/` is retained for evaluation history and ad-hoc work but is no longer the source of truth; production reads do not depend on it.
+- The runner `pipeline/test.py` drives the canonical end-to-end run (parse + PlantNet + resolve + carry + eval).
+- The legacy `experiments/E-01/outputs/` transcript path is read-only input to the pipeline until a project-root `data/` directory replaces it.
+
+---
+
+## Non-goals (v1)
+
+- Multi-user / authentication
+- Cloud hosting
+- Non-English transcription
+- Real-time / live processing during recording
+- Mobile app (web app via Tailscale is enough)
+- Plant health diagnosis (just identification and inventory)
+- GPS / location services - phone GPS is too imprecise for sub-30 m garden zones, unreliable indoors (greenhouse, garden room), and would leak the user's home location into the DB. Spoken cues + manual rename are more accurate at this scale. Revisit if multi-site or citizen-science use cases arrive.
+- Cross-segment plant tracking (a single label following a plant as it moves across frames). Labels are tied to the moment of speech (REQ-008), not the on-screen object.
+- Automatic species-vs-cultivar disambiguation without user input. When the LLM extracts only a binomial but the cultivar is visually obvious, the editor lets the user add it; the resolver does not guess cultivars.
+- Cross-run discourse memory. Discourse anchors (REQ-036) are per-run only; inventory persistence is the cross-run mechanism.
+- Plant summary view that compares one plant's presence, counts, and trends across multiple locations side-by-side. Plant detail page (REQ-012) lists observations grouped by location but does not yet provide a cross-location comparison view. Deferred to v2.
+
+---
+
+## Open assumptions to confirm
+
+- `[ASSUMPTION]` Label fade duration ~3 seconds default - editable in env var
+- `[ASSUMPTION]` Frame extraction for PlantNet uses 3 frames around the timestamp, sends the highest-quality one
+- `[ASSUMPTION]` VLM for positional labelling will be a local Qwen2.5-VL or similar via vLLM/llama-server with vision support; if not available, the fallback bottom-third placement is used and a warning logged
+- `[ASSUMPTION]` "Daily" for PlantNet rate limit = UTC midnight reset (matches PlantNet docs)
+- `[ASSUMPTION]` Default `NOT_VISIBLE_DAYS` = 90, `POSSIBLY_GONE_DAYS` = 365 (REQ-017) - tuneable via env var
+- `[ASSUMPTION]` Default ingest mode is `add_or_update` (REQ-011) - safer; user opts into `full_survey` when they want a clean re-survey

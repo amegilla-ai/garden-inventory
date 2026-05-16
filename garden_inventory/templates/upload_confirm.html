@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Confirm ingest - garden-inventory{% endblock %}
+{% block content %}
+<h1>Confirm ingest</h1>
+
+<dl class="preflight">
+  <dt>Video</dt><dd><code>{{ video_path }}</code></dd>
+  <dt>Content hash</dt><dd><code>{{ sha[:16] }}...</code></dd>
+  <dt>Duration</dt>
+  <dd>{% if duration_s %}{{ '%.1f'|format(duration_s / 60) }} min{% else %}unknown{% endif %}</dd>
+  <dt>Estimated PlantNet calls</dt><dd>{{ estimated_calls }}</dd>
+  <dt>PlantNet budget left today</dt><dd>{{ quota_remaining }}</dd>
+</dl>
+
+{% if over_budget %}
+<p class="warning">
+  The estimate ({{ estimated_calls }}) exceeds today's remaining PlantNet
+  budget ({{ quota_remaining }}). The ingest will still run; calls past the
+  limit are queued for the next day.
+</p>
+{% endif %}
+{% if not duration_s %}
+<p class="warning">
+  Video duration could not be read, so the PlantNet estimate is unavailable.
+</p>
+{% endif %}
+
+<form action="/jobs" method="post">
+  <input type="hidden" name="video_path" value="{{ video_path }}">
+  <fieldset>
+    <legend>Ingest mode</legend>
+    <label>
+      <input type="radio" name="mode" value="add_or_update" checked>
+      Add or Update - merge new plants into the existing inventory
+    </label><br>
+    <label>
+      <input type="radio" name="mode" value="full_survey">
+      Full Survey - this walk covers the whole garden
+    </label>
+  </fieldset>
+  <p>
+    <button type="submit">Queue ingest job</button>
+    <a href="/upload">Cancel</a>
+  </p>
+</form>
+{% endblock %}

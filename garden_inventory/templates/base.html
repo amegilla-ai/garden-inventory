@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}garden-inventory{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}">
+</head>
+<body>
+  <nav class="topnav">
+    <a class="brand" href="{{ url_for('dashboard') }}">garden</a>
+    <ul class="navlinks">
+      <li><a href="{{ url_for('dashboard') }}">Dashboard</a></li>
+      <li><a href="/upload">Upload</a></li>
+      <li><a href="/jobs">Jobs</a></li>
+      <li><a href="/review">Review <span class="badge">{{ nav.review }}</span></a></li>
+      <li><a href="/unknown">Unknown <span class="badge">{{ nav.unknown }}</span></a></li>
+      <li><a href="/segments">Segments <span class="badge">{{ nav.segments }}</span></a></li>
+      <li><a href="/runs">Renders <span class="badge">{{ nav.renders }}</span></a></li>
+      <li><a href="/quota">Quota <span class="badge">{{ nav.quota }}</span></a></li>
+    </ul>
+    <form class="search" action="/search" method="get">
+      <input type="search" name="q" placeholder="Search plants, notes..."
+             aria-label="Search">
+    </form>
+  </nav>
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

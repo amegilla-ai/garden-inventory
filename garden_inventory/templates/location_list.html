@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Locations - garden-inventory{% endblock %}
+{% block content %}
+<h1>Locations</h1>
+
+{% if not locations %}
+<p>No locations yet.</p>
+{% else %}
+<table class="plants">
+  <thead>
+    <tr><th>Location</th><th>Species</th><th>Plants</th><th>Shannon H'</th><th>Simpson D</th></tr>
+  </thead>
+  <tbody>
+    {% for loc in locations %}
+    <tr>
+      <td><a href="/locations/{{ loc.id }}">{{ loc.name }}</a></td>
+      <td>{{ loc.indices.bucket_count }}</td>
+      <td>{{ loc.indices.total_individuals }}</td>
+      <td>{{ '%.2f'|format(loc.indices.shannon) }}</td>
+      <td>{{ '%.2f'|format(loc.indices.simpson) }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

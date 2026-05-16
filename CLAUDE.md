@@ -1,0 +1,83 @@
+# CLAUDE.md - garden-inventory
+
+Project-specific instructions for Claude Code sessions working in this repo.
+
+## Read on session start
+
+1. **`STATUS.md`** in this directory - what's done, what's next, where to pick up
+2. The most recent entries in `specs/journal.md` (Decisions, Reversed decisions, Lessons learned)
+3. The spec doc relevant to whatever the user asks about
+
+## Spec-driven development
+
+All non-trivial changes go through three docs before code:
+
+- `specs/requirements.md` - what the system must do (REQ-### IDs)
+- `specs/design.md` - how it works (architecture, data model, pipelines)
+- `specs/tasks.md` - ordered, testable implementation steps (T-### IDs)
+
+Every code change cites the REQ(s) it satisfies. If behaviour changes, update the spec first.
+
+## Dev journal
+
+`specs/journal.md` is the narrative record of decisions and learnings. Add an entry when:
+
+- A design choice is made (section 1: Decisions)
+- A problem was harder than expected (section 2: Challenges)
+- An ugly-but-necessary workaround is in place (section 3: Workarounds)
+- A previous decision was reversed (section 4: Reversed decisions)
+- Something generalisable was learned (section 5: Lessons learned)
+
+Keep entries short. Date format `YYYY-MM-DD`. Newest at the top of the section.
+
+The journal is not for ephemeral conversation - only for things worth keeping.
+
+## Glossary
+
+`docs/glossary.md` pins down terms. If you find yourself reusing a word in a new way ("run" vs "job" vs "render"), check the glossary first and update it if a new meaning is justified.
+
+## Other docs
+
+- `docs/runbook.md` - operational fixes; add entries when you fix something non-obvious
+- No `CHANGELOG.md`. Use `git log` / `git tag` for version history.
+
+## Code conventions
+
+- Python 3.12, type hints throughout
+- Pydantic models for any data passed between pipeline stages
+- ruff for lint + format
+- pytest for tests; one acceptance test per task
+- SQLite via raw SQL in `db.py`; no ORM
+- Prompts live in `prompts/*.md` (single source of truth, no inline strings)
+
+## Python environment
+
+- Python is `python3` (not `python`). System python is `/usr/bin/python3`.
+- Project deps (pydantic, httpx, click, Pillow) are in the venv at `~/Projects/.venv/`.
+- Activate before running anything that imports project deps:
+  ```bash
+  source ~/Projects/.venv/bin/activate
+  ```
+- After activation, `python` and `python3` both point to the venv interpreter.
+- Do not run `python` against the system interpreter for experiments; it lacks the deps.
+
+## Pipelines
+
+Three background pipelines, one synchronous editor path:
+
+1. **Ingest & label** (`job_type='ingest'`) - produces data, no video
+2. **Render** (`job_type='render'`) - user-triggered, produces mp4 from current DB state
+3. **Compile** (`job_type='compile'`) - user-triggered, concatenates existing renders, lossless, no DB inventory writes
+4. **User updates** - synchronous editor POSTs, run `recompute_inventory` inline
+
+Never reintroduce automatic render at the end of ingest. The split was a deliberate reversal (see journal).
+
+## Things explicitly out of scope
+
+- GPS / location services (see journal, lessons learned)
+- Suggested location lists / fuzzy name matching
+- Blocking verification stages
+- Multi-user / auth
+- Non-English transcription
+
+If a future task wants any of these, update the spec and journal first.

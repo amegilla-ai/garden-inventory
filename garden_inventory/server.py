@@ -1,0 +1,98 @@
+"""FastAPI app factory (REQ-001, REQ-012, REQ-020).
+
+`create_app()` builds the app and runs the background worker in-process: the
+worker loop is launched as an asyncio task on startup and cancelled on
+shutdown via the lifespan handler. uvicorn turns SIGTERM into lifespan
+shutdown, so a `garden serve` process stops the worker cleanly.
+
+T-16 adds the web scaffolding: Jinja2 templates, a static dir, a base layout
+with the top-nav counters, and the dashboard route. Editor and job routes are
+added from T-17 onward in `routes/`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+from collections.abc import AsyncIterator
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+
+from garden_inventory.config import get_settings
+from garden_inventory.db import connect
+from garden_inventory.nav import nav_counts
+from garden_inventory.worker import worker_loop
+
+_PKG_DIR = Path(__file__).parent
+_TEMPLATES = Jinja2Templates(directory=str(_PKG_DIR / "templates"))
+
+
+@contextlib.asynccontextmanager
+async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Start the worker task; cancel and await it on shutdown."""
+    task = asyncio.create_task(worker_loop())
+    app.state.worker_task = task
+    try:
+        yield
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+
+def render(request: Request, template: str, **context) -> HTMLResponse:
+    """Render a template with the top-nav counters injected (REQ-020).
+
+    Every page needs `nav` for the top-nav badges; computing it here keeps
+    route handlers from each re-querying the counters.
+    """
+    conn = connect(get_settings().db_path)
+    try:
+        nav = nav_counts(conn)
+    finally:
+        conn.close()
+    return _TEMPLATES.TemplateResponse(
+        request, template, {"nav": nav, **context}
+    )
+
+
+def create_app() -> FastAPI:
+    """Build the FastAPI app with the worker lifecycle and web scaffolding."""
+    app = FastAPI(title="garden-inventory", lifespan=_lifespan)
+    app.mount(
+        "/static",
+        StaticFiles(directory=str(_PKG_DIR / "static")),
+        name="static",
+    )
+
+    # Imported here, not at module top: the route modules import `render` from
+    # this module, so importing them at top level would be circular.
+    from garden_inventory.routes import dashboard as dashboard_routes
+    from garden_inventory.routes import jobs as jobs_routes
+    from garden_inventory.routes import locations_plants as locations_plants_routes
+    from garden_inventory.routes import review as review_routes
+    from garden_inventory.routes import segments as segments_routes
+
+    app.include_router(dashboard_routes.router)
+    app.include_router(jobs_routes.router)
+    app.include_router(locations_plants_routes.router)
+    app.include_router(segments_routes.router)
+    app.include_router(review_routes.router)
+
+    @app.get("/healthz")
+    def healthz() -> dict:
+        """DB connection status (REQ-020). 200 with ok=True when the DB opens."""
+        settings = get_settings()
+        try:
+            conn = connect(settings.db_path)
+            conn.execute("SELECT 1")
+            conn.close()
+            return {"ok": True, "db": settings.db_path}
+        except Exception as e:  # noqa: BLE001 - report any DB failure as not-ok
+            return {"ok": False, "error": str(e)}
+
+    return app

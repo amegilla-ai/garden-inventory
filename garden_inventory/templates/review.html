@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% from "_queue_card.html" import queue_card %}
+{% block title %}Review queue - garden-inventory{% endblock %}
+{% block content %}
+<h1>Review queue</h1>
+
+<p class="muted">
+  Observations the resolver was unsure about. Open one to see its candidates
+  and per-channel evidence.
+</p>
+
+{% if not cards %}
+<p>Nothing to review.</p>
+{% else %}
+<ul class="queue-list">
+  {% for card in cards %}{{ queue_card(card, "review") }}{% endfor %}
+</ul>
+{% endif %}
+{% endblock %}

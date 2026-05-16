@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% from "_queue_card.html" import queue_card %}
+{% block title %}Unknown queue - garden-inventory{% endblock %}
+{% block content %}
+<h1>Unknown queue</h1>
+
+<p class="muted">
+  Observations with no identity yet. Open one to identify it. A row leaves
+  this queue only when it is resolved - the queue shrinks by identifying,
+  not by acknowledging.
+</p>
+
+{% if not cards %}
+<p>Nothing to identify.</p>
+{% else %}
+<ul class="queue-list">
+  {% for card in cards %}{{ queue_card(card, "unknown") }}{% endfor %}
+</ul>
+{% endif %}
+{% endblock %}

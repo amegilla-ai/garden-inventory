@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}{{ location.name }} - garden-inventory{% endblock %}
+{% block content %}
+<h1>{{ location.name }}</h1>
+
+<p class="muted">
+  {{ indices.bucket_count }} species, {{ indices.total_individuals }} plants,
+  Shannon H' {{ '%.2f'|format(indices.shannon) }},
+  Simpson D {{ '%.2f'|format(indices.simpson) }}
+</p>
+
+{% if not rows %}
+<p>No plants recorded at this location yet.</p>
+{% else %}
+<table class="plants">
+  <thead>
+    <tr><th>Plant</th><th>Count</th><th>Presence</th><th>Notes</th></tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td>
+        <a href="/plants/{{ row.plant_id }}?location={{ location.id }}">{{ row.display_name }}</a>
+        {% if row.common_name %}<span class="muted">({{ row.common_name }})</span>{% endif %}
+      </td>
+      <td>{{ row.count if row.count is not none else '-' }}</td>
+      <td><span class="presence presence-{{ row.presence }}">{{ row.presence }}</span></td>
+      <td class="notes">
+        {% if row.notes %}
+        <span title="{{ row.notes }}">{{ row.notes|truncate(80, true) }}</span>
+        {% else %}-{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+<p><a href="/locations">All locations</a></p>
+{% endblock %}

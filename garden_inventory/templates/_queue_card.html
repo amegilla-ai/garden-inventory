@@ -1,0 +1,42 @@
+{# Shared card for the review and unknown queues (REQ-037).
+   `from_queue` is "review" or "unknown" - passed to the mention detail page so
+   it can navigate back to the right queue. There is no inline action on
+   either queue: a card leaves the worklist only by being resolved on the
+   mention detail page (tasks.md T-22b). #}
+{% macro queue_card(card, from_queue) %}
+<li class="queue-card" data-obs-id="{{ card.id }}">
+  {% if card.timestamp_s is not none %}
+  <img class="thumb" loading="lazy"
+       src="/frames/{{ card.run_id }}/{{ (card.timestamp_s * 1000)|round|int }}"
+       alt="frame at {{ '%.1f'|format(card.timestamp_s) }}s">
+  {% else %}
+  <span class="thumb thumb-none">no frame</span>
+  {% endif %}
+  <div class="card-body">
+    {% if card.mention_id is not none %}
+    <a class="card-link"
+       href="/mentions/{{ card.mention_id }}?from={{ from_queue }}">
+      "{{ card.spoken_text or 'observation' }}"
+    </a>
+    {% else %}
+    <span class="card-link">{{ card.spoken_text or 'observation' }}</span>
+    {% endif %}
+    <div class="muted card-meta">
+      {{ card.location_name or 'unnamed' }}
+      {% if card.timestamp_s is not none %} - {{ '%.0f'|format(card.timestamp_s) }}s{% endif %}
+      {% if card.count is not none %} - {{ card.count }}{% endif %}
+    </div>
+    <div class="card-candidate">
+      {% if card.top_candidate %}
+      Top: <strong>{{ card.top_candidate.display_name }}</strong>
+      ({{ '%.2f'|format(card.top_candidate.score) }})
+      {% if card.remaining_candidates %}
+      <span class="muted">+ {{ card.remaining_candidates }} more</span>
+      {% endif %}
+      {% else %}
+      <span class="muted">no candidates</span>
+      {% endif %}
+    </div>
+  </div>
+</li>
+{% endmacro %}

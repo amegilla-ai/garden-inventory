@@ -1,0 +1,112 @@
+# garden-inventory
+
+Walk your garden, talk into the camera as you name plants and locations, and get back an annotated video plus a persistent inventory of what grows where.
+
+## What it does
+
+1. You record a video walking the garden, naming plants and locations as you go ("now I'm in the greenhouse... that's rosemary... I think this one's a Pelargonium...").
+2. The ingest pipeline turns the video into structured inventory data:
+   - Extract audio, transcribe with whisper.cpp
+   - Local LLM parses plant mentions and location events from the transcript
+   - PlantNet identifies plants from frames; GBIF and Wikipedia validate textual names
+   - Resolver combines text, image, and garden-context evidence (within-run discourse anchors plus your existing inventory and past corrections) into a ranked candidate list per mention with a status of `auto_confirm`, `needs_review`, or `needs_id`
+   - VLM positions a bounding box near each plant for label rendering
+   - Rows land in `data/garden.db`
+3. The web app shows a dashboard, three review queues (glance / review / unknown), and a per-mention detail page where you confirm or correct identifications, optionally redrawing the bounding box to re-run PlantNet on a cleaner crop.
+4. A separate render pipeline burns species labels onto the video at the right timestamps, using the inventory's current state.
+5. A compile pipeline concatenates multiple rendered videos losslessly.
+
+Single-user. Phone access via Tailscale. Open-source release is a future goal.
+
+## Project state
+
+This is a **spec-driven project**. The resolver pipeline (parse + validate + resolve + discourse memory) is built and lives at `pipeline/`. The web app, worker, and editor UI are next.
+
+- **Phase 0 (DONE):** resolver pipeline at `pipeline/`
+- **Phase 1 (DONE):** app scaffolding + ingest stage wrappers (transcribe, parse, validate, resolve, locate, inventory)
+- **Phase 2 (NEXT):** orchestrator, CLI, worker, then the editor + three-tier review UX
+- **Phase 3:** render + compile pipelines
+- **Phase 4:** polish, fixtures, CI
+
+See `STATUS.md` for where to pick up and `specs/tasks.md` for the ordered task list.
+
+## Repo layout
+
+```
+inventory/
+├── pipeline/            # PRODUCTION resolver: parse, resolve, discourse, prompts, eval
+├── experiments/         # E-01..E-12 history (not source of truth)
+├── garden_inventory/    # app: config, db, models, stages/ (Phase 1 done); worker + web (Phase 2)
+├── specs/               # requirements.md, design.md, tasks.md, journal.md
+├── docs/                # glossary.md, runbook.md
+├── STATUS.md            # where to start
+└── CLAUDE.md            # session conventions for Claude Code
+```
+
+## Stack
+
+- Python 3.12 (venv at `~/Projects/.venv/`)
+- whisper.cpp (`whisper-cli`) for transcription
+- Local llama.cpp `llama-server` (OpenAI-compatible) for the parse, reconsider, and VLM calls; Gemma 4 26B-A4B is the v1 default and is multimodal (served with `--mmproj`)
+- PlantNet API for image identification
+- GBIF and Wikipedia APIs for taxonomic validation
+- ffmpeg for audio extraction, frame extraction, and label rendering
+- SQLite for inventory storage
+- FastAPI + Jinja2 for the dashboard (Phase 2)
+
+## Setup
+
+```bash
+source ~/Projects/.venv/bin/activate
+cd ~/Projects/garden-apps/inventory
+pip install -e .
+cp .env.example .env        # then fill in PLANTNET_API_KEY
+```
+
+Start the local LLM server (Gemma 4 on `:8060`):
+
+```bash
+scripts/launch-llm.sh
+```
+
+The `garden` CLI is then on PATH (`garden --help`). Resolver pipeline commands
+are in `pipeline/RUN.md`.
+
+## Config
+
+All config via env vars; defaults are sensible. Copy `.env.example` to `.env` and fill in:
+
+- `LLM_BASE_URL` - OpenAI-compatible endpoint (default `http://127.0.0.1:8060/v1`)
+- `LLM_MODEL` - model name the server reports
+- `VLM_BASE_URL` / `VLM_MODEL` - multimodal endpoint (defaults to LLM if unset)
+- `PLANTNET_API_KEY` - free at https://my.plantnet.org/
+- `WIKIPEDIA_CONTACT` - contact string for the Wikipedia API User-Agent
+- `WHISPER_MODEL` - GGML model filename, default `ggml-large-v3-turbo.bin`
+
+Plus the three resolver scoring knobs (see `specs/requirements.md` REQ-016):
+
+- `AUTO_CONFIRM_SCORE_MULTI=0.80`
+- `AUTO_CONFIRM_SCORE_SOLO=0.90`
+- `REVIEW_FLOOR=0.30`
+
+The reconsider gates and `PLANTNET_FLOOR` are code-only calibration in
+`pipeline/resolve.py`, not env vars - see REQ-016.
+
+## Spoken-cue workflow
+
+Locations are detected from speech, not seeded. The parser emits a location event only when you explicitly name or rename a zone ("now I'm in the greenhouse") - movement alone is not an event. Spoken names become `locations` rows by exact normalised string match - no fuzzy matching, no suggested list. Variations like "greenhouse" and "the greenhouse" produce two rows until you merge them in the editor. Plants mentioned before the first named zone belong to an unnamed segment, which you name in the editor's "Segments to name" view.
+
+Plant mentions follow the same principle: the parse LLM captures what was said (the additive `forms` schema - binomial / single-token / common-name / cultivar phrases) without identifying anything. The resolver combines that with PlantNet, GBIF, Wikipedia, and discourse memory to rank candidate identities, and routes uncertain cases to the review queue for one-click confirmation.
+
+## Ingest modes
+
+- **Add or Update** (default, safer): only records new species and changes
+- **Full Survey**: this video is a complete survey of its locations; counts replace existing values; missing species flagged `not_seen_this_run`
+
+See `specs/requirements.md` REQ-011 for the full semantics.
+
+## Open-source notes
+
+- All real-world location data, GPS coordinates, addresses, or recognisable garden imagery stays out of the repo (see `.gitignore`)
+- Sample fixtures use generic plant names and public-domain photos
+- LICENSE decision deferred until publish (MIT or Apache-2.0)
