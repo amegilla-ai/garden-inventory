@@ -140,7 +140,15 @@ class Plant(BaseModel):
         cultivar: Genus species 'Cultivar'  (Genus 'Cultivar' if no species)
         species:  Genus species
         genus:    Genus sp.
+
+        The unidentified sentinel reads plainly as "Unidentified", not
+        "Unidentified sp." (the canonical constant is
+        pipeline.resolve.UNIDENTIFIED_GENUS; the literal is repeated here to
+        keep this core model free of the resolver's heavy imports).
         """
+        if self.genus == "Unidentified" and not self.species \
+                and not self.cultivar:
+            return "Unidentified"
         if self.cultivar:
             if self.species:
                 return f"{self.genus} {self.species} '{self.cultivar}'"

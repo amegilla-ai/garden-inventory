@@ -214,10 +214,11 @@ Single-user for now. Open-source release is a future goal, so no personally iden
 - Each ingest takes a `--mode` flag: `add_or_update` (default) or `full_survey`
 - **Counts sum within a run.** A walkthrough enumerates plants in groups - the speaker passes "three Callitris" here and "five more Callitris" there. Every timestamped mention of a plant becomes an observation carrying its own count (a `null` spoken count counts as 1). The inventory count for a `(plant, location)` pair from one run is the **sum** of that run's observation counts for the pair. Three Callitris observations of 3, 5, 1 in one location -> inventory count 9.
 - **Add or Update mode** (default): for each `(plant, location)` the run covers:
-  - The run's summed total for the pair **replaces** any earlier run's total for that pair - latest run wins. Re-recording the garden gives a fresh count; the same video re-ingested does not double-count.
+  - The run's summed total for the pair is **added** to any earlier run's total for that pair. Each run is an additive partial survey - a separate video of a different part of a zone adds its plants, it does not overwrite the earlier video's plants. The inventory count for a `(plant, location)` pair is the sum across all live add_or_update runs.
   - New `(plant, location)` -> the run's summed total is inserted.
   - Species in covered locations not mentioned in this run are left alone (silent doesn't equal absent; presence drift via REQ-017 catches removals over time).
-  - A differing count between runs is not a conflict - latest-run-wins resolves it. The system does not ask the user to reconcile counts; the most recent walkthrough is the truth.
+  - **Re-surveying a zone is `full_survey`, not `add_or_update`.** Because add_or_update sums, re-walking the *same* plants in add_or_update mode double-counts them. To replace a zone's counts with a fresh survey, ingest that video as `full_survey`. (A finer per-zone replace mechanism is a planned design change - see journal; until then `full_survey` is the replace path.)
+  - **Changed 2026-05-17** (reverses the 2026-05-16 "latest run wins" decision): add_or_update previously *replaced* an earlier run's count for a repeated pair. That silently discarded counts when several videos each surveyed a different part of one zone - the common real case - so a larch seen as 1+3 in one video and 3 in another showed 3, not 7. See journal Reversed decisions 2026-05-17.
 - **Full Survey mode**: this video is a complete survey of its locations. Each `(plant, location)` count is set to this run's summed total. Species in covered locations not seen in this run get flagged `not_seen_this_run` immediately (REQ-017).
 - Locations a video does not cover are never affected, regardless of mode
 - The user can manually override any count, species, or presence flag in the editor
@@ -522,6 +523,7 @@ Single-user for now. Open-source release is a future goal, so no personally iden
   - `needs_id` otherwise (no candidate met the floor, or `contains_identity_claim` was false but a candidate still emerged below the floor).
 - Image-slot disagreement: PlantNet's top candidate disagrees at genus level with the text-slot top. Example: text channels converge on `Geranium`, PlantNet top is `Pelargonium`. This always triggers `needs_review` regardless of text-slot score.
 - Top-N candidates (default 3) are persisted; UI shows them in the review queue (REQ-037).
+- **Every mention produces at least one candidate row.** A mention the resolver cannot identify - including a pure deictic back-reference with no identifier and no identity claim - still gets a rank-1 candidate with `status = needs_id` and a null identity (genus/species/cultivar all NULL). It must not be dropped: `write_inventory` builds one observation per rank-1 candidate, so a mention with no candidate row leaves no observation and the sighting (and its spoken `count`) is lost silently. The empty-identity candidate routes the mention to the unknown queue where the user identifies it.
 
 ---
 
@@ -672,22 +674,24 @@ Single-user for now. Open-source release is a future goal, so no personally iden
 
 ---
 
-### REQ-043 - Bulk re-identify across plants (planned, not built)
+### REQ-043 - Bulk re-attribute observations
 
 **As** a gardener
-**When** the resolver split one real plant into several `plants` rows at differing levels of identification, or several plants share an identity I now want to correct in one go
-**I want** to set a corrected species/cultivar once and apply it to several plants together
-**So that** I do not have to edit each duplicate plant separately
+**When** several observations under one plant were really a different plant (the resolver mislabelled them - e.g. three observations under a generic `Ficus` that are all `Ficus pumila`)
+**I want** to re-attribute several observations to one corrected identity in a single action
+**So that** I do not have to re-attribute each observation separately
 
-**Status:** planned future feature, not built. The per-plant edit (REQ-013) and the as-yet-unbuilt pairwise merge (T-24 `POST /merge`) are the current tools; this is the bulk form.
+**Status:** built 2026-05-17 (T-43).
 
-**Acceptance (intended):**
-- A bulk re-identify screen lists candidate plants - those sharing the same top-line taxonomy (`family` and `genus`) as a starting plant, so editing a *Ginkgo* surfaces every *Ginkgo* in the inventory.
-- Each row shows the plant's current `display_name`, a representative frame thumbnail, its count, and a checkbox.
-- The user ticks the plants that are really the same plant, sets one corrected identity (genus / species / cultivar / common_name), and applies it to all ticked rows in one action.
-- Applying folds the ticked plants into a single corrected `plants` row: observations, presence, and history re-point to the survivor; the operation is recorded in `plant_merges` and is reversible (same machinery as pairwise merge, T-24).
-- The corrected identity cannot exceed the speaker's evidence ceiling per the resolver's specificity rule (REQ-033) is **not** enforced here - this is a manual user correction, the user owns the call (consistent with re-attribute, REQ-013).
-- Out of scope: automatic duplicate detection. The user selects; the app does not guess which plants are duplicates (a suggested-duplicates feature could come later but is not part of this requirement).
+**Reframed 2026-05-17.** REQ-043 was originally specified as bulk *plant-row* re-identify - folding several `plants` rows into one survivor via the merge machinery (`plant_merges`). It is now scoped as bulk **observation re-attribute**: it works at the observation level, the same operation as the single-observation re-attribute (REQ-013, `POST /observations/{id}/reattribute`), applied to several observations at once. No `plants` rows are folded or deleted. See journal Reversed decisions 2026-05-17.
+
+**Acceptance:**
+- The plant detail page's observations table has a checkbox per observation and one target-plant dropdown - the existing plants, the current plant excluded. (The route also accepts a free-text identity, as single re-attribute does, but the bulk UI offers the dropdown only.)
+- Applying re-points every ticked observation's `plant_id` to the target plant (looked up or created via `get_or_create_plant`), sets `identification_confidence = 1.0` and `status = 'auto_confirm'`, exactly as single re-attribute does. A correction event is recorded per ticked observation that has a `mention_id` (REQ-040).
+- Inventory is recomputed once over every affected location (REQ-030).
+- The source plant may be left with zero live observations; that is expected and harmless - it is reachable from the all-plants list (`GET /plants`) and is not folded or deleted.
+- The corrected identity is not held to the resolver's specificity ceiling (REQ-033) - this is a manual user correction, the user owns the call (consistent with single re-attribute, REQ-013).
+- Out of scope: folding `plants` rows (that is pairwise merge, T-24 `POST /merge`, still unbuilt); automatic duplicate detection.
 
 ---
 
@@ -727,6 +731,55 @@ Single-user for now. Open-source release is a future goal, so no personally iden
 - Formatted for sharing or printing - a print stylesheet, and/or a downloadable self-contained HTML file. Read-only; no editor controls.
 - Dated, so a saved report card is a point-in-time snapshot.
 - It is a presentation of existing data - it computes nothing the dashboard/scorecard/recommendations do not already compute.
+
+### REQ-046 - Transcript view page
+
+**As** a gardener
+**I want** to read the full transcript of an ingested walk-through
+**So that** I can check what the recording captured and how it was understood
+
+**Status:** built 2026-05-17 (T-47).
+
+**Acceptance:**
+- A read-only page showing one run's full transcript - the timestamped segments from `runs.transcript_json` (the whisper-timestamped output), each segment with its start time and text.
+- Linked from the job detail page (`/jobs/{id}`): a "View transcript" link to the job's run. The job already carries `run_id`.
+- Read-only - the original transcript is a locked audit field (REQ-013); the page never edits it.
+- Optionally, each segment links to the mentions that fall within it, so the transcript doubles as an index into the per-mention detail pages.
+- If a run has no transcript (e.g. a failed/early-stage job), the page says so rather than erroring.
+
+---
+
+### REQ-047 - Multiple gardens (planned, not built)
+
+**As** a gardener with more than one property
+**I want** to keep a separate inventory for each garden
+**So that** plants, zones, and runs from one property are not mixed with another
+
+**Status:** planned future feature, not built. v1 is single-garden: one `db_path`, a global `garden_area_sqm`, no `garden` table, no garden id on any row.
+
+**Acceptance (intended).** Two candidate models, the choice deferred to when the task is picked up:
+
+- **One DB file per garden** - each garden is its own `garden.db`. The app switches which file it opens; a garden-management screen creates and selects gardens. Per-garden config (name, `garden_area_sqm`) moves from env vars into a config table inside the DB so it travels with the garden. Fits the current architecture - one DB already is one garden implicitly - and pairs with REQ-048 (an exported garden is a DB file).
+- **Multi-garden in one DB** - a `gardens` table; every `runs` / `locations` / `plants` row carries a `garden_id`; a garden picker in the top nav scopes every page. Touches nearly every query and route.
+
+---
+
+### REQ-048 - Export a garden and view it without an LLM (planned, not built)
+
+**As** a gardener who has populated an inventory
+**I want** to share the finished garden with someone who has no local LLM
+**So that** they can browse the collection without running the ingest pipeline
+
+**Status:** planned future feature, not built.
+
+**Grounding fact:** the web app's routes never call the LLM. Browsing, the dashboard, the scorecard, the editor, and the review queues are pure DB reads/writes. Only the ingest pipeline (transcribe / parse / resolve) and PlantNet re-identification need the LLM. A populated `garden.db` is therefore fully browsable with no LLM and no PlantNet key.
+
+**Acceptance (intended).** Two candidate shapes, the choice deferred:
+
+- **Export the DB + a read-only app mode** - export bundles the populated `garden.db` and `data/frames/` into a downloadable artefact. The recipient runs the same app in a no-ingest mode: dashboard, scorecard, browse, and review queues work; upload and ingest are disabled. Needs Python and the app, no LLM, no PlantNet. Reuses the whole existing app.
+- **Static HTML export** - pre-render the inventory to standalone HTML files; the recipient needs only a browser. More build work; no live editing or review queues.
+
+Interlocks with REQ-047: in both, the unit is "a garden = a DB file".
 
 ---
 

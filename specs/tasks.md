@@ -391,12 +391,11 @@ needs an httpx client + dir paths) and a click `main()`. This task adds a pure
 - `POST /merges/{id}/reverse` - restore from snapshot **[ ] not built**
 - **Acceptance:** edit done - add a species + cultivar + notes to a genus-only plant, triple-collision returns 409. Merge: still to build - merge `Tulipa sp.` into `Tulipa gesneriana 'Apeldoorn'`; observations re-point; reverse restores.
 
-### T-43 - Bulk re-identify across plants [REQ-043] [ ] not built
-- Planned future feature. The bulk form of merge: correct one species/cultivar and apply it to several plants at once.
-- `GET /plants/{id}/bulk-reidentify` - lists plants sharing the starting plant's `family` + `genus`; each row shows `display_name`, a frame thumbnail, count, a checkbox.
-- `POST /plants/bulk-reidentify` - takes the ticked plant ids + a corrected identity; folds them into one survivor `plants` row via the merge machinery (T-24), recording each in `plant_merges` (reversible).
-- Depends on T-24's `POST /merge` being built first - it reuses the same fold/snapshot/reverse mechanism.
-- **Acceptance:** from a `Ginkgo sp.` plant, the screen lists all Ginkgo plants; tick three, set `Ginkgo biloba`, apply; the three fold into one row, observations re-point, the merges are reversible.
+### T-43 - Bulk re-attribute observations [REQ-043] [x] 2026-05-17
+- Reframed from "bulk re-identify across plants" - it is bulk observation re-attribute, not plant-row folding. No merge machinery; does not depend on T-24. See journal Reversed decisions 2026-05-17.
+- `POST /observations/bulk-reattribute` - takes a list of `obs_ids` + a target identity (existing `plant_id` or free-text genus/species/cultivar/common_name). Mirrors single re-attribute (`POST /observations/{id}/reattribute`): `get_or_create_plant` once, re-point each ticked observation, set `identification_confidence=1.0` / `status='auto_confirm'`, `record_correction` per observation with a mention, one `recompute_inventory` over the affected locations.
+- The plant detail page's observations table gains a checkbox per row and one target-identity input (existing-plant select or free-text).
+- **Acceptance:** on a plant with three observations, tick all three, set `Ficus pumila`, apply; the three observations re-point to one `Ficus pumila` plant row; affected locations recompute; the source plant is left with zero live observations and is still reachable via `GET /plants`.
 
 ### T-44 - Collapsible zone panels on the dashboard [REQ-012] [ ] not built
 - Planned future feature. Each per-location panel on `/` collapses to its header (zone name + per-zone count) and expands to show the plant table on click.
@@ -415,6 +414,13 @@ needs an httpx client + dir paths) and a click `main()`. This task adds a pure
 - A printable/exportable report-card view gathering the count tiles + curatorial metrics (REQ-012), the scorecard table (REQ-042), the threatened-taxa list, and the recommendations (REQ-044), dated, read-only.
 - Print stylesheet and/or a downloadable self-contained HTML file.
 - **Acceptance:** the report card renders all four sections in one page; prints cleanly; the export is a standalone file.
+
+### T-47 - Transcript view page [REQ-046] [x] 2026-05-17
+- `GET /runs/{id}/transcript` - read-only page showing the run's timestamped segments from `runs.transcript_json`.
+- "View transcript" link on the job detail page (`/jobs/{id}`) -> the job's `run_id`.
+- Read-only (the transcript is a locked audit field, REQ-013); handle a run with no transcript gracefully.
+- Optional: each segment links to the mentions within it.
+- **Acceptance:** an ingested run's transcript page lists every segment with its start time and text; the job detail page links to it; a run with no transcript shows a clear message, not an error.
 
 ### T-25 - Rename locations [REQ-007, REQ-013, REQ-030]
 - `POST /locations/{id}/rename` - cascades; updates `normalised_name`
@@ -550,6 +556,13 @@ Captured here so they are not lost, but explicitly out of scope for v1:
 - **Cross-run discourse memory** - anchors persist across runs so a follow-up walk can inherit identity from the prior run's stable anchors. v1 discourse is per-run only.
 - **Parsed reconsider audit view** - render `reconsider_raw` as a structured "mode chosen + escalation path + decision" view instead of raw JSON.
 - **Tuned text-slot channel weights** - currently uniform; tune empirically once we have a larger ground-truth corpus.
+- **Multiple gardens / new property** (REQ-047) - support more than one garden. v1 assumes a single garden: one `db_path`, a global `garden_area_sqm`, no `garden` table, no garden id on any row. Two models, decision deferred to when the task is picked up:
+  - *One DB file per garden* - each garden is its own `garden.db`; the app switches which file it opens, with a garden-management screen to create/pick one. Per-garden config (name, area) moves from env vars into a config table inside the DB. Fits the current architecture (one DB already is one garden, implicitly); pairs naturally with the export feature below.
+  - *Multi-garden in one DB* - a `gardens` table, every `runs`/`locations`/`plants` row scoped by `garden_id`, a garden picker in the nav. Touches nearly every query and route. Large.
+- **Export a garden + viewer for LLM-less users** (REQ-048) - let someone with a populated garden share it with people who have no local LLM. Key fact: the web app's routes never call the LLM - browsing, dashboard, scorecard, editor, and review queues are pure DB reads/writes; only the ingest pipeline (and PlantNet re-ID) need the LLM. So a populated `garden.db` is fully browsable with no LLM. Two shapes, decision deferred:
+  - *Export DB + read-only app mode* - export bundles the populated `garden.db` + `data/frames/`; the recipient runs the same app in a no-ingest mode (browse / dashboard / scorecard work, upload and ingest disabled). Needs Python + the app, no LLM, no PlantNet. Reuses everything.
+  - *Static HTML export* - pre-render the whole inventory to standalone HTML; the recipient needs only a browser. More work; no live editing or review queues.
+  - Interlocks with REQ-047: in both, "a garden = a DB file", so the per-DB-per-garden model and export share the same unit.
 
 ## UI tweaks backlog
 

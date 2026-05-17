@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Transcript - run {{ run_id }} - garden-inventory{% endblock %}
+{% block content %}
+<h1>Transcript <span class="muted">(run {{ run_id }})</span></h1>
+
+<p class="muted">
+  The walk-through as transcribed. Read-only - the original transcript is a
+  locked audit field.
+</p>
+
+{% if not segments %}
+<p>No transcript for this run - it may have failed before the transcribe
+  stage, or not reached it yet.</p>
+{% else %}
+<table class="plants">
+  <thead>
+    <tr><th>Time</th><th>Text</th></tr>
+  </thead>
+  <tbody>
+    {% for s in segments %}
+    <tr>
+      <td class="muted">
+        {{ '%d:%02d'|format((s.start or 0)|int // 60, (s.start or 0)|int % 60) }}
+      </td>
+      <td>{{ s.text }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+<p><a href="/jobs">&larr; Back to jobs</a></p>
+{% endblock %}

@@ -31,11 +31,18 @@
     <legend>Ingest mode</legend>
     <label>
       <input type="radio" name="mode" value="add_or_update" checked>
-      Add or Update - merge new plants into the existing inventory
+      <strong>Add or Update</strong> - choose this if the video covers a
+      <em>new part of the garden</em> not yet recorded.
+      <span class="muted">Its plant counts are added to what each zone already
+        holds. Do not use it to re-record a zone you have already done - the
+        plants would be counted twice.</span>
     </label><br>
     <label>
       <input type="radio" name="mode" value="full_survey">
-      Full Survey - this walk covers the whole garden
+      <strong>Full Survey</strong> - choose this if the video <em>re-records
+      zones you have already done</em>.
+      <span class="muted">Its counts replace the existing counts for those
+        zones, and plants not seen this time are flagged as possibly gone.</span>
     </label>
   </fieldset>
   <p>

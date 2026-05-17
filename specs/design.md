@@ -531,16 +531,18 @@ def recompute_inventory(location_ids):
                 replace inventory_state[loc] entirely with run_totals
             else:  # add_or_update
                 for (plant_id, total) in run_totals:
-                    # Latest run wins: upsert the run's total, replacing any
-                    # earlier run's total for this (plant, loc). Re-ingesting
-                    # the same video does not double-count.
-                    inventory_state[loc][plant_id] = total
+                    # Additive: ADD the run's total to any earlier run's
+                    # total for this (plant, loc). Each add_or_update run is
+                    # a partial survey - a separate video of a different part
+                    # of the zone. Re-surveying the same plants is full_survey,
+                    # not add_or_update (see REQ-011).
+                    inventory_state[loc][plant_id] += total
                 # plants from earlier runs not in this run are left alone
         apply manual edits for loc (overwrite count/species/etc.)
     recompute_presence(location_ids)
 ```
 
-A differing count between runs is **not** a conflict - latest-run-wins resolves it (REQ-011). `recompute_inventory` does not write `count_conflicts` rows. The table is retained, empty, in case a later feature needs a user-reconciliation prompt; the unresolved-rows clear above keeps recompute idempotent regardless.
+`add_or_update` **sums** a `(plant, location)` total across runs (changed 2026-05-17 - it previously replaced, "latest run wins"; that silently discarded counts when several videos each surveyed a different part of one zone). `recompute_inventory` does not write `count_conflicts` rows. The table is retained, empty, in case a later feature needs a user-reconciliation prompt; the unresolved-rows clear above keeps recompute idempotent regardless.
 
 Why a materialised state table rather than computing on every dashboard read: with multiple runs and seasonal data the joins get expensive on phone-over-Tailscale. A recompute is cheap (typically <1s for a small garden) and only runs on mutation.
 
@@ -732,6 +734,8 @@ Status assignment (top candidate only):
 - `needs_id` otherwise.
 
 The image-text disagreement rule is load-bearing: if text channels converge on `Geranium` but PlantNet top is `Pelargonium`, the observation must hit the review queue even when the text-slot score is high. PlantNet is the only signal that does not flow through the LLM's parse decision.
+
+Pure deictic back-reference (`is_deictic` and `attach_to_previous`, no identifier form, no identity claim): the resolver does no identification work for it, but it still emits **one rank-1 candidate** with `status = needs_id` and a null identity. It must not return an empty candidate list - `write_inventory` builds one observation per rank-1 candidate (`JOIN candidates ... ordinal = 1`), so a mention with no candidate row produces no observation and the sighting plus its spoken `count` is lost silently. The empty-identity candidate routes the mention to the unknown queue. (Earlier behaviour returned `[]` here; that was the silent-drop bug - see journal 2026-05-17.)
 
 Reconsider (REQ-034) is a second LLM pass. Whether it fires is decided by
 `should_reconsider()` in `pipeline/resolve.py`, gated by three code constants

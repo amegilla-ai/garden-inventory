@@ -78,6 +78,10 @@ def write_inventory(conn: sqlite3.Connection, run_id: int) -> dict:
 
     written = 0
     for r in rows:
+        # An unidentified pure-deictic mention carries the UNIDENTIFIED_GENUS
+        # sentinel as its rank-1 candidate genus (the resolver sets it; both
+        # candidates.genus and plants.genus are NOT NULL). get_or_create_plant
+        # resolves it to the one shared sentinel plant row, no special case.
         plant_id = get_or_create_plant(
             conn, r["genus"], r["species"], r["cultivar"], r["common_name"]
         )
@@ -195,17 +199,21 @@ def recompute_inventory(
                          run["id"]),
                     )
             else:  # add_or_update
-                # Latest run wins: upsert each (plant, location) total,
-                # replacing any earlier run's total. A differing count between
-                # runs is not a conflict - the most recent walkthrough is the
-                # truth (REQ-011).
+                # Additive: ADD each (plant, location) total to any earlier
+                # run's total. Each add_or_update run is a partial survey - a
+                # separate video of a different part of the zone - so its
+                # plants add, they do not replace. Re-surveying the same
+                # plants is full_survey, not add_or_update (REQ-011; changed
+                # 2026-05-17, see journal - was "latest run wins").
+                # confidence / source_run_id track the most recent run that
+                # contributed to the pair.
                 for r in run_totals:
                     conn.execute(
                         "INSERT INTO inventory_state(location_id, plant_id, "
                         "count, confidence, source_run_id, manual_override) "
                         "VALUES (?, ?, ?, ?, ?, 0) "
                         "ON CONFLICT(location_id, plant_id) DO UPDATE SET "
-                        "count = excluded.count, "
+                        "count = inventory_state.count + excluded.count, "
                         "confidence = excluded.confidence, "
                         "source_run_id = excluded.source_run_id",
                         (location_id, r["plant_id"], r["total"], r["confidence"],

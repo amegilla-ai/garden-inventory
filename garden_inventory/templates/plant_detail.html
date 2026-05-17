@@ -77,16 +77,23 @@
   {% if not observations %}
   <p>No observations.</p>
   {% else %}
-  <p class="muted">Open an observation to see its frame, bounding box, and the
-    candidate evidence behind the identification.</p>
+  <p class="muted">Each row is one time this plant was named in a video.
+    Click <em>evidence</em> to see its frame and the identification behind it.
+    Use the row controls to move an observation to another zone or delete it;
+    to move several observations onto a different plant at once, tick them and
+    use the re-attribute form below the table.</p>
   <table class="plants">
     <thead>
-      <tr><th>Frame</th><th>When</th><th>Location</th><th>Count</th>
-          <th>Status</th><th>Notes</th><th>Evidence</th></tr>
+      <tr><th>Pick</th><th>Frame</th><th>When</th><th>Location</th><th>Count</th>
+          <th>Status</th><th>Notes</th><th>Evidence</th><th>Action</th></tr>
     </thead>
     <tbody>
       {% for o in observations %}
       <tr>
+        <td>
+          <input type="checkbox" name="obs_ids" value="{{ o.id }}"
+                 form="bulk-reattribute" aria-label="select observation">
+        </td>
         <td>
           {% if o.timestamp_s is not none %}
           {% set href = '/mentions/' ~ o.mention_id if o.mention_id is not none else None %}
@@ -128,10 +135,40 @@
           <a href="/mentions/{{ o.mention_id }}">evidence &rarr;</a>
           {% else %}-{% endif %}
         </td>
+        <td>
+          <form method="post" action="/observations/{{ o.id }}/delete"
+                onsubmit="return confirm('Delete this observation?');">
+            <input type="hidden" name="redirect_to"
+                   value="/plants/{{ plant.id }}">
+            <button type="submit">Delete</button>
+          </form>
+        </td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
+
+  <form id="bulk-reattribute" method="post"
+        action="/observations/bulk-reattribute" class="bulk-reattribute">
+    <input type="hidden" name="redirect_to" value="/plants/{{ plant.id }}">
+    <h3>Re-attribute ticked observations</h3>
+    <p class="muted">Pick the plant the ticked observations should belong to.
+      They are re-pointed to that plant; this plant is left with the
+      observations you did not tick.</p>
+    {% if other_plants %}
+    <label>Re-attribute to
+      <select name="plant_id" required>
+        <option value="" selected disabled>Choose a plant...</option>
+        {% for p in other_plants %}
+        <option value="{{ p.id }}">{{ p.display_name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit">Re-attribute ticked</button>
+    {% else %}
+    <p class="muted">No other plants to re-attribute to.</p>
+    {% endif %}
+  </form>
   {% endif %}
 </section>
 
