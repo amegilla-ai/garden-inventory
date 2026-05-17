@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}All plants - garden-inventory{% endblock %}
+{% block content %}
+<h1>All plants</h1>
+
+<p class="muted">
+  Every plant in the database. The dashboard only shows plants with live
+  observations; a plant whose observations were all deleted or re-attributed
+  has a count of 0 and is only reachable here.
+</p>
+
+{% if not plants %}
+<p>No plants yet.</p>
+{% else %}
+<table class="plants">
+  <thead>
+    <tr><th>Plant</th><th>Common name</th><th>Observations</th></tr>
+  </thead>
+  <tbody>
+    {% for p in plants %}
+    <tr>
+      <td><a href="/plants/{{ p.id }}">{{ p.display_name }}</a></td>
+      <td class="muted">{{ p.common_name or '-' }}</td>
+      <td>{{ p.obs_count }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

@@ -253,6 +253,34 @@ def job_detail(request: Request, job_id: int) -> HTMLResponse:
     )
 
 
+@router.get("/runs/{run_id}/transcript", response_class=HTMLResponse,
+            name="run_transcript")
+def run_transcript(request: Request, run_id: int) -> HTMLResponse:
+    """Read-only view of a run's transcript (T-47, REQ-046).
+
+    Renders the timestamped segments from `runs.transcript_json` (the
+    whisper-timestamped output). The transcript is a locked audit field
+    (REQ-013) - this page never edits it. A run that has no transcript yet
+    (a failed or early-stage job) renders an explanatory message.
+    """
+    conn = connect(get_settings().db_path)
+    try:
+        run = conn.execute(
+            "SELECT id, transcript_json FROM runs WHERE id = ?", (run_id,)
+        ).fetchone()
+        if run is None:
+            raise HTTPException(status_code=404, detail=f"no run {run_id}")
+        segments = []
+        if run["transcript_json"]:
+            data = json.loads(run["transcript_json"])
+            segments = data.get("segments", []) if isinstance(data, dict) else []
+    finally:
+        conn.close()
+    return render(
+        request, "transcript.html", run_id=run_id, segments=segments,
+    )
+
+
 @router.get("/jobs/{job_id}/events", name="job_events")
 async def job_events(job_id: int) -> StreamingResponse:
     """Server-sent events: one message per status change until the job ends.

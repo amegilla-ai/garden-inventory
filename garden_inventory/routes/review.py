@@ -333,12 +333,18 @@ async def edit_observation(
 
 
 @router.post("/observations/{obs_id}/delete", name="delete_observation")
-async def delete_observation(obs_id: int) -> RedirectResponse:
+async def delete_observation(
+    obs_id: int,
+    redirect_to: str | None = Form(default=None),
+) -> RedirectResponse:
     """Delete an observation by marking it `superseded` (T-23, REQ-013/030).
 
     Soft delete: `recompute_inventory` excludes `superseded` rows, so the
     observation leaves the inventory but its mention/frame/PlantNet history is
     kept for the audit trail. Inventory is recomputed for the location.
+
+    `redirect_to` lets the caller return to the page the delete was triggered
+    from (e.g. the plant detail page); default is the dashboard.
     """
     settings = get_settings()
     conn = connect(settings.db_path)
@@ -361,7 +367,7 @@ async def delete_observation(obs_id: int) -> RedirectResponse:
         conn.commit()
     finally:
         conn.close()
-    return RedirectResponse(url="/", status_code=303)
+    return RedirectResponse(url=redirect_to or "/", status_code=303)
 
 
 @router.post("/observations/{obs_id}/reattribute", name="reattribute")
@@ -457,6 +463,101 @@ async def reattribute(
     if mention_id is not None:
         return RedirectResponse(url=f"/mentions/{mention_id}", status_code=303)
     return RedirectResponse(url="/", status_code=303)
+
+
+@router.post("/observations/bulk-reattribute", name="bulk_reattribute")
+async def bulk_reattribute(
+    obs_ids: list[int] = Form(...),  # noqa: B008
+    plant_id: str | None = Form(default=None),
+    genus: str | None = Form(default=None),
+    species: str | None = Form(default=None),
+    cultivar: str | None = Form(default=None),
+    common_name: str | None = Form(default=None),
+    redirect_to: str | None = Form(default=None),
+) -> RedirectResponse:
+    """Re-attribute several observations to one identity at once (T-43, REQ-043).
+
+    The bulk form of single re-attribute (`POST /observations/{id}/reattribute`):
+    for when the resolver mislabelled several observations the same way. The
+    body is a list of `obs_ids` plus EITHER an existing `plant_id` OR a new
+    identity (`genus` required). Each ticked observation is re-pointed to the
+    target plant, `identification_confidence` set to 1.0 and status to
+    `auto_confirm`; a correction event is recorded per observation that has a
+    mention. Inventory is recomputed once over every affected location. No
+    `plants` rows are folded or deleted - that is merge (T-24).
+    """
+    settings = get_settings()
+    conn = connect(settings.db_path)
+    try:
+        # Resolve the target identity once - same logic as single re-attribute.
+        if plant_id is not None and plant_id.strip() != "":
+            try:
+                target_plant_id = int(plant_id)
+            except ValueError as e:
+                raise HTTPException(
+                    status_code=422, detail="plant_id must be an integer") from e
+            chosen = conn.execute(
+                "SELECT genus, species, cultivar FROM plants WHERE id = ?",
+                (target_plant_id,),
+            ).fetchone()
+            if chosen is None:
+                raise HTTPException(
+                    status_code=404, detail=f"no plant {target_plant_id}")
+            new_genus = chosen["genus"]
+            new_species = chosen["species"]
+            new_cultivar = chosen["cultivar"]
+        else:
+            new_genus = (genus or "").strip()
+            if not new_genus:
+                raise HTTPException(
+                    status_code=422,
+                    detail="provide an existing plant_id or a new identity "
+                           "with at least a genus",
+                )
+            new_species = (species or "").strip() or None
+            new_cultivar = (cultivar or "").strip() or None
+            target_plant_id = get_or_create_plant(
+                conn, new_genus, new_species, new_cultivar,
+                (common_name or "").strip() or None,
+            )
+
+        affected_locations: set[int] = set()
+        for obs_id in obs_ids:
+            obs = conn.execute(
+                "SELECT id, mention_id, location_id FROM plant_observations "
+                "WHERE id = ?",
+                (obs_id,),
+            ).fetchone()
+            if obs is None:
+                raise HTTPException(
+                    status_code=404, detail=f"no observation {obs_id}")
+            conn.execute(
+                "UPDATE plant_observations SET plant_id = ?, "
+                "identification_confidence = 1.0, status = 'auto_confirm' "
+                "WHERE id = ?",
+                (target_plant_id, obs_id),
+            )
+            if obs["mention_id"] is not None:
+                m = conn.execute(
+                    "SELECT forms FROM mentions WHERE id = ?",
+                    (obs["mention_id"],),
+                ).fetchone()
+                forms = json.loads(m["forms"]) if m and m["forms"] else {}
+                record_correction(
+                    conn, forms, new_genus, new_species, new_cultivar)
+            if obs["location_id"] is not None:
+                affected_locations.add(obs["location_id"])
+
+        if affected_locations:
+            recompute_inventory(
+                conn, list(affected_locations),
+                settings.not_visible_days, settings.possibly_gone_days,
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+    return RedirectResponse(url=redirect_to or "/", status_code=303)
 
 
 def _queue_cards(conn, status: str) -> list[dict]:
@@ -626,6 +727,8 @@ def _candidate_view(conn, mention_id: int) -> list[dict]:
         out.append({
             "id": c["id"],
             "ordinal": c["ordinal"],
+            "genus": c["genus"],
+            "species": c["species"],
             "display_name": plant.display_name,
             "common_name": c["common_name"],
             "score": c["score"],
@@ -718,12 +821,52 @@ def mention_detail(
                 }
                 break
 
-        # PlantNet raw responses for the raw-artefacts section.
-        plantnet_raw = conn.execute(
+        # PlantNet raw responses for the raw-artefacts section. Each row gets
+        # external reference links: GBIF (exact taxon page, keyed on the
+        # gbif.id PlantNet returns in raw_response) and Wikipedia (article by
+        # the latin name, best-effort).
+        plantnet_raw = []
+        for p in conn.execute(
             "SELECT rank, latin_name, score, raw_response "
             "FROM plantnet_candidates WHERE mention_id = ? ORDER BY rank",
             (mention_id,),
-        ).fetchall()
+        ).fetchall():
+            gbif_id = None
+            if p["raw_response"]:
+                try:
+                    gbif_id = json.loads(p["raw_response"]).get("gbif", {}).get("id")
+                except (json.JSONDecodeError, AttributeError):
+                    gbif_id = None
+            plantnet_raw.append({
+                "rank": p["rank"],
+                "latin_name": p["latin_name"],
+                "score": p["score"],
+                "raw_response": p["raw_response"],
+                "gbif_url": f"https://www.gbif.org/species/{gbif_id}"
+                            if gbif_id else None,
+                "wiki_url": (
+                    "https://en.wikipedia.org/wiki/"
+                    + p["latin_name"].strip().replace(" ", "_")
+                ) if p["latin_name"] else None,
+            })
+
+        # Attach GBIF / Wikipedia links to a resolver candidate when its
+        # identity matches a PlantNet candidate (keyed on "genus species",
+        # case-insensitive). PlantNet rows carry the gbif id, so the matched
+        # candidate gets the exact GBIF taxon link; an unmatched candidate
+        # (text-only channels, no PlantNet hit) gets no links.
+        plantnet_by_name = {
+            (p["latin_name"] or "").strip().lower(): p
+            for p in plantnet_raw if p["latin_name"]
+        }
+        for cand in candidates:
+            if not cand.get("genus") or not cand.get("species"):
+                continue
+            key = f"{cand['genus']} {cand['species']}".strip().lower()
+            match = plantnet_by_name.get(key)
+            if match:
+                cand["gbif_url"] = match["gbif_url"]
+                cand["wiki_url"] = match["wiki_url"]
 
         # Existing plants for the re-attribute picker (T-23a). Small list -
         # the whole inventory fits in a <select>, no search endpoint needed.

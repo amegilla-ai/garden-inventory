@@ -89,6 +89,12 @@
       {% if c.common_name %}<span class="muted">({{ c.common_name }})</span>{% endif %}
       <span class="cand-score">{{ '%.2f'|format(c.score) }}</span>
       {% if c.status %}<span class="status status-{{ c.status }}">{{ c.status }}</span>{% endif %}
+      {% if c.gbif_url %}
+      <a href="{{ c.gbif_url }}" target="_blank" rel="noopener">GBIF</a>
+      {% endif %}
+      {% if c.wiki_url %}
+      <a href="{{ c.wiki_url }}" target="_blank" rel="noopener">Wikipedia</a>
+      {% endif %}
     </div>
     <div class="slots">
       {% for slot in ['text', 'image', 'garden_context'] %}
@@ -237,7 +243,14 @@
   <details>
     <summary>PlantNet raw responses ({{ plantnet_raw|length }})</summary>
     {% for p in plantnet_raw %}
-    <p class="muted">#{{ p.rank }} {{ p.latin_name }} ({{ '%.4f'|format(p.score) }})</p>
+    <p class="muted">#{{ p.rank }} {{ p.latin_name }} ({{ '%.4f'|format(p.score) }})
+      {% if p.gbif_url %}
+      &middot; <a href="{{ p.gbif_url }}" target="_blank" rel="noopener">GBIF</a>
+      {% endif %}
+      {% if p.wiki_url %}
+      &middot; <a href="{{ p.wiki_url }}" target="_blank" rel="noopener">Wikipedia</a>
+      {% endif %}
+    </p>
     <pre>{{ p.raw_response }}</pre>
     {% endfor %}
   </details>

@@ -31,7 +31,7 @@ Quick lookup for what's in this journal. Search the section heading + entry titl
 
 - 2026-05-17 - Collection recommendations + report card planned (REQ-044/045)
 - 2026-05-17 - Render + compile pipelines dropped; the app produces data, not video
-- 2026-05-17 - Bulk re-identify across plants planned (REQ-043) - the bulk form of merge
+- 2026-05-17 - Bulk re-attribute observations built (REQ-043, T-43); reframed from bulk plant-row folding
 - 2026-05-17 - No more re-ingestion; segments owned by named zones, no unnamed gaps
 - 2026-05-17 - Collection scorecard: garden scored against botanical-institution benchmarks (REQ-042)
 - 2026-05-17 - Dashboard biodiversity replaced with a curatorial framework; POWO for native origin
@@ -90,6 +90,7 @@ Quick lookup for what's in this journal. Search the section heading + entry titl
 
 ### Challenges
 
+- 2026-05-17 - Resolver silently dropped a pure-deictic mention: it returned no candidate, so write_inventory's rank-1 JOIN built no observation and the sighting + count vanished. Fix: emit a needs_id empty-identity candidate. Found via run 10 m159 "two of whatever those things are". The run-9 case ("something I don't know what that is") survived only because parse tagged it attach_to_previous=false. Open finding: that run-9 mention then resolved to a confident PlantNet ID despite the speaker disclaiming it - a separate resolver-policy question, not yet decided.
 - 2026-05-17 - Ctrl-C left the terminal stuck: to_thread is not cancellable
 - 2026-05-17 - The app froze during every ingest: the pipeline ran in the web event loop
 - 2026-05-17 - POWO locationTree is an unordered code set, not a parent chain
@@ -117,6 +118,8 @@ Quick lookup for what's in this journal. Search the section heading + entry titl
 
 ### Reversed decisions
 
+- 2026-05-17 - add_or_update SUMS counts across runs (was "latest run wins" / replace) - it silently dropped counts when several videos each surveyed part of one zone
+- 2026-05-17 - REQ-043 reframed: bulk re-attribute observations, not bulk plant-row folding (no merge machinery)
 - 2026-05-15 - Dropped plantnet_candidates.thumbnail_url - the review thumbnail is the user's video frame
 - 2026-05-15 - Segments-to-name route is /segments, not /segments/unnamed
 - 2026-05-15 - tasks.md T-08b/c split resolve+discourse into two stages; they are one
@@ -954,6 +957,20 @@ Gemma's location-segmentation win is the most operationally meaningful. Wrong lo
 
 ## 2. Challenges
 
+### 2026-05-17 - Resolver silently dropped a pure-deictic mention
+
+The user found run 10 had "missed" two plants the speaker pointed at: "two of whatever those things are". The transcript and parse were fine - parse emitted a mention (m159, `count=2`, `contains_identity_claim=false`). But no `plant_observations` row existed for it: the two plants vanished from the inventory entirely.
+
+Cause: parse tagged m159 `is_deictic=true, attach_to_previous=true` (the phrase opens with "two of ...", matching the deictic count-statement surface pattern). The resolver's pure-deictic block (`resolve.py`, the `is_deictic and attach_to_previous and not any_form_populated and not contains_identity_claim` branch) set `status=needs_id` and returned with `candidates: []` - an **empty** candidate list. `write_inventory` builds one observation per mention via `JOIN candidates c ON c.mention_id = m.id AND c.ordinal = 1`; with no candidate row, the JOIN matched nothing and the mention produced no observation. The sighting and its spoken count of 2 were lost with no error and no warning.
+
+The run-9 mention "something that I don't know what that is" survived only because parse tagged it `attach_to_previous=false` - it skipped the deictic block, took the PlantNet-only path, got real candidates, and became an observation. So the silent drop was specifically the combination of the `attach_to_previous` flag and the empty return.
+
+Fix: the deictic block now emits **one rank-1 candidate** with a null identity (genus/species/cultivar all NULL) and `status=needs_id`, instead of returning `[]`. `write_inventory`'s JOIN then builds a `needs_id` observation; the mention's `count` is carried by `write_inventory` from `mentions.count`, so the count survives. The observation lands in the unknown queue for the user to identify.
+
+This is a resolver-side fix only. Whether parse *should* tag "N of whatever those things are" as `attach_to_previous` at all is a separate parse-prompt question, being investigated under experiment E-15 (the prompt is high-risk to change without an eval - STATUS.md). Open finding, not yet decided: run 9's "something I don't know what that is" resolved to a confident PlantNet ID (`Ficus pumila`) despite the speaker explicitly disclaiming it - arguably a speaker-disclaimed plant should stay `needs_id` rather than auto-confirm on PlantNet alone. That is a resolver-policy call, logged here, deferred.
+
+Lesson: a stage that "skips" an item must still emit the row the next stage joins on. An empty return from one stage becomes a silent data loss two stages later when the consumer is an inner JOIN. The skip should produce a placeholder row (here, a null-identity `needs_id` candidate), not nothing.
+
 ### 2026-05-17 - Ctrl-C left the terminal stuck: to_thread is not cancellable
 
 A regression from the "run the ingest in a thread" fix earlier the same day. After that change, Ctrl-C on `garden serve` left the terminal unusable - no shell prompt, could not type. The process showed as `STAT Sl+` - still the foreground process group, i.e. alive and holding the terminal, not exited.
@@ -1162,6 +1179,18 @@ design.md section 3 specifies `UNIQUE (spoken_normalised, phonetic_code, chosen_
 ---
 
 ## 4. Reversed decisions
+
+### 2026-05-17 - add_or_update sums counts across runs, not "latest run wins"
+
+On 2026-05-16 `add_or_update` was set to "latest run wins": a later run's count for a `(plant, location)` pair *replaced* the earlier run's count, and `count_conflicts` was retired. The stated rationale was that re-recording the garden should give a fresh count and a re-ingested video should not double-count.
+
+That was wrong for the most common real case. The user records the garden in **many short videos, each covering a different part of one zone** - four separate videos all of "the bonsai bench", each walking a different section. Every one is `add_or_update`. Under latest-run-wins, run 5's bench count *replaced* runs 2/3/4's bench counts instead of adding to them. A `Larix decidua` seen as 1 + 3 in one video and 3 in another showed an inventory count of **3**, not 7. The plant detail page listed all three observations (so the user saw the parts) while the inventory tile showed only the last run's total - a visible, confusing contradiction. The user confirmed every run was an additive partial survey; none was a re-survey.
+
+Fixed: `add_or_update`'s cross-run rule is now **sum**, not replace - `recompute_inventory` adds each run's `(plant, location)` total to the running total. Within-run summing was already correct and is unchanged. `full_survey` still replaces and remains the path for genuinely re-surveying a zone.
+
+Cost of the reversal: re-walking the *same* plants in `add_or_update` now double-counts them - the user must pick `full_survey` for a true re-survey. The old rule's one merit (re-ingesting an identical video does not double-count) is lost; that is the right trade - silently dropping real counts is worse than a re-ingest the user controls. A finer **per-zone** add/replace choice (rather than a whole-run mode) is the better long-term model and is a planned design task; this reversal is the immediate correctness fix.
+
+Lesson: "latest run wins" quietly assumes every run re-surveys the same thing. When the actual workflow is many partial videos of one zone, "latest wins" is data loss. A mode that *discards* prior data needs the user to have explicitly asked for a replace - it must not be the silent default of the mode named "Add or Update".
 
 ### 2026-05-15 - Dropped plantnet_candidates.thumbnail_url - the review thumbnail is the user's video frame
 

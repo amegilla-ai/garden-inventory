@@ -52,6 +52,14 @@ import httpx
 HERE = Path(__file__).parent
 PROMPTS = HERE / "prompts"
 
+# Sentinel genus for a mention the resolver could not identify (a pure deictic
+# back-reference with no identifier). The resolver emits one rank-1 candidate
+# with this genus rather than an empty candidate list, so the mention still
+# becomes a `needs_id` observation downstream instead of being silently
+# dropped. `candidates.genus` and `plants.genus` are both NOT NULL, so the
+# placeholder identity needs a real string. See journal 2026-05-17.
+UNIDENTIFIED_GENUS = "Unidentified"
+
 
 def _discourse_helpers():
     """Return (metaphone_code, normalise_surface_form) from the discourse module.
@@ -781,13 +789,22 @@ def resolve_mention(
         "resolution_path": [],
     }
 
-    # Pure back-reference with no fresh identifier: skip. Same behaviour as
-    # the E-08 count_deictic level, but driven by reference metadata now.
+    # Pure back-reference with no fresh identifier: the resolver does no
+    # identification work, but it still emits ONE rank-1 candidate with a null
+    # identity and status needs_id. It must NOT return an empty candidate list:
+    # write_inventory builds one observation per rank-1 candidate, so a mention
+    # with no candidate row produces no observation and the sighting plus its
+    # spoken count is lost silently (REQ-033; see journal 2026-05-17).
     if (reference.get("is_deictic") and reference.get("attach_to_previous")
             and not any_form_populated and not contains_identity_claim):
         result["reason"] = "pure deictic back-reference; not resolved"
         result["status"] = "needs_id"
         result["needs_id"] = True
+        result["candidates"] = [{
+            "genus": UNIDENTIFIED_GENUS,
+            "species": None, "cultivar": None, "common_name": None,
+            "score": 0.0, "slot_scores": {}, "evidence": [],
+        }]
         result["resolution_path"].append({"step": "skip", "why": "deictic_no_identifier"})
         (m_dir / "resolution.json").write_text(json.dumps(result, indent=2))
         return result

@@ -149,6 +149,38 @@ def _plant_neighbours(
             ids[i + 1] if i < len(ids) - 1 else None)
 
 
+@router.get("/plants", response_class=HTMLResponse, name="plant_list")
+def plant_list(request: Request) -> HTMLResponse:
+    """Every plant row, with its live-observation count.
+
+    The dashboard only shows plants that have an `inventory_state` row, so a
+    plant whose observations were all deleted or re-attributed (zero live
+    observations) is otherwise unreachable. This list is the way to find one.
+    """
+    conn = connect(get_settings().db_path)
+    try:
+        plants = []
+        for r in conn.execute(
+            """
+            SELECT p.id, p.genus, p.species, p.cultivar, p.common_name,
+                   (SELECT COUNT(*) FROM plant_observations o
+                     WHERE o.plant_id = p.id AND o.status != 'superseded')
+                     AS obs_count
+            FROM plants p
+            ORDER BY p.genus, p.species, p.cultivar
+            """
+        ).fetchall():
+            plants.append({
+                "id": r["id"],
+                "display_name": _plant(r).display_name,
+                "common_name": r["common_name"],
+                "obs_count": r["obs_count"],
+            })
+    finally:
+        conn.close()
+    return render(request, "plant_list.html", plants=plants)
+
+
 @router.get("/plants/{plant_id}", response_class=HTMLResponse, name="plant_detail")
 def plant_detail(
     request: Request, plant_id: int, location: int | None = None
@@ -194,7 +226,7 @@ def plant_detail(
                    o.created_at, o.location_id, l.name AS location_name
             FROM plant_observations o
             LEFT JOIN locations l ON l.id = o.location_id
-            WHERE o.plant_id = ?
+            WHERE o.plant_id = ? AND o.status != 'superseded'
             ORDER BY o.created_at, o.id
             """,
             (plant_id,),
@@ -219,6 +251,17 @@ def plant_detail(
         all_locations = conn.execute(
             "SELECT id, name FROM locations ORDER BY name"
         ).fetchall()
+
+        # Every other plant, for the bulk re-attribute target dropdown. The
+        # current plant is excluded - re-attributing to itself is a no-op.
+        other_plants = [
+            {"id": r["id"], "display_name": _plant(r).display_name}
+            for r in conn.execute(
+                "SELECT id, genus, species, cultivar, common_name FROM plants "
+                "WHERE id != ? ORDER BY genus, species, cultivar",
+                (plant_id,),
+            ).fetchall()
+        ]
     finally:
         conn.close()
 
@@ -228,6 +271,7 @@ def plant_detail(
         summary=summary, observations=observations,
         merges=merges,
         all_locations=all_locations,
+        other_plants=other_plants,
         prev_id=prev_id, next_id=next_id,
         location_id=location, location_name=location_name,
     )

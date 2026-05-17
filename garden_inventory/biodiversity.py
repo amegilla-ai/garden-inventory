@@ -27,6 +27,8 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+from pipeline.resolve import UNIDENTIFIED_GENUS
+
 
 def _kept(observations: Iterable[dict], min_confidence: float) -> list[dict]:
     """Observations clearing the confidence filter."""
@@ -37,6 +39,17 @@ def _kept(observations: Iterable[dict], min_confidence: float) -> list[dict]:
             continue
         kept.append(obs)
     return kept
+
+
+def _identified(observations: Iterable[dict]) -> list[dict]:
+    """Observations with a real taxon - the `Unidentified` sentinel excluded.
+
+    The sentinel is a placeholder for a plant the speaker did not identify; it
+    is not a taxon and must not count toward families / genera / species /
+    density / the scorecard benchmarks. It still counts as an individual plant
+    in the zone (`total_individuals`), so the filter is applied only to the
+    taxonomic sets, not to `_kept` wholesale."""
+    return [o for o in observations if o.get("genus") != UNIDENTIFIED_GENUS]
 
 
 def _species_key(obs: dict) -> tuple[str, str]:
@@ -59,13 +72,14 @@ def metrics(observations: Iterable[dict], min_confidence: float = 0.0,
       garden_area_sqm     - echoed back for display
     """
     kept = _kept(observations, min_confidence)
+    identified = _identified(kept)
 
-    families = {o["family"] for o in kept if o.get("family")}
-    genera = {o["genus"] for o in kept if o.get("genus")}
-    species = {_species_key(o) for o in kept if o.get("genus")}
+    families = {o["family"] for o in identified if o.get("family")}
+    genera = {o["genus"] for o in identified if o.get("genus")}
+    species = {_species_key(o) for o in identified if o.get("genus")}
 
     regions: set[str] = set()
-    for o in kept:
+    for o in identified:
         for r in o.get("native_regions") or []:
             regions.add(r)
 
@@ -94,7 +108,7 @@ def zone_counts(observations: Iterable[dict], min_confidence: float = 0.0) -> di
     """
     kept = _kept(observations, min_confidence)
     total = sum((o.get("count") or 1) for o in kept)
-    species = {_species_key(o) for o in kept if o.get("genus")}
+    species = {_species_key(o) for o in _identified(kept) if o.get("genus")}
     return {"total_individuals": total, "species": len(species)}
 
 
@@ -114,11 +128,16 @@ def scorecard(observations, min_confidence: float = 0.0) -> dict:
     dashboard summary uses.
     """
     kept = _kept(observations, min_confidence)
+    # `total_plants` counts every individual, the `Unidentified` sentinel
+    # included - an unidentified plant is still a plant in the collection, and
+    # it correctly drags the taxa-to-plant ratio up until identified. Every
+    # taxon-derived figure below excludes the sentinel (it is not a taxon).
+    identified = _identified(kept)
 
     total_plants = sum((o.get("count") or 1) for o in kept)
-    species = {_species_key(o) for o in kept if o.get("genus")}
+    species = {_species_key(o) for o in identified if o.get("genus")}
     n_species = len(species)
-    families = {o["family"] for o in kept if o.get("family")}
+    families = {o["family"] for o in identified if o.get("family")}
     n_families = len(families)
 
     # Taxa-to-plant ratio: total individuals per distinct species. Lower is a
@@ -128,7 +147,7 @@ def scorecard(observations, min_confidence: float = 0.0) -> dict:
     # Pure species: a plant with a known species and no cultivar. Counted over
     # distinct plants (display_name), not observations.
     plants_seen = {}
-    for o in kept:
+    for o in identified:
         plants_seen[o.get("display_name") or id(o)] = o
     distinct_plants = list(plants_seen.values())
     pure = [o for o in distinct_plants if o.get("species") and not o.get("cultivar")]
