@@ -2,7 +2,7 @@
 
 > Status board for "where we are / what's next".
 
-Last updated: 2026-05-17 (render + compile pipelines dropped; Ctrl-C / threaded-worker fixes)
+Last updated: 2026-05-17 (editor additions, transcript view, add_or_update count fix)
 
 ---
 
@@ -23,16 +23,16 @@ re-ingest will run. They can only be cleared by a direct data fix.
 
 ## For Claude starting fresh
 
-**The ingest backend and the web app are built and running.** Phase 0 (resolver), Phase 1 (ingest stages), Phase 2 (orchestrator, worker, the web app + editor + three-tier review UX) are all done. **Phase 3 (render + compile) was dropped 2026-05-17** - the rendered-video output is not wanted; the app produces inventory data, not video. **237 tests pass; whole repo is ruff-clean.** The project is a git repo at `github.com/amegilla-ai/garden-inventory` (production code only - tests/experiments/data are gitignored).
+**The ingest backend and the web app are built and running.** Phase 0 (resolver), Phase 1 (ingest stages), Phase 2 (orchestrator, worker, the web app + editor + three-tier review UX) are all done. **Phase 3 (render + compile) was dropped 2026-05-17** - the rendered-video output is not wanted; the app produces inventory data, not video. **256 tests pass; whole repo is ruff-clean.** The project is a git repo at `github.com/amegilla-ai/garden-inventory` (production code only - tests/experiments/data are gitignored). `main` is at `0fa871c`.
 
-There are no known open bugs blocking work. The live `data/garden.db` holds the user's reviewed inventory across 5 ingest runs - **do not re-ingest** (see the rule at the top of this file).
+There are no known open bugs blocking work. The live `data/garden.db` holds the user's reviewed inventory across 12 ingest runs - **do not re-ingest** (see the rule at the top of this file).
 
 **Read in this order, do not skip:**
 
 1. This file (STATUS.md) - all of it, especially the NO RE-INGEST rule and the most-recent session blocks below
 2. `~/.claude/CLAUDE.md` (global preferences) and `CLAUDE.md` in this directory (project conventions - it also carries the NO RE-INGEST rule)
 3. `specs/journal.md` - the **2026-05-17** Decisions and Challenges entries are the live context (curatorial framework, scorecard, segment folding, no-reingestion). 2026-05-16 / 2026-05-15 entries are background.
-4. `specs/tasks.md` - the ordered task list; recent tasks T-42 (scorecard) `[x]`, T-43 (bulk re-identify) planned, T-24 edit half `[x]` / merge half not built
+4. `specs/tasks.md` - the ordered task list; T-43 (bulk re-attribute) `[x]`, T-47 (transcript view) `[x]`, T-24 merge half still not built (low priority - the user decided plant-row merge is not wanted)
 5. `specs/requirements.md` and `specs/design.md` section 6 (web app route map) as needed
 6. `docs/runbook.md`, `docs/glossary.md`
 
@@ -42,17 +42,21 @@ There are no known open bugs blocking work. The live `data/garden.db` holds the 
 
 No blocking bugs. Candidate work, roughly in priority order:
 
-### 1. Unfinished from recent sessions
+### 1. Open threads from the last session (2026-05-17 editor session)
 
-- **The 3 stale unnamed segments in the live DB.** The segment-folding change (see 2026-05-17 session block) is in the parse-stage code but the live DB still has 3 old leading unnamed segments - the new logic only affects future ingests, and there will be no re-ingest. They can only be cleared by a one-off data fix (fold each into the next named segment, re-point its mentions, delete the row). Needs explicit user approval before running - it edits the live DB.
-- **T-24 merge** (`POST /merge` + `/merges/{id}/reverse`) - the edit half is built; merge is not. Needed before T-43.
+- **Per-zone replace - design pass.** `add_or_update` now sums counts across runs (fixed this session); `full_survey` still replaces a *whole run's* zones. The better model is a *per-zone* add/replace choice rather than a whole-run mode - the user agreed this is the long-term fix. Needs a design pass (where the per-zone replace marker lives, REQ-011 rewrite). The upload UI currently presents add vs full-survey; that wording is correct for now.
+- **Bug 1 - parse mis-tags "N of whatever those things are".** The parse prompt tags it `attach_to_previous` (a count-fold) when it is really N unidentified plants. The user wants this investigated via an **experiment (E-15)** - parse eval, current prompt vs candidate, before touching `parse.md` (high-risk, no T-41 eval harness). Bug 2 (the resolver no longer silently drops such a mention) is already fixed.
+- **Run-9 open finding.** A speaker-disclaimed plant ("something I don't know what that is") resolved to a confident PlantNet ID instead of `needs_id`. Logged in journal Challenges 2026-05-17; resolver-policy call, undecided.
+- **The 3 stale unnamed segments in the live DB** - still unfixed; one-off data fix, needs approval (edits the live DB).
 
 ### 2. Planned but not built
 
-- **T-43 / REQ-043 - bulk re-identify** - correct a species/cultivar once, apply to several plants (sharing family+genus) via checkboxes. Depends on T-24 merge.
 - **T-44 - collapsible zone panels** on the dashboard (`<details>`/`<summary>`, no route change).
-- **T-23b** archive plants, **T-27a** bbox redraw + PlantNet re-run, **T-27b** mark still unknown, **T-27c** nudge a mention's frame, **T-29** manual add, **T-25** rename locations, **T-26** edit segment boundaries. **T-28** is OBSOLETE (count summing retired conflicts).
-- **Render / compile (Phase 3) - DROPPED 2026-05-17.** The rendered-video output is not wanted; tasks T-30..T-33b are obsolete, not pending work.
+- **T-45 / REQ-044 - collection recommendations** on `/scorecard`; **T-46 / REQ-045 - publishable report card** (depends on T-45).
+- **T-24 merge** (`POST /merge` + `/merges/{id}/reverse`) - plant-row folding. The user decided this session it is **not wanted**; the edit half stays built, merge stays unbuilt. T-43 was reframed off it and does not need it.
+- **T-23b** archive plants, **T-27a** bbox redraw + PlantNet re-run, **T-27b** mark still unknown, **T-27c** nudge a mention's frame, **T-29** manual add, **T-25** rename locations, **T-26** edit segment boundaries.
+- **REQ-047 multiple gardens / REQ-048 export a garden + LLM-less viewer** - v2 backlog, two design options each, decision deferred. See specs/tasks.md v2 backlog.
+- **OBSOLETE, not pending:** T-28 (count conflicts), T-30..T-33b (render/compile, dropped).
 
 ### 3. Smaller items
 
@@ -82,7 +86,24 @@ No blocking bugs. Candidate work, roughly in priority order:
 
 ---
 
-## 2026-05-17 (latest) - render pipeline dropped
+## 2026-05-17 (latest) - editor additions, transcript view, add_or_update count fix
+
+A long editor + bug-fix session. `main` is `0fa871c`; 256 tests pass, ruff-clean. Six features plus a UI review:
+
+1. **Transcript view (REQ-046 / T-47).** `GET /runs/{id}/transcript` renders a run's whisper-timestamped segments (`MM:SS` + text); "View transcript" link on the job detail page. New `transcript.html`.
+2. **Delete-observation button on the plant detail page.** The existing soft-delete handler gained an optional `redirect_to`. Superseded observations are now **hidden** from the plant detail observations table (the query filters `status != 'superseded'`).
+3. **All-plants list (`GET /plants`).** Every `plants` row with its live-observation count, linked from the top nav. The way to reach a plant with zero observations - the dashboard only shows plants with an `inventory_state` row.
+4. **Bulk re-attribute observations (REQ-043 / T-43).** `POST /observations/bulk-reattribute` re-points several observations to one identity at once; checkbox column + target-plant dropdown on the plant detail page. **T-43 was reframed** from "bulk plant-row folding via merge" to bulk *observation* re-attribute - it no longer depends on T-24 merge. See journal Reversed decisions 2026-05-17.
+5. **Resolver silent-drop fix.** A pure-deictic mention with no identifier ("two of whatever those things are") used to return an empty candidate list, so `write_inventory`'s rank-1 JOIN built no observation and the sighting + its count vanished. The resolver now emits one `needs_id` candidate with an **`Unidentified` sentinel genus** (`pipeline/resolve.py`, `UNIDENTIFIED_GENUS`). The sentinel is excluded from the curatorial diversity metrics and the scorecard (`biodiversity.py`), still counts as an individual. See journal Challenges 2026-05-17.
+6. **`add_or_update` sums counts across runs** (REQ-011, reverses the 2026-05-16 "latest run wins" decision). Each `add_or_update` run is an additive partial survey - several short videos each covering a part of one zone. Latest-run-wins was silently *replacing* earlier runs' counts, so a multi-run zone undercounted (a larch seen 1+3 in one video and 3 in another showed 3, not 7). `recompute_inventory`'s `add_or_update` branch now adds. `full_survey` still replaces. **The live `data/garden.db` was recomputed** for the 4 multi-run locations (Greenhouse, Bonsai Bench, Garden Room, Kitchen) - 11 counts corrected, all increases. Upload-page mode wording rewritten to make add vs replace explicit.
+7. **GBIF + Wikipedia links** on the mention detail page - per PlantNet candidate (exact GBIF taxon link from the stored `gbif.id`) and on a resolver candidate when it matches a PlantNet candidate.
+8. **UI wording review** - transcript back-link, plant_detail intro, upload-mode descriptions, plant_list intro tightened.
+
+Specs updated: REQ-011, REQ-033, REQ-043, REQ-046, REQ-047/048 (new backlog). All need a `garden serve` restart to take effect.
+
+Open threads carried forward: per-zone replace design, Bug 1 (parse mis-tag, wants experiment E-15), the run-9 auto-ID finding. See "next session's work" above.
+
+## 2026-05-17 - render pipeline dropped
 
 The user decided the rendered/annotated-video output is no longer wanted. **Render + compile (Phase 3) are cut.**
 
