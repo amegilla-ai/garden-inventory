@@ -666,11 +666,20 @@ def mention_detail(
         # Pick-candidate and the edit form act on the observation; its current
         # field values populate the edit form.
         obs_row = conn.execute(
-            "SELECT id, status, count, extraction_confidence, "
+            "SELECT id, plant_id, status, count, extraction_confidence, "
             "identification_confidence, timestamp_s, notes "
             "FROM plant_observations WHERE mention_id = ?",
             (mention_id,),
         ).fetchone()
+
+        # The plant behind this observation, for the identity edit form.
+        plant = None
+        if obs_row is not None and obs_row["plant_id"] is not None:
+            plant = conn.execute(
+                "SELECT id, genus, species, cultivar, common_name, notes "
+                "FROM plants WHERE id = ?",
+                (obs_row["plant_id"],),
+            ).fetchone()
 
         placement = conn.execute(
             "SELECT timestamp_s, bbox_x, bbox_y, bbox_w, bbox_h, "
@@ -761,6 +770,7 @@ def mention_detail(
         obs_id=obs_row["id"] if obs_row else None,
         obs_status=obs_row["status"] if obs_row else None,
         observation=obs_row,
+        plant=plant,
         plant_options=plant_options,
         bbox=bbox,
         ts_ms=int(round(m["video_ts_s"] * 1000)) if m["video_ts_s"] is not None else None,

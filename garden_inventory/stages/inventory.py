@@ -32,13 +32,21 @@ def get_or_create_plant(
     """Look up a `plants` row by the genus/species/cultivar triple, creating it
     if absent. NULL species/cultivar participate in the key (COALESCE index)."""
     row = conn.execute(
-        "SELECT id FROM plants WHERE genus = ? "
+        "SELECT id, common_name FROM plants WHERE genus = ? "
         "AND COALESCE(species,'') = COALESCE(?,'') "
         "AND COALESCE(cultivar,'') = COALESCE(?,'')",
         (genus, species, cultivar),
     ).fetchone()
     if row:
-        return row[0]
+        # Back-fill a common name onto an existing plant that lacks one - a
+        # re-resolve reuses the plant row, so a name found this time would
+        # otherwise never land.
+        if common_name and not row["common_name"]:
+            conn.execute(
+                "UPDATE plants SET common_name = ? WHERE id = ?",
+                (common_name, row["id"]),
+            )
+        return row["id"]
     cur = conn.execute(
         "INSERT INTO plants(genus, species, cultivar, common_name, created_at) "
         "VALUES (?, ?, ?, ?, datetime('now'))",

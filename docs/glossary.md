@@ -135,12 +135,23 @@
 
 ## Biodiversity
 
+The dashboard measures this garden as a cultivated *collection* (an *ex-situ*
+botanical archive), not a wild ecosystem - see journal 2026-05-17. Shannon H'
+and Simpson D were removed; they need population evenness to be meaningful and
+a collection has one specimen per species.
+
 | Term | Definition |
 |------|------------|
-| **Species-level index** | Shannon/Simpson computed grouping by `(genus, species)`. `Tulipa sp.` and `Tulipa gesneriana` collapse into one bucket only when species is null on one side. |
-| **Cultivar-level index** | Shannon/Simpson computed grouping by full `display_name`. Each cultivar is its own bucket. |
-| **Shannon H'** | Entropy-based diversity index. Higher = more diverse. |
-| **Simpson D** | Probability that two randomly picked individuals are the same species. Reported as 1-D so higher = more diverse. |
+| **Curatorial Diversity Framework** | The three metrics the dashboard shows in place of ecological indices: Taxonomic Breadth, Geographical Span, Anthropogenic Density. The way botanical institutions measure collections. |
+| **Taxonomic Breadth** | Count of distinct botanical **families** and **genera** in the inventory. More families = more separate branches of the plant evolutionary tree kept alive. |
+| **Geographical Span** | Count of distinct **native** origin regions the collection draws from, at TDWG Level 1 (the 9 botanical continents). |
+| **Anthropogenic Density** | Distinct species per square metre of garden (`species / GARDEN_AREA_SQM`). How much variety is compressed into the space. |
+| **TDWG Level 1** | The coarsest tier of the World Geographical Scheme for Recording Plant Distributions - 9 botanical continents (Africa, Antarctic, Asia-Temperate, Asia-Tropical, Australasia, Europe, Northern America, Pacific, Southern America). |
+| **POWO** | Plants of the World Online - Kew's plant database. Source of the per-plant native distribution (`natives` vs `introduced`) behind Geographical Span. |
+| **Collection scorecard** | The `/scorecard` page (REQ-042). Scores the garden against botanical-institution benchmarks: taxa-to-plant ratio, phylogenetic families, pure-species share, threatened taxa. Descriptive only - nothing in the pipeline depends on it. |
+| **Taxa-to-plant ratio** | `total plants / distinct species`. Lower is a more efficient living library (fewer redundant duplicates of the same plant). |
+| **Pure species share** | The percentage of plants that are true botanical species (a known `species`, no `cultivar`) rather than cultivars or hybrids. A proxy for wild provenance; the system cannot verify a plant's actual collection lineage. |
+| **Threatened taxa** | Count of plants in an IUCN Red List threatened category (NT, VU, EN, CR, EW, EX). IUCN status is sourced from GBIF, which mirrors the Red List. |
 
 ## Other
 

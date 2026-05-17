@@ -18,6 +18,20 @@
 - Restart `garden serve` (the worker's startup sweep will mark stuck jobs as failed)
 - If the job's stage outputs are valid on `runs`, retry will skip already-completed stages
 
+### Ctrl-C does not return the shell prompt / terminal is stuck
+
+- As of 2026-05-17 this should not happen: the worker is a daemon thread, shutdown sets a stop `Event`, and the daemon can never block process exit.
+- On Ctrl-C the app prints "Shutting down - stopping the worker...". If an ingest is in progress, shutdown waits for it to finish (the pipeline is not interruptible mid-stage) - this is intended; the wait is not a hang.
+- If the prompt never returns and no ingest is running, the running `garden serve` has pre-2026-05-17 code (the interim `asyncio.to_thread` worker, whose executor threads cannot be cancelled). Force-kill it: `pkill -9 -f "garden serve"`, then restart - the new build shuts down cleanly.
+- A `garden serve` process showing `STAT Sl+` in `ps` is still the terminal's foreground process - that is what blocks the prompt. Once it exits, the prompt returns.
+
+### The web app is unresponsive while an ingest runs
+
+- As of 2026-05-17 this should not happen: the ingest pipeline runs on a worker thread (`worker_loop` -> `asyncio.to_thread`), so the event loop stays free.
+- If it DOES recur, the running `garden serve` has pre-2026-05-17 code - the pipeline ran synchronously in the event loop and froze the whole app for the length of the ingest. Restart `garden serve` so it picks up the threaded worker.
+- This was misdiagnosed as the app "crashing" - it was a freeze, not a crash. The process stays alive; it just cannot answer HTTP until the blocking call returns. See journal Challenges 2026-05-17.
+- A genuine crash (process actually gone, PID changes) during ingest is different - that points at the OOM-killer or a native segfault in whisper/llama. Capture it: `garden serve 2>&1 | tee ~/garden-serve.log`, reproduce, check the log for `Killed` (OOM) or a traceback.
+
 ## PlantNet
 
 ### Quota exhausted
@@ -48,9 +62,26 @@
 
 ### `lookup_cache` getting stale
 
-- GBIF and Wikipedia results are cached forever in `lookup_cache (channel, query)` with no TTL.
+- GBIF, Wikipedia, and POWO results are cached forever in `lookup_cache (channel, query)` with no TTL. Channels: `gbif`, `wikipedia`, `powo`.
 - To force a re-lookup of a single surface form: `DELETE FROM lookup_cache WHERE channel=? AND query=?`.
 - To clear the whole cache: `DELETE FROM lookup_cache;`. Safe; next ingest just re-fetches.
+
+### Dashboard / scorecard metrics look empty or partial (families / regions / IUCN)
+
+- The curatorial metrics (REQ-012) and scorecard (REQ-042) read `plants.family`, `plants.native_regions`, and `plants.iucn_category`. All three are filled by `garden_inventory/taxonomy.py` (`enrich_all`), run automatically at the end of every ingest and re-resolve.
+- Family and IUCN status come from GBIF (`species/match` and `/species/{key}/iucnRedListCategory`); native regions from POWO. All cached in `lookup_cache` (channels `gbif` / `powo` / `iucn`). No API tokens needed.
+- To backfill an existing DB without an ingest: `python -c "from garden_inventory.db import connect; from garden_inventory.taxonomy import enrich_all; print(enrich_all(connect('data/garden.db')))"`. Idempotent and cached - a re-run costs no network calls.
+- Partial coverage is expected, not a bug: a genus-only plant or a species POWO has no distribution record for contributes no native region; a plant GBIF cannot match has no family; many taxa have no IUCN status. The metric just does not count it.
+- `iucn_category` stores `''` (empty string) for "looked up, GBIF had no status" - distinct from NULL (not looked up). Only NULL triggers a re-lookup.
+- To force a re-fetch (e.g. after a `taxonomy.py` change): clear the channel (`DELETE FROM lookup_cache WHERE channel='powo'` / `'iucn'`), null the column (`UPDATE plants SET native_regions = NULL` / `iucn_category = NULL`), then run `enrich_all`.
+- POWO has no official public API - the `/api/2/` endpoints are unofficial. If POWO changes them, native regions stop populating; family and IUCN (both GBIF) are unaffected. None of these failures fail an ingest - `_enrich_taxonomy` swallows the error and the metric stays partial.
+
+### Common names missing on the dashboard / plant pages
+
+- Common names come from two channels: PlantNet (its `common_name` field) and Wikipedia (Wikidata property **P1843**, taxon common name - NOT the entity label, which Wikidata sets to the binomial for plant species).
+- A plant resolved purely from text channels with no PlantNet hit and no P1843 entry will have no common name. That is expected coverage, not a bug - bare-genus IDs especially.
+- To apply a resolver-side common-name change to an existing run without a full re-ingest: clear the Wikipedia cache (`DELETE FROM lookup_cache WHERE channel='wikipedia'`) then `garden reresolve <run_id> --yes`. This re-runs resolve + write_inventory only - no transcribe, no LLM parse, no VLM. It overwrites the run's candidates and observations, so any manual editor edits on the run are lost.
+- `get_or_create_plant` back-fills `common_name` onto an existing plant row that lacks one - a re-resolve reuses the plant row, so the name lands without recreating the plant.
 
 ### Mention status looks wrong (e.g. obvious plant landed in needs_review)
 
@@ -84,24 +115,13 @@
 - Migrations are versioned in `migrations/`; runner records applied versions
 - If a migration aborted halfway, fix the SQL and rerun `garden init-db` - the runner is idempotent per file but a partially-applied file needs manual cleanup
 
-### Locked DB
+### Locked DB / `database is locked` during an ingest
 
-- SQLite locks during concurrent writes are usually transient
-- If persistent: `lsof data/garden.db` to find the holder, kill if it's a stale process
-- The worker and the FastAPI process share one DB; both should be using WAL mode (`PRAGMA journal_mode=WAL`)
-
-## Render
-
-### Render produces a black or corrupt mp4
-
-- Check the filter graph: `garden render <run-id> --dry-run` prints the ffmpeg command
-- Run that command manually and inspect ffmpeg's output
-- Common cause: a `drawtext` filter with an invalid `fontfile` path; bundled DejaVu Sans should resolve this
-
-### "File missing" on a renders row
-
-- The mp4 was deleted from disk
-- Either re-render (button in the renders list) or delete the orphan row from the editor
+- `db.connect()` sets `PRAGMA journal_mode=WAL` and a 30s busy timeout (2026-05-17). In WAL mode readers never block writers and vice versa, so browsing the web app during an ingest is fine; the busy timeout makes the rare write-write contention wait rather than fail.
+- WAL creates `data/garden.db-wal` and `data/garden.db-shm` sidecar files - normal, leave them. They are checkpointed back into the main file automatically.
+- If you still see `database is locked`: a process is using the OLD pre-WAL code. Restart `garden serve` (and any standalone `garden worker`) so every connection re-opens with WAL.
+- A genuinely stuck lock: `lsof data/garden.db` to find the holder; kill it if it is a stale process.
+- Symptom before the WAL fix was: pages 500 with `sqlite3.OperationalError: database is locked` whenever the worker was mid-write. If that recurs, confirm `journal_mode=WAL` is actually set: `sqlite3 data/garden.db "PRAGMA journal_mode;"`.
 
 ## Models
 

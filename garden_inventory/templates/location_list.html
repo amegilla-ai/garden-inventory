@@ -8,16 +8,14 @@
 {% else %}
 <table class="plants">
   <thead>
-    <tr><th>Location</th><th>Species</th><th>Plants</th><th>Shannon H'</th><th>Simpson D</th></tr>
+    <tr><th>Location</th><th>Species</th><th>Plants</th></tr>
   </thead>
   <tbody>
     {% for loc in locations %}
     <tr>
       <td><a href="/locations/{{ loc.id }}">{{ loc.name }}</a></td>
-      <td>{{ loc.indices.bucket_count }}</td>
-      <td>{{ loc.indices.total_individuals }}</td>
-      <td>{{ '%.2f'|format(loc.indices.shannon) }}</td>
-      <td>{{ '%.2f'|format(loc.indices.simpson) }}</td>
+      <td>{{ loc.counts.species }}</td>
+      <td>{{ loc.counts.total_individuals }}</td>
     </tr>
     {% endfor %}
   </tbody>

@@ -20,11 +20,13 @@ Single-user. Phone access via Tailscale. Open-source release is a future goal.
 
 ## Project state
 
-This is a **spec-driven project**. The resolver pipeline (parse + validate + resolve + discourse memory) is built and lives at `pipeline/`. The web app, worker, and editor UI are next.
+This is a **spec-driven project**. The resolver pipeline, the ingest
+orchestrator, the worker, and the web app (dashboard, scorecard, three-tier
+review UX, editor) are all built and running.
 
 - **Phase 0 (DONE):** resolver pipeline at `pipeline/`
 - **Phase 1 (DONE):** app scaffolding + ingest stage wrappers (transcribe, parse, validate, resolve, locate, inventory)
-- **Phase 2 (NEXT):** orchestrator, CLI, worker, then the editor + three-tier review UX
+- **Phase 2 (DONE):** orchestrator, CLI, worker, the editor + three-tier review UX
 - **Phase 3:** render + compile pipelines
 - **Phase 4:** polish, fixtures, CI
 
@@ -36,7 +38,7 @@ See `STATUS.md` for where to pick up and `specs/tasks.md` for the ordered task l
 inventory/
 ├── pipeline/            # PRODUCTION resolver: parse, resolve, discourse, prompts, eval
 ├── experiments/         # E-01..E-12 history (not source of truth)
-├── garden_inventory/    # app: config, db, models, stages/ (Phase 1 done); worker + web (Phase 2)
+├── garden_inventory/    # app: config, db, models, stages/, orchestrator, worker, routes/, templates/
 ├── specs/               # requirements.md, design.md, tasks.md, journal.md
 ├── docs/                # glossary.md, runbook.md
 ├── STATUS.md            # where to start
@@ -46,13 +48,13 @@ inventory/
 ## Stack
 
 - Python 3.12 (venv at `~/Projects/.venv/`)
-- whisper.cpp (`whisper-cli`) for transcription
+- whisper-timestamped for transcription (accurate per-word timestamps)
 - Local llama.cpp `llama-server` (OpenAI-compatible) for the parse, reconsider, and VLM calls; Gemma 4 26B-A4B is the v1 default and is multimodal (served with `--mmproj`)
 - PlantNet API for image identification
-- GBIF and Wikipedia APIs for taxonomic validation
+- GBIF, Wikipedia, and POWO APIs for taxonomy, common names, and native distribution
 - ffmpeg for audio extraction, frame extraction, and label rendering
 - SQLite for inventory storage
-- FastAPI + Jinja2 for the dashboard (Phase 2)
+- FastAPI + Jinja2 for the web app
 
 ## Setup
 
@@ -71,6 +73,34 @@ scripts/launch-llm.sh
 
 The `garden` CLI is then on PATH (`garden --help`). Resolver pipeline commands
 are in `pipeline/RUN.md`.
+
+## Running the web app
+
+Create or migrate the database, then start the server (the background worker
+runs in the same process):
+
+```bash
+source ~/Projects/.venv/bin/activate
+cd ~/Projects/garden-apps/inventory
+garden init-db
+garden serve --port 8077
+```
+
+Open `http://localhost:8077`. The server binds `0.0.0.0`, so from a phone on
+the same Tailscale network use the Spark's Tailscale address, e.g.
+`http://<spark-tailscale-name>:8077`.
+
+Key pages: `/` dashboard (inventory, curatorial diversity metrics),
+`/scorecard` (collection scored against institutional benchmarks), `/upload`
+(ingest a video), `/jobs` (ingest progress), `/review` and `/unknown` (the
+review queues). The LLM server on `:8060` must be running for an ingest;
+browsing an already-populated database does not need it.
+
+To ingest a video from the command line instead of the upload page:
+
+```bash
+garden ingest videos/your-video.mp4 --mode add_or_update --yes
+```
 
 ## Config
 

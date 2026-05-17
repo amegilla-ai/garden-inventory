@@ -33,12 +33,21 @@ _TEMPLATES = Jinja2Templates(directory=str(_PKG_DIR / "templates"))
 
 @contextlib.asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Start the worker task; cancel and await it on shutdown."""
+    """Start the worker task; cancel and await it on shutdown.
+
+    `worker_loop` runs the worker on a daemon thread and, when cancelled,
+    sets its stop event and joins it. An idle worker exits in ~2s; if an
+    ingest is in progress shutdown waits for it to finish (the pipeline is
+    not interruptible mid-stage). The worker thread is a daemon, so the
+    process can still exit even if the join is slow.
+    """
     task = asyncio.create_task(worker_loop())
     app.state.worker_task = task
     try:
         yield
     finally:
+        print("Shutting down - stopping the worker "
+              "(waits for an in-progress ingest to finish)...", flush=True)
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
@@ -75,9 +84,11 @@ def create_app() -> FastAPI:
     from garden_inventory.routes import jobs as jobs_routes
     from garden_inventory.routes import locations_plants as locations_plants_routes
     from garden_inventory.routes import review as review_routes
+    from garden_inventory.routes import scorecard as scorecard_routes
     from garden_inventory.routes import segments as segments_routes
 
     app.include_router(dashboard_routes.router)
+    app.include_router(scorecard_routes.router)
     app.include_router(jobs_routes.router)
     app.include_router(locations_plants_routes.router)
     app.include_router(segments_routes.router)

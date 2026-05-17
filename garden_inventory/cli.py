@@ -69,6 +69,42 @@ def ingest(video: str, mode: str, yes: bool) -> None:
 
 
 @cli.command()
+@click.argument("run_id", type=int, default=1)
+@click.option("--yes", is_flag=True, help="Skip the confirmation.")
+def reresolve(run_id: int, yes: bool) -> None:
+    """Re-run only resolve + write_inventory on an existing run.
+
+    Reuses the run's stored transcript / mentions / placements / PlantNet
+    candidates - no re-transcribe, no LLM parse, no VLM, no PlantNet calls.
+    Use it to apply a resolver-only change without a full re-ingest.
+
+    Overwrites the run's candidates and observations - any manual editor
+    edits on the run are lost.
+    """
+    from garden_inventory.config import get_settings
+    from garden_inventory.db import connect, migrate
+    from garden_inventory.stages.orchestrator import rerun_resolve
+
+    settings = get_settings()
+    migrate(settings.db_path)
+
+    if not yes:
+        click.echo(f"Re-resolve run {run_id}. This overwrites its candidates "
+                   "and observations - manual editor edits on the run are lost.")
+        click.confirm("Proceed?", abort=True)
+
+    conn = connect(settings.db_path)
+    try:
+        result = rerun_resolve(conn, run_id, settings)
+        click.echo(f"Re-resolved run {result['run_id']} "
+                   f"({result['locations']} location(s)).")
+    except Exception as e:
+        raise click.ClickException(f"Re-resolve failed: {e}") from e
+    finally:
+        conn.close()
+
+
+@cli.command()
 @click.option("--host", default="0.0.0.0", help="Bind address (0.0.0.0 for Tailscale).")
 @click.option("--port", default=8000, type=int)
 def serve(host: str, port: int) -> None:

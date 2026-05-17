@@ -40,10 +40,34 @@ _STAGES = [
 ]
 
 
+# status value of each ordered stage, for deriving stage-step progress.
+_STAGE_STATUSES = [s[0] for s in _STAGES]
+
+
+def _stage_progress(status: str) -> float:
+    """Fraction done when a stage with this status starts.
+
+    The six pipeline stages run in order; a stage starting means every stage
+    before it finished. So `transcribing` start -> 0/6, `parsing` -> 1/6, ...,
+    `writing` -> 5/6. The progress bar steps once per completed stage.
+    """
+    if status in _STAGE_STATUSES:
+        return _STAGE_STATUSES.index(status) / len(_STAGE_STATUSES)
+    return 0.0
+
+
 def _set_status(
     conn: sqlite3.Connection, job_id: int, status: str, message: str,
-    progress: float = 0.0,
+    progress: float | None = None,
 ) -> None:
+    """Update the job's status/message/progress. When `progress` is None it is
+    derived from the stage's position in the pipeline (stage-step progress),
+    and the message is suffixed with "(step N of 6)" so the bar is legible."""
+    if progress is None:
+        progress = _stage_progress(status)
+        if status in _STAGE_STATUSES:
+            step = _STAGE_STATUSES.index(status) + 1
+            message = f"{message} (step {step} of {len(_STAGE_STATUSES)})"
     conn.execute(
         "UPDATE jobs SET status = ?, message = ?, stage_progress = ?, "
         "updated_at = datetime('now') WHERE id = ?",
@@ -296,6 +320,7 @@ def run_ingest(conn: sqlite3.Connection, job_id: int, settings: Settings) -> dic
         ]
         recompute_inventory(conn, location_ids,
                             settings.not_visible_days, settings.possibly_gone_days)
+        _enrich_taxonomy(conn)
         _set_status(conn, job_id, "done", "Ingest complete", progress=1.0)
         conn.execute(
             "UPDATE jobs SET completed_at = datetime('now') WHERE id = ?", (job_id,)
@@ -316,6 +341,85 @@ def run_ingest(conn: sqlite3.Connection, job_id: int, settings: Settings) -> dic
         raise
 
     return {"run_id": run_id, "video_id": video_id}
+
+
+def rerun_resolve(
+    conn: sqlite3.Connection, run_id: int, settings: Settings
+) -> dict:
+    """Re-run only the resolve + write_inventory stages of an existing run.
+
+    The transcribe / parse / locate / validate outputs are kept - this reuses
+    the run's stored mentions, placements, plantnet_candidates, and lookup
+    cache. Use it to apply a resolver-only change (e.g. a new candidate field)
+    without a full re-ingest: no GPU transcription, no LLM parse, no VLM, no
+    PlantNet API calls.
+
+    WARNING: this overwrites `candidates` and `plant_observations` for the run.
+    Any manual editor edits (pick-candidate, re-attribute, observation edits)
+    on this run are lost. Intended for a run with no manual edits.
+
+    Returns a summary dict.
+    """
+    run = conn.execute("SELECT id FROM runs WHERE id = ?", (run_id,)).fetchone()
+    if run is None:
+        raise ValueError(f"no run {run_id}")
+    if not _stage_done(conn, run_id, "parsing"):
+        raise ValueError(f"run {run_id} has no parsed mentions to re-resolve")
+
+    frames_dir = Path(settings.output_dir).parent / "data" / "frames" / str(run_id)
+    resolve_out = frames_dir / "resolve"
+
+    # Clear the resolve + write outputs, then rebuild them. _rollback_stage
+    # holds the per-stage delete logic, but it was written for the ingest
+    # retry path - on a COMPLETED run `plantnet_candidates.observation_id` is
+    # back-filled and would block the plant_observations delete with a FK
+    # error, so null it (and the placement link) explicitly first.
+    conn.execute(
+        "UPDATE plantnet_candidates SET observation_id = NULL "
+        "WHERE observation_id IN "
+        "(SELECT id FROM plant_observations WHERE run_id = ?)",
+        (run_id,),
+    )
+    _rollback_stage(conn, run_id, "writing")
+    _rollback_stage(conn, run_id, "resolving")
+    conn.commit()
+
+    resolve_and_persist(conn, run_id, resolve_out,
+                        settings.llm_model, settings.llm_base_url)
+    conn.commit()
+    write_inventory(conn, run_id)
+    conn.execute(
+        "UPDATE runs SET status = 'live', completed_at = datetime('now') "
+        "WHERE id = ?",
+        (run_id,),
+    )
+    location_ids = [
+        r[0] for r in conn.execute(
+            "SELECT DISTINCT location_id FROM plant_observations "
+            "WHERE run_id = ? AND location_id IS NOT NULL",
+            (run_id,),
+        ).fetchall()
+    ]
+    recompute_inventory(conn, location_ids,
+                        settings.not_visible_days, settings.possibly_gone_days)
+    _enrich_taxonomy(conn)
+    conn.commit()
+    return {"run_id": run_id, "locations": len(location_ids)}
+
+
+def _enrich_taxonomy(conn) -> None:
+    """Fill family, native_regions, and IUCN status on plants missing them.
+
+    Network-bound (GBIF + POWO) but fully cached, so a re-run is free. A
+    network failure must not fail the ingest - the metrics just stay partial
+    (REQ-012, REQ-042).
+    """
+    from garden_inventory.taxonomy import enrich_all
+
+    try:
+        enrich_all(conn)
+    except Exception:
+        pass
 
 
 def _json(obj) -> str:

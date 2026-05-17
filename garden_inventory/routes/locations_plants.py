@@ -3,25 +3,28 @@
 - GET /locations          - all locations with per-location diversity
 - GET /locations/{id}     - one location's plant table
 - GET /plants/{id}        - one plant: taxonomy, per-location summary, every
-                            observation chronologically, presence, merge and
-                            render history; prev/next walk alphabetically by
+                            observation chronologically, presence, merge
+                            history; prev/next walk alphabetically by
                             display_name.
 
 Reads `inventory_state` for current counts, `plant_observations` for the
 chronological history and notes, `plant_presence` for presence, `plant_merges`
-and `renders`/`render_labels` for history.
+for merge history.
 """
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import HTMLResponse
+import sqlite3
+
+from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 from garden_inventory import biodiversity
 from garden_inventory.config import get_settings
 from garden_inventory.db import connect
 from garden_inventory.models import Plant
 from garden_inventory.server import render
+from garden_inventory.stages.inventory import recompute_inventory
 
 router = APIRouter()
 
@@ -74,7 +77,7 @@ def _location_rows(conn, location_id: int) -> list[dict]:
 
 @router.get("/locations", response_class=HTMLResponse, name="location_list")
 def location_list(request: Request) -> HTMLResponse:
-    """All locations with their per-location Shannon and Simpson."""
+    """All locations with their per-location plant and species counts."""
     conn = connect(get_settings().db_path)
     try:
         locs = []
@@ -84,7 +87,7 @@ def location_list(request: Request) -> HTMLResponse:
             rows = _location_rows(conn, loc["id"])
             locs.append({
                 "id": loc["id"], "name": loc["name"],
-                "indices": biodiversity.indices(rows, "species"),
+                "counts": biodiversity.zone_counts(rows),
             })
     finally:
         conn.close()
@@ -108,7 +111,7 @@ def location_detail(request: Request, location_id: int) -> HTMLResponse:
     return render(
         request, "location_detail.html",
         location=loc, rows=rows,
-        indices=biodiversity.indices(rows, "species"),
+        counts=biodiversity.zone_counts(rows),
     )
 
 
@@ -158,7 +161,7 @@ def plant_detail(
     conn = connect(get_settings().db_path)
     try:
         prow = conn.execute(
-            "SELECT id, genus, species, cultivar, common_name "
+            "SELECT id, genus, species, cultivar, common_name, family, notes "
             "FROM plants WHERE id = ?",
             (plant_id,),
         ).fetchone()
@@ -188,7 +191,7 @@ def plant_detail(
             """
             SELECT o.id, o.mention_id, o.run_id, o.count, o.timestamp_s,
                    o.status, o.notes, o.identification_confidence,
-                   o.created_at, l.name AS location_name
+                   o.created_at, o.location_id, l.name AS location_name
             FROM plant_observations o
             LEFT JOIN locations l ON l.id = o.location_id
             WHERE o.plant_id = ?
@@ -204,19 +207,6 @@ def plant_detail(
             (plant_id,),
         ).fetchall()
 
-        # Renders that carried a label for any observation of this plant.
-        renders = conn.execute(
-            """
-            SELECT DISTINCT r.id, r.output_path, r.created_at
-            FROM renders r
-            JOIN render_labels rl ON rl.render_id = r.id
-            JOIN plant_observations o ON o.id = rl.observation_id
-            WHERE o.plant_id = ?
-            ORDER BY r.created_at DESC
-            """,
-            (plant_id,),
-        ).fetchall()
-
         prev_id, next_id = _plant_neighbours(conn, plant_id, location)
         location_name = None
         if location is not None:
@@ -224,6 +214,11 @@ def plant_detail(
                 "SELECT name FROM locations WHERE id = ?", (location,)
             ).fetchone()
             location_name = loc_row["name"] if loc_row else None
+
+        # All existing zones, for the per-observation "move to zone" picker.
+        all_locations = conn.execute(
+            "SELECT id, name FROM locations ORDER BY name"
+        ).fetchall()
     finally:
         conn.close()
 
@@ -231,7 +226,150 @@ def plant_detail(
         request, "plant_detail.html",
         plant=prow, display_name=plant.display_name,
         summary=summary, observations=observations,
-        merges=merges, renders=renders,
+        merges=merges,
+        all_locations=all_locations,
         prev_id=prev_id, next_id=next_id,
         location_id=location, location_name=location_name,
     )
+
+
+def _clean(value: str | None) -> str | None:
+    """Trim a form field; empty string -> None (a nullable taxon level)."""
+    value = (value or "").strip()
+    return value or None
+
+
+@router.post("/plants/{plant_id}/edit", name="plant_edit")
+async def plant_edit(
+    plant_id: int,
+    genus: str = Form(...),
+    species: str | None = Form(default=None),
+    cultivar: str | None = Form(default=None),
+    common_name: str | None = Form(default=None),
+    notes: str | None = Form(default=None),
+    redirect_to: str | None = Form(default=None),
+) -> RedirectResponse:
+    """Edit a plant's identity and notes in place (T-24, REQ-013).
+
+    Edits the `plants` row directly - genus / species / cultivar / common_name
+    and the free-text `notes`. Use this to add detail the resolver did not
+    capture (a species onto a genus-only ID, a cultivar name, provenance
+    notes). It does NOT re-point observations - the plant keeps its identity,
+    the identity is just corrected. To move an observation to a *different*
+    plant, use re-attribute (`/observations/{id}/reattribute`).
+
+    Editing the genus/species/cultivar triple onto one that already exists is
+    the merge case (the triple is UNIQUE) - that returns a clear error
+    pointing at merge rather than crashing.
+
+    `redirect_to` lets the caller return to the mention detail page; default
+    is the plant detail page.
+    """
+    genus = (genus or "").strip()
+    if not genus:
+        raise HTTPException(status_code=422, detail="genus is required")
+
+    settings = get_settings()
+    conn = connect(settings.db_path)
+    try:
+        row = conn.execute(
+            "SELECT id FROM plants WHERE id = ?", (plant_id,)
+        ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail=f"no plant {plant_id}")
+
+        new_species = _clean(species)
+        new_cultivar = _clean(cultivar)
+        # A different plant already holding this exact triple -> merge case.
+        clash = conn.execute(
+            "SELECT id FROM plants WHERE id != ? AND genus = ? "
+            "AND COALESCE(species,'') = COALESCE(?,'') "
+            "AND COALESCE(cultivar,'') = COALESCE(?,'')",
+            (plant_id, genus, new_species, new_cultivar),
+        ).fetchone()
+        if clash is not None:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"A plant with that genus/species/cultivar already exists "
+                    f"(plant {clash['id']}). Merge the two plants instead of "
+                    f"editing this one onto the same identity."
+                ),
+            )
+
+        try:
+            conn.execute(
+                "UPDATE plants SET genus = ?, species = ?, cultivar = ?, "
+                "common_name = ?, notes = ? WHERE id = ?",
+                (genus, new_species, new_cultivar, _clean(common_name),
+                 _clean(notes), plant_id),
+            )
+            conn.commit()
+        except sqlite3.IntegrityError as e:  # the UNIQUE triple, belt-and-braces
+            raise HTTPException(
+                status_code=409,
+                detail="That genus/species/cultivar is already in use - "
+                       "merge the plants instead.",
+            ) from e
+    finally:
+        conn.close()
+
+    target = redirect_to or f"/plants/{plant_id}"
+    return RedirectResponse(target, status_code=303)
+
+
+@router.post("/observations/{obs_id}/move-zone", name="observation_move_zone")
+async def observation_move_zone(
+    obs_id: int,
+    location_id: int = Form(...),
+) -> RedirectResponse:
+    """Move one observation to a different existing zone (REQ-007, REQ-013).
+
+    The locate stage assigns an observation's zone from the segment it sits
+    in; if that was wrong, this re-points just this one observation to a
+    location the user picks from the existing zones. The old and new
+    locations are both recomputed so the dashboard counts move correctly.
+
+    Only the observation's `location_id` changes - the segment, the mention,
+    and every other observation are untouched. To move a whole segment's
+    worth of plants, that is a separate (future) action.
+    """
+    settings = get_settings()
+    conn = connect(settings.db_path)
+    try:
+        obs = conn.execute(
+            "SELECT id, plant_id, location_id FROM plant_observations "
+            "WHERE id = ?",
+            (obs_id,),
+        ).fetchone()
+        if obs is None:
+            raise HTTPException(status_code=404, detail=f"no observation {obs_id}")
+
+        target = conn.execute(
+            "SELECT id FROM locations WHERE id = ?", (location_id,)
+        ).fetchone()
+        if target is None:
+            raise HTTPException(
+                status_code=404, detail=f"no location {location_id}")
+
+        old_location_id = obs["location_id"]
+        conn.execute(
+            "UPDATE plant_observations SET location_id = ? WHERE id = ?",
+            (location_id, obs_id),
+        )
+        conn.commit()
+
+        # Recompute both zones - the count leaves the old, joins the new.
+        affected = {location_id}
+        if old_location_id is not None:
+            affected.add(old_location_id)
+        recompute_inventory(
+            conn, sorted(affected),
+            settings.not_visible_days, settings.possibly_gone_days,
+        )
+        conn.commit()
+        plant_id = obs["plant_id"]
+    finally:
+        conn.close()
+
+    return RedirectResponse(f"/plants/{plant_id}", status_code=303)

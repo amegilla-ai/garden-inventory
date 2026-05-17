@@ -179,6 +179,40 @@
     <button type="submit">Change identity</button>
   </form>
 </section>
+
+{% if plant %}
+<section>
+  <h2>Edit this plant's identity</h2>
+  <p class="muted">
+    Correct or add detail to <strong>{{ plant.genus }}
+    {{ plant.species or '' }}</strong> itself - a species onto a genus-only
+    ID, a cultivar name, provenance notes. This edits the plant; it does not
+    move the observation. (To move it to a different plant, use "Change
+    identity" above.)
+  </p>
+  <form method="post" action="/plants/{{ plant.id }}/edit" class="obs-edit">
+    <input type="hidden" name="redirect_to" value="/mentions/{{ m.id }}{% if from_queue %}?from={{ from_queue }}{% endif %}">
+    <label>Genus
+      <input type="text" name="genus" value="{{ plant.genus }}" required>
+    </label>
+    <label>Species
+      <input type="text" name="species" value="{{ plant.species or '' }}">
+    </label>
+    <label>Cultivar
+      <input type="text" name="cultivar" value="{{ plant.cultivar or '' }}">
+    </label>
+    <label>Common name
+      <input type="text" name="common_name"
+             value="{{ plant.common_name or '' }}">
+    </label>
+    <label>Notes
+      <textarea name="notes" rows="3"
+                placeholder="Condition, history, where it came from...">{{ plant.notes or '' }}</textarea>
+    </label>
+    <button type="submit">Save plant identity</button>
+  </form>
+</section>
+{% endif %}
 {% endif %}
 
 {% if cluster %}

@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     whisper_cli: str = ""
     whisper_model_dir: str = ""
 
+    # Total garden area in square metres, for the Anthropogenic Density metric
+    # (REQ-012). 0.0 = unset; the dashboard then shows density as unavailable.
+    garden_area_sqm: float = 0.0
+
     # Paths
     db_path: str = "data/garden.db"
     videos_dir: str = "videos"

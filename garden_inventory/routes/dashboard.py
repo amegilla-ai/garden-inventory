@@ -1,16 +1,22 @@
 """Dashboard route (REQ-012).
 
-The dashboard summarises the live inventory: total species/plants, Shannon and
-Simpson diversity at both species and cultivar granularity, per-location
-panels, the three attention counters, and the active-jobs widget.
+The dashboard summarises the live inventory: total genera/species/cultivars/
+plants, the curatorial diversity metrics (Taxonomic Breadth, Geographical
+Span, Anthropogenic Density), per-location panels, the three attention
+counters, and the active-jobs widget.
 
-Data source is `inventory_state` (the current-inventory table the writing
-stage and user edits keep up to date) joined to `plants` for the taxon and
-`plant_presence` for the presence chip. Filters arrive as query params and
-re-run the same query - no client-side filtering.
+The curatorial metrics replace the old Shannon/Simpson indices - this garden
+is a cultivated collection, not a wild ecosystem, and is measured the way
+botanical institutions measure collections (journal 2026-05-17).
+
+Data source is `inventory_state` (the current-inventory table) joined to
+`plants` for the taxon, family, and native regions, and `plant_presence` for
+the presence chip. Filters arrive as query params and re-run the same query.
 """
 
 from __future__ import annotations
+
+import json
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
@@ -26,20 +32,22 @@ router = APIRouter()
 # Jobs in these statuses are still active; the widget links to them.
 _ACTIVE_JOB_STATUSES = (
     "queued", "transcribing", "parsing", "validating", "resolving",
-    "locating", "writing", "rendering", "compiling",
+    "locating", "writing",
 )
 
 
 def _inventory_rows(conn, *, visible_only: bool, min_conf: float) -> list[dict]:
     """Live inventory observations as dicts, one per location+plant.
 
-    Each row carries the taxon fields biodiversity.indices() needs plus the
-    presence, location, and notes the dashboard renders.
+    Each row carries the taxon fields the curatorial metrics need (genus,
+    species, family, native_regions) plus the presence, location, and the
+    name fields the dashboard renders.
     """
     sql = """
         SELECT i.location_id, l.name AS location_name,
                i.plant_id, i.count, i.confidence,
                p.genus, p.species, p.cultivar, p.common_name,
+               p.family, p.native_regions, p.iucn_category,
                pp.presence, pp.removed_on
         FROM inventory_state i
         JOIN plants p ON p.id = i.plant_id
@@ -63,11 +71,15 @@ def _inventory_rows(conn, *, visible_only: bool, min_conf: float) -> list[dict]:
             "location_name": r["location_name"],
             "plant_id": r["plant_id"],
             "count": r["count"],
-            # biodiversity.indices() reads identification_confidence.
+            # biodiversity reads identification_confidence for the filter.
             "identification_confidence": conf,
             "genus": r["genus"],
             "species": r["species"],
             "cultivar": r["cultivar"],
+            "family": r["family"],
+            "native_regions": json.loads(r["native_regions"])
+                              if r["native_regions"] else [],
+            "iucn_category": r["iucn_category"],
             "display_name": plant.display_name,
             "common_name": r["common_name"],
             "presence": r["presence"] or "visible",
@@ -94,8 +106,8 @@ def _attention_counts(conn) -> dict[str, int]:
     }
 
 
-# Sort keys for the per-location plant tables. Each maps to a (key_fn, label)
-# the dashboard exposes as clickable column headers.
+# Sort keys for the per-location plant tables. Each maps to a key_fn the
+# dashboard exposes as a clickable column header.
 _PLANT_SORTS: dict[str, callable] = {
     "name": lambda r: r["display_name"].lower(),
     "common": lambda r: (r["common_name"] or "").lower(),
@@ -108,16 +120,14 @@ def dashboard(
     request: Request,
     visible_only: bool = False,
     min_conf: float = 0.0,
-    granularity: str = "species",
     sort: str = "name",
 ) -> HTMLResponse:
-    """Inventory summary with diversity indices, per-location panels, filters."""
-    if granularity not in ("species", "cultivar"):
-        granularity = "species"
+    """Inventory summary with curatorial metrics, per-location panels, filters."""
     if sort not in _PLANT_SORTS:
         sort = "name"
 
-    conn = connect(get_settings().db_path)
+    settings = get_settings()
+    conn = connect(settings.db_path)
     try:
         rows = _inventory_rows(conn, visible_only=visible_only, min_conf=min_conf)
         attention = _attention_counts(conn)
@@ -130,18 +140,21 @@ def dashboard(
     finally:
         conn.close()
 
-    # Diversity at both granularities; the page shows the chosen one and the
-    # toggle keeps both figures available.
-    species_div = biodiversity.indices(rows, "species", min_conf)
-    cultivar_div = biodiversity.indices(rows, "cultivar", min_conf)
+    # Curatorial diversity metrics for the whole property.
+    div = biodiversity.metrics(rows, min_conf, settings.garden_area_sqm)
 
-    # Distinct genera among the rows that clear the confidence filter. The
-    # cultivars tile is only meaningful once a plant actually has a cultivar -
-    # otherwise cultivar-level grouping collapses onto species-level.
+    # Plain count tiles - the taxonomic richness.
     kept = [r for r in rows if (r["identification_confidence"] is None
                                 or r["identification_confidence"] >= min_conf)]
     total_genera = len({r["genus"] for r in kept if r["genus"]})
-    has_cultivars = any(r["cultivar"] for r in kept)
+    total_species = div["species"]
+    total_plants = sum((r["count"] or 1) for r in kept)
+    # Cultivars: distinct plants that actually have a non-empty cultivar.
+    total_cultivars = len({r["display_name"] for r in kept if r["cultivar"]})
+    has_cultivars = total_cultivars > 0
+
+    # Collection scorecard - the dashboard shows a summary, /scorecard the full page.
+    score = biodiversity.scorecard(rows, min_conf)
 
     # Per-location panels: group the same rows by location.
     locations: dict[int, dict] = {}
@@ -151,23 +164,20 @@ def dashboard(
             {"name": row["location_name"], "rows": []},
         )
         loc["rows"].append(row)
-    # Sort each location's plant rows by the chosen column. Count sorts
-    # descending (most plants first); name / common name ascending.
     sort_key = _PLANT_SORTS[sort]
     for loc in locations.values():
-        loc["indices"] = biodiversity.indices(loc["rows"], granularity, min_conf)
+        loc["counts"] = biodiversity.zone_counts(loc["rows"], min_conf)
         loc["rows"].sort(key=sort_key, reverse=(sort == "count"))
 
     return render(
         request, "dashboard.html",
         total_genera=total_genera,
-        total_species=species_div["bucket_count"],
-        total_cultivars=cultivar_div["bucket_count"],
+        total_species=total_species,
+        total_cultivars=total_cultivars,
         has_cultivars=has_cultivars,
-        total_plants=species_div["total_individuals"],
-        species_div=species_div,
-        cultivar_div=cultivar_div,
-        granularity=granularity,
+        total_plants=total_plants,
+        div=div,
+        score=score,
         locations=sorted(locations.values(), key=lambda x: x["name"]),
         attention=attention,
         active_jobs=active_jobs,

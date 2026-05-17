@@ -18,7 +18,7 @@
 - **Phase 0 - Pipeline** (DONE). The parse + validate + resolve code in `pipeline/`. Listed for context; do not redo.
 - **Phase 1 - App scaffolding + ingest persistence**. SQLite schema, config, CLI, worker, FastAPI scaffolding, and thin app-layer wrappers around `pipeline/` that persist parse + resolve output to the DB.
 - **Phase 2 - Editor and three-tier review UX**. Dashboard, glance/review/unknown queues, mention detail page with nav and search, all the per-row edit affordances including bbox redraw + PlantNet re-run.
-- **Phase 3 - Render + compile pipelines**. Annotated mp4 output and lossless concatenation.
+- **Phase 3 - Render + compile pipelines**. DROPPED 2026-05-17 - the rendered-video output is not wanted. T-30..T-33b are obsolete.
 - **Phase 4 - Polish and release prep**. README, fixtures, LICENSE, CI, eval regression.
 
 ---
@@ -62,7 +62,7 @@ Listed here so future sessions know what is already built and where it lives. Al
   - Observations: `plant_observations` with `mention_id`, two confidences (`extraction_confidence`, `identification_confidence`), status enum (`auto_confirm|needs_review|needs_id|not_seen_this_run|superseded`)
   - PlantNet: `plantnet_candidates` with `mention_id`, `bbox_source`, `superseded_at`; `plantnet_quota`, `plantnet_queue`
   - Inventory layer: `count_conflicts`, `plant_presence` (with `archived` state, `is_archived_tagged`, `removed_on`), `inventory_state`, `plant_merges`, `known_corrections`
-  - Render layer: `placements`, `renders`, `render_labels`, `compilations`, `compilation_items`
+  - Placement layer: `placements` (bounding boxes; `renders` / `render_labels` / `compilations` / `compilation_items` were also created here but dropped in migration 0006 when the render pipeline was cut - see Phase 3 above)
 - FTS5 virtual table on `plant_observations.notes` + `mentions.spoken_text`
 - Indexes per design.md section 3
 - `db.py` with connection helper and idempotent migration runner
@@ -202,10 +202,14 @@ needs an httpx client + dir paths) and a click `main()`. This task adds a pure
   - Resolver `needs_review` status is preserved across `recompute_inventory`
 
 ### T-11 - Biodiversity calculator [REQ-012] [x]
-- `biodiversity.py` - Shannon H' and Simpson D
-- Two granularities: group by `(genus, species)` and by full plant_id (cultivar-level)
-- Optional confidence-threshold exclusion (uses `identification_confidence`)
-- **Acceptance:** known-input tests: single species -> H=0; even N -> H=ln(N); species vs cultivar diverge on cultivar fixtures; threshold filter excludes low-confidence observations from indices
+- **Superseded 2026-05-17.** Shannon H' / Simpson D were removed - they need population evenness, which a one-specimen-per-species collection does not have. `biodiversity.py` now computes the Curatorial Diversity Framework (`metrics()` + `zone_counts()`): Taxonomic Breadth, Geographical Span, Anthropogenic Density. Family is sourced via GBIF and native regions via POWO by the new `garden_inventory/taxonomy.py`. See journal 2026-05-17 and REQ-012.
+- (Original: `biodiversity.py` - Shannon H' and Simpson D at species and cultivar granularity, with a confidence-threshold exclusion.)
+
+### T-42 - Collection scorecard [REQ-042] [x]
+- `biodiversity.scorecard()` - scores the collection against institutional benchmarks: taxa-to-plant ratio, phylogenetic families, pure-species share, threatened taxa.
+- `garden_inventory/taxonomy.py` `iucn_category()` - IUCN Red List status via GBIF (mirrors the Red List; no token). `migrations/0004` adds `plants.iucn_category`.
+- `routes/scorecard.py` + `templates/scorecard.html` - the `/scorecard` page with the benchmark table. Dashboard shows a summary block linking to it.
+- **Acceptance:** known-input tests on each benchmark (ratio, pure-species share, threatened count, family target); `/scorecard` renders; the dashboard summary appears.
 
 ### T-12 - Pipeline 1 orchestrator [REQ-001, REQ-020] [x]
 - `garden_inventory/stages/orchestrator.py` - `run_ingest(job)` dispatches stages in the order: transcribe -> parse -> validate (PlantNet + GBIF + Wiki) -> resolve (discourse + candidates + reconsider) -> locate -> write_inventory
@@ -228,7 +232,8 @@ needs an httpx client + dir paths) and a click `main()`. This task adds a pure
 ### T-15 - Worker started by `garden serve` [REQ-020] [x]
 - `server.py` launches `worker_loop()` as `asyncio.create_task`; cancels on shutdown
 - `garden worker` runs the loop standalone
-- **Acceptance:** `garden serve` picks up a pre-queued job; SIGTERM cleanly cancels
+- The worker runs on a dedicated **daemon thread** (`run_worker`) with a `threading.Event` stop flag (changed 2026-05-17) so the blocking ingest pipeline does not freeze the web server's event loop and shutdown does not hang; `process_next_job` opens its own DB connection per thread.
+- **Acceptance:** `garden serve` picks up a pre-queued job; the web app stays responsive during an ingest; Ctrl-C returns the prompt (immediately when idle, after the current ingest when one is running).
 
 ---
 
@@ -236,7 +241,7 @@ needs an httpx client + dir paths) and a click `main()`. This task adds a pure
 
 ### T-16 - FastAPI scaffolding [REQ-012, REQ-020] [x]
 - App factory, Jinja2 templates, static dir
-- Top nav on every page: `Dashboard | Jobs | Review N | Unknown K | Segments J | Renders | Quota` plus global search box (T-22f)
+- Top nav on every page: `Dashboard | Scorecard | Upload | Jobs | Review N | Unknown K | Segments J | Quota` plus global search box (T-22f). (The "Renders" item was removed 2026-05-17 with the render pipeline.)
 - Mobile-friendly base layout (system fonts, dark/light auto)
 - `/healthz` returns DB connection status
 - **Acceptance:** `garden serve` binds 0.0.0.0; `/healthz` 200; top-nav counters render zero when DB is empty
@@ -381,10 +386,35 @@ needs an httpx client + dir paths) and a click `main()`. This task adds a pure
   - Biodiversity index excludes archived plants by default; toggle includes them and recomputes.
 
 ### T-24 - Edit plants and merge [REQ-013, REQ-030]
-- `POST /plants/{id}/edit` - genus, species, cultivar, common_name
-- `POST /merge` - snapshot to `plant_merges`, re-point FKs
-- `POST /merges/{id}/reverse` - restore from snapshot
-- **Acceptance:** merge `Tulipa sp.` into `Tulipa gesneriana 'Apeldoorn'`; observations re-point; reverse restores
+- `POST /plants/{id}/edit` - genus, species, cultivar, common_name, notes **[x] 2026-05-17**. Edits the plant row in place; the edit form is on the plant detail page and the mention detail page. A free-text `plants.notes` column was added (migration 0005) for plant-level notes. Editing onto an existing plant's exact triple returns a 409 pointing at merge (not a crash).
+- `POST /merge` - snapshot to `plant_merges`, re-point FKs **[ ] not built**
+- `POST /merges/{id}/reverse` - restore from snapshot **[ ] not built**
+- **Acceptance:** edit done - add a species + cultivar + notes to a genus-only plant, triple-collision returns 409. Merge: still to build - merge `Tulipa sp.` into `Tulipa gesneriana 'Apeldoorn'`; observations re-point; reverse restores.
+
+### T-43 - Bulk re-identify across plants [REQ-043] [ ] not built
+- Planned future feature. The bulk form of merge: correct one species/cultivar and apply it to several plants at once.
+- `GET /plants/{id}/bulk-reidentify` - lists plants sharing the starting plant's `family` + `genus`; each row shows `display_name`, a frame thumbnail, count, a checkbox.
+- `POST /plants/bulk-reidentify` - takes the ticked plant ids + a corrected identity; folds them into one survivor `plants` row via the merge machinery (T-24), recording each in `plant_merges` (reversible).
+- Depends on T-24's `POST /merge` being built first - it reuses the same fold/snapshot/reverse mechanism.
+- **Acceptance:** from a `Ginkgo sp.` plant, the screen lists all Ginkgo plants; tick three, set `Ginkgo biloba`, apply; the three fold into one row, observations re-point, the merges are reversible.
+
+### T-44 - Collapsible zone panels on the dashboard [REQ-012] [ ] not built
+- Planned future feature. Each per-location panel on `/` collapses to its header (zone name + per-zone count) and expands to show the plant table on click.
+- `dashboard.html` only - wrap each `.location-panel` body in `<details>`/`<summary>` (the header is the `<summary>`); no route or JS change. State is not persisted.
+- **Acceptance:** a dashboard with several zones renders each panel collapsed-to-header; clicking a header expands that zone's plant table.
+
+### T-45 - Collection recommendations [REQ-044] [ ] not built
+- Planned future feature. Recommendations on `/scorecard` for improving the benchmarks.
+- `biodiversity.recommendations(rows)` - gap analysis from inventory data: duplicate species (3+ individuals), genus-only plants, single-plant families. Each names the benchmark it affects.
+- `taxonomy.py` - GBIF family-children lookup (`/species/{familyKey}/children`), filtered to GBIF IUCN threatened categories, cached in `lookup_cache` (new channel). Suggests specific threatened species in families the collection already holds, excluding species already present.
+- `/scorecard` template gains a recommendations section below the benchmark table; frames suggestions as candidates worth researching, not acquisitions.
+- **Acceptance:** a collection with a duplicated species and a genus-only plant surfaces both as gaps; a family held with a threatened sibling species not in the collection surfaces that species as a suggestion.
+
+### T-46 - Publishable report card [REQ-045] [ ] not built
+- Planned future feature. Depends on T-45.
+- A printable/exportable report-card view gathering the count tiles + curatorial metrics (REQ-012), the scorecard table (REQ-042), the threatened-taxa list, and the recommendations (REQ-044), dated, read-only.
+- Print stylesheet and/or a downloadable self-contained HTML file.
+- **Acceptance:** the report card renders all four sections in one page; prints cleanly; the export is a standalone file.
 
 ### T-25 - Rename locations [REQ-007, REQ-013, REQ-030]
 - `POST /locations/{id}/rename` - cascades; updates `normalised_name`
@@ -450,43 +480,9 @@ needs an httpx client + dir paths) and a click `main()`. This task adds a pure
 
 ---
 
-## Phase 3 - Render + compile pipelines
+## Phase 3 - Render + compile pipelines  [DROPPED 2026-05-17]
 
-### T-30 - Render stage [REQ-008, REQ-019, REQ-029]
-- `garden_inventory/stages/render.py` - read `placements` joined to current `plant_observations`, `plants`, `locations` at job start
-- Build ffmpeg filter graph: per-placement `drawtext` with fade in/out; `source='fallback'` -> bottom-third; overlay stats; `-an` for audio mute
-- Write mp4 to `plant-labels/<stem>-<render-id>.mp4`; insert `renders` row with options
-- Insert one `render_labels` row per drawn label freezing bbox + display_name + common_name + location_name
-- **Acceptance:** unit test asserts filter graph contains expected entries; integration test renders a fixture and ffmpeg returns 0; `render_labels` row count matches drawtext count; edit a plant name post-render and verify the historical `render_labels` text is unchanged
-
-### T-31 - Render orchestrator + worker dispatch [REQ-029]
-- `orchestrator.py` - `run_render(run_id, render_opts)` reads current DB state, calls render stage
-- Worker dispatches on `job_type`: ingest -> `run_ingest`, render -> `run_render`, compile -> `run_compile`
-- **Acceptance:** queue a render job, worker picks it up, mp4 written, `renders` row inserted
-
-### T-32 - Render form + CTA [REQ-013, REQ-029]
-- `POST /runs/{id}/render` form: stats fields, position, scope, label style, fade duration
-- "Render annotated video" CTA on job detail page; warning if attention items exist (dismissable, non-blocking)
-- `GET /runs/{id}` lists all renders with options summary and a "Use as compile input" affordance
-- **Acceptance:** submit render form from a done ingest; new render job appears in queue; eventual mp4 listed on run page
-
-### T-33 - CLI render [REQ-029]
-- `garden render <run-id> [--stats ...] [--label-style ...] [--position ...]`
-- **Acceptance:** CLI command queues a render job with the supplied options; worker produces output
-
-### T-33a - Compile pipeline [REQ-031]
-- `garden_inventory/stages/compile.py` - validate input renders share codec/resolution/framerate/audio, write temp concat.txt, run ffmpeg with `-f concat -safe 0 -c copy`, insert `compilations` + `compilation_items` rows
-- Worker dispatches `job_type='compile'` to `run_compile`
-- Mismatch -> fail with clear error pointing at the offending render and attribute
-- **Acceptance:** integration test with two compatible renders produces a stitched mp4; with one incompatible render the job fails with the expected error message
-
-### T-33b - Compile web + CLI [REQ-031]
-- `GET /compilations` lists existing compilations
-- `GET /compilations/new` - form to pick renders and reorder them (drag-and-drop)
-- `POST /compilations` - creates compile job
-- `POST /compilations/{id}/delete` - removes file + rows
-- CLI: `garden compile <render-id-1> <render-id-2> ... [--output name.mp4]`
-- **Acceptance:** create a compilation from the web app from two existing renders; resulting mp4 plays end-to-end with labels intact
+**T-30, T-31, T-32, T-33, T-33a, T-33b are all OBSOLETE.** The user dropped the rendered/annotated-video output. The render and compile pipelines are not built and will not be. The render-only tables (`renders`, `render_labels`, `compilations`, `compilation_items`) are dropped in migration 0006. The ingest `locating` stage and `placements` bounding boxes are KEPT - they serve PlantNet re-identification (T-27a), not label placement. See journal 2026-05-17 and REQ-008.
 
 ### T-34 - Run history + delete [REQ-010]
 - `GET /runs` per video; superseded runs visible with toggle

@@ -1,105 +1,201 @@
-"""Biodiversity indices (REQ-012): Shannon H' and Simpson D.
+"""Curatorial diversity metrics (REQ-012).
 
-Computed at two granularities (REQ-012):
-  - species level: group by (genus, species); NULL species folds genus-only
-    plants into one species group, distinct species are distinct buckets.
-  - cultivar level: group by `display_name`; each cultivar is its own bucket.
+This garden is a cultivated collection - a greenhouse and a bonsai collection,
+one specimen per species. It is an *ex-situ* botanical archive, not a wild
+ecosystem. The ecological indices the dashboard used to show (Shannon H',
+Simpson D) need population *evenness* to be meaningful; with one individual
+per species they collapse to a noisy function of richness alone. They are
+replaced (journal 2026-05-17) by the three metrics botanical institutions use
+for collections:
+
+  - **Taxonomic Breadth** - distinct families and distinct genera. The wider
+    the family spread, the more evolutionary lineages the collection keeps.
+  - **Geographical Span** - distinct TDWG Level-1 native regions (the 9
+    botanical continents) the collection draws from.
+  - **Anthropogenic Density** - distinct species per square metre of garden.
 
 Input is a list of observation records, each a mapping with `genus`,
-`species`, `cultivar`, `count`, and `identification_confidence`. An optional
-confidence threshold excludes low-confidence observations from the indices.
+`species`, `family`, `native_regions` (list), and `identification_confidence`.
+A plant counts once toward breadth/span regardless of how many observations
+or individuals it has - these are collection metrics, not abundance metrics.
 
-Pure functions - no DB, no I/O. The route layer queries observations and the
-dashboard picks the granularity.
+Pure functions - no DB, no I/O. The route layer queries the rows and supplies
+the garden area.
 """
 
 from __future__ import annotations
 
-import math
-from collections import Counter
 from collections.abc import Iterable
 
-from garden_inventory.models import Plant
 
-
-def species_key(obs: dict) -> tuple[str, str]:
-    """Species-level bucket key. NULL species -> empty string, so a genus-only
-    plant and a species-level plant of the same genus stay distinct buckets
-    only when the species is actually known."""
-    return (obs.get("genus") or "", obs.get("species") or "")
-
-
-def cultivar_key(obs: dict) -> str:
-    """Cultivar-level bucket key: the plant's display name."""
-    return Plant(
-        genus=obs.get("genus") or "",
-        species=obs.get("species"),
-        cultivar=obs.get("cultivar"),
-    ).display_name
-
-
-def _abundances(
-    observations: Iterable[dict],
-    key,
-    min_confidence: float = 0.0,
-) -> list[int]:
-    """Sum counts per bucket, after dropping observations below the confidence
-    threshold. Returns the abundance of each bucket (order irrelevant)."""
-    buckets: Counter = Counter()
+def _kept(observations: Iterable[dict], min_confidence: float) -> list[dict]:
+    """Observations clearing the confidence filter."""
+    kept = []
     for obs in observations:
         conf = obs.get("identification_confidence")
         if conf is not None and conf < min_confidence:
             continue
-        count = obs.get("count")
-        if not count or count <= 0:
-            continue
-        buckets[key(obs)] += count
-    return [n for n in buckets.values() if n > 0]
+        kept.append(obs)
+    return kept
 
 
-def shannon(abundances: list[int]) -> float:
-    """Shannon diversity index H' = -sum(p_i * ln p_i).
+def _species_key(obs: dict) -> tuple[str, str]:
+    """Species-level identity: (genus, species). NULL species -> '' so a
+    genus-only plant is its own species bucket, distinct from named species."""
+    return (obs.get("genus") or "", obs.get("species") or "")
 
-    0.0 for a single bucket (or empty); ln(N) for N equally-abundant buckets.
+
+def metrics(observations: Iterable[dict], min_confidence: float = 0.0,
+            garden_area_sqm: float = 0.0) -> dict:
+    """The three curatorial metrics for a set of observations.
+
+    Returns:
+      families            - count of distinct botanical families
+      genera              - count of distinct genera
+      regions             - count of distinct TDWG L1 native regions
+      region_names        - the distinct region names themselves (sorted)
+      species             - count of distinct species (the density numerator)
+      density_per_sqm     - species / garden_area_sqm, or None when area unset
+      garden_area_sqm     - echoed back for display
     """
-    total = sum(abundances)
-    if total == 0:
-        return 0.0
-    h = 0.0
-    for n in abundances:
-        p = n / total
-        h -= p * math.log(p)
-    return h
+    kept = _kept(observations, min_confidence)
 
+    families = {o["family"] for o in kept if o.get("family")}
+    genera = {o["genus"] for o in kept if o.get("genus")}
+    species = {_species_key(o) for o in kept if o.get("genus")}
 
-def simpson(abundances: list[int]) -> float:
-    """Simpson diversity index D = 1 - sum(p_i^2).
+    regions: set[str] = set()
+    for o in kept:
+        for r in o.get("native_regions") or []:
+            regions.add(r)
 
-    The probability two random individuals are different buckets. 0.0 for a
-    single bucket; approaches 1 as diversity rises.
-    """
-    total = sum(abundances)
-    if total == 0:
-        return 0.0
-    return 1.0 - sum((n / total) ** 2 for n in abundances)
+    density = (
+        len(species) / garden_area_sqm
+        if garden_area_sqm and garden_area_sqm > 0
+        else None
+    )
 
-
-def indices(
-    observations: Iterable[dict],
-    granularity: str = "species",
-    min_confidence: float = 0.0,
-) -> dict:
-    """Shannon + Simpson for a set of observations at the given granularity.
-
-    `granularity` is 'species' or 'cultivar'. Returns
-    {shannon, simpson, bucket_count, total_individuals}.
-    """
-    observations = list(observations)
-    key = species_key if granularity == "species" else cultivar_key
-    abundances = _abundances(observations, key, min_confidence)
     return {
-        "shannon": shannon(abundances),
-        "simpson": simpson(abundances),
-        "bucket_count": len(abundances),
-        "total_individuals": sum(abundances),
+        "families": len(families),
+        "genera": len(genera),
+        "regions": len(regions),
+        "region_names": sorted(regions),
+        "species": len(species),
+        "density_per_sqm": density,
+        "garden_area_sqm": garden_area_sqm,
+    }
+
+
+def zone_counts(observations: Iterable[dict], min_confidence: float = 0.0) -> dict:
+    """Per-zone summary for a location panel: total individuals + species count.
+
+    Used by the dashboard's per-location header. `total_individuals` sums the
+    observation counts (NULL count -> 1); `species` is distinct (genus, species).
+    """
+    kept = _kept(observations, min_confidence)
+    total = sum((o.get("count") or 1) for o in kept)
+    species = {_species_key(o) for o in kept if o.get("genus")}
+    return {"total_individuals": total, "species": len(species)}
+
+
+# IUCN Red List categories that count as "threatened" for the scorecard.
+# NT (Near Threatened) is included alongside the three threatened classes and
+# the two extinct-in/from-wild classes - all are conservation-significant.
+_THREATENED_IUCN = frozenset({"NT", "VU", "EN", "CR", "EW", "EX"})
+
+
+def scorecard(observations, min_confidence: float = 0.0) -> dict:
+    """Score the collection against botanical-institution benchmarks (REQ-042).
+
+    Returns a dict with `benchmarks` - a list of one dict per scored row, each
+    with: key, label, value (display string), met (bool, or None when the
+    figure is undefined), target (home-collector target string), institutional
+    (world-class benchmark string), note. Also returns the raw figures the
+    dashboard summary uses.
+    """
+    kept = _kept(observations, min_confidence)
+
+    total_plants = sum((o.get("count") or 1) for o in kept)
+    species = {_species_key(o) for o in kept if o.get("genus")}
+    n_species = len(species)
+    families = {o["family"] for o in kept if o.get("family")}
+    n_families = len(families)
+
+    # Taxa-to-plant ratio: total individuals per distinct species. Lower is a
+    # more efficient living library. Undefined with no species.
+    ratio = total_plants / n_species if n_species else None
+
+    # Pure species: a plant with a known species and no cultivar. Counted over
+    # distinct plants (display_name), not observations.
+    plants_seen = {}
+    for o in kept:
+        plants_seen[o.get("display_name") or id(o)] = o
+    distinct_plants = list(plants_seen.values())
+    pure = [o for o in distinct_plants if o.get("species") and not o.get("cultivar")]
+    pure_pct = (100.0 * len(pure) / len(distinct_plants)
+                if distinct_plants else None)
+
+    # Threatened taxa: distinct plants in a threatened IUCN category.
+    threatened = {
+        o.get("display_name")
+        for o in distinct_plants
+        if (o.get("iucn_category") or "").upper() in _THREATENED_IUCN
+    }
+    n_threatened = len(threatened)
+
+    benchmarks = [
+        {
+            "key": "ratio",
+            "label": "Taxa-to-plant ratio",
+            "value": f"{ratio:.2f}" if ratio is not None else "-",
+            "met": (ratio < 2.0) if ratio is not None else None,
+            "target": "< 2.0",
+            "institutional": "1.7-2.5 (Cambridge ~1.75, RBG Edinburgh ~2.6)",
+            "note": "Individuals per distinct species. Lower is a more "
+                    "efficient living library - fewer redundant duplicates.",
+        },
+        {
+            "key": "families",
+            "label": "Phylogenetic families",
+            "value": str(n_families),
+            "met": n_families >= 20,
+            "target": ">= 20",
+            "institutional": "100+ (Arnold Arboretum)",
+            "note": "Distinct botanical families - how many separate branches "
+                    "of the plant tree the collection spans.",
+        },
+        {
+            "key": "pure_species",
+            "label": "Pure species share",
+            "value": f"{pure_pct:.0f}%" if pure_pct is not None else "-",
+            "met": (pure_pct >= 40.0) if pure_pct is not None else None,
+            "target": ">= 40%",
+            "institutional": "50-80% wild-sourced",
+            "note": "Share of plants that are true species, not cultivars or "
+                    "hybrids. A proxy for wild provenance, which the system "
+                    "cannot verify directly.",
+        },
+        {
+            "key": "threatened",
+            "label": "Threatened taxa",
+            "value": str(n_threatened),
+            "met": n_threatened >= 3,
+            "target": ">= 3",
+            "institutional": "1000+ threatened species",
+            "note": "Plants in an IUCN Red List threatened category "
+                    "(NT/VU/EN/CR/EW/EX), via GBIF.",
+        },
+    ]
+
+    met = [b for b in benchmarks if b["met"] is True]
+    return {
+        "benchmarks": benchmarks,
+        "total_plants": total_plants,
+        "species": n_species,
+        "families": n_families,
+        "ratio": ratio,
+        "pure_pct": pure_pct,
+        "threatened": n_threatened,
+        "met_count": len(met),
+        "scored_count": sum(1 for b in benchmarks if b["met"] is not None),
     }

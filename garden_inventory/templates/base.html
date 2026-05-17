@@ -11,12 +11,13 @@
     <a class="brand" href="{{ url_for('dashboard') }}">garden</a>
     <ul class="navlinks">
       <li><a href="{{ url_for('dashboard') }}">Dashboard</a></li>
+      <li><a href="/scorecard">Scorecard</a></li>
       <li><a href="/upload">Upload</a></li>
       <li><a href="/jobs">Jobs</a></li>
       <li><a href="/review">Review <span class="badge">{{ nav.review }}</span></a></li>
       <li><a href="/unknown">Unknown <span class="badge">{{ nav.unknown }}</span></a></li>
       <li><a href="/segments">Segments <span class="badge">{{ nav.segments }}</span></a></li>
-      <li><a href="/runs">Renders <span class="badge">{{ nav.renders }}</span></a></li>
+      {# Renders nav item removed until the render pipeline (Phase 3) is built. #}
       <li><a href="/quota">Quota <span class="badge">{{ nav.quota }}</span></a></li>
     </ul>
     <form class="search" action="/search" method="get">
@@ -25,6 +26,13 @@
     </form>
   </nav>
   <main>
+    {% if nav.ingest_active %}
+    <div class="ingest-banner" role="status">
+      An ingest is running. Hold off on editing - naming segments, picking
+      candidates, or changing observations - until it finishes, or your
+      change may be overwritten. <a href="/jobs">Check job progress.</a>
+    </div>
+    {% endif %}
     {% block content %}{% endblock %}
   </main>
 </body>

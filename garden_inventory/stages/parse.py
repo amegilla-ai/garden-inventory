@@ -49,10 +49,14 @@ def _build_segments(
 ) -> list[tuple[int, float, float]]:
     """Create `location_segments` rows from the location-event stream.
 
-    Each named event's aligned `ts` starts a segment running to the next event's
-    `ts` (or video end). If the first event's `ts` > 0, the span [0, first_ts)
-    is an unnamed segment (location_id NULL). If there are no events, the whole
-    run is one unnamed segment. See design.md 5.3.
+    Segments are owned by named zones - there is no leading or between-zone
+    unnamed gap (changed 2026-05-17, see design.md 5.3). The first named
+    event's segment starts at `0.0`, so the opening span before the speaker
+    names anything folds into the first zone (the camera has not moved yet).
+    Each subsequent named event's `ts` starts its segment, running to the
+    next event's `ts` (or video end) - so a between-zone span already belongs
+    to the earlier zone. Only when NO zone is ever named is the whole run a
+    single unnamed segment (location_id NULL).
 
     Returns [(segment_id, start_s, end_s), ...] in time order, for back-filling
     `segment_id` onto mentions and events.
@@ -66,11 +70,12 @@ def _build_segments(
     )
 
     boundaries: list[tuple[int | None, float]] = []  # (location_id, start_s)
-    if not timed or timed[0][1] > 0.0:
-        boundaries.append((None, 0.0))  # unnamed span before the first named zone
-    for event, ts in timed:
+    if not timed:
+        boundaries.append((None, 0.0))  # no zone ever named -> one unnamed run
+    for i, (event, ts) in enumerate(timed):
         location_id = _get_or_create_location(conn, event.name) if event.name else None
-        boundaries.append((location_id, ts))
+        # The first named zone starts at 0.0 - the opening span folds into it.
+        boundaries.append((location_id, 0.0 if i == 0 else ts))
 
     segments: list[tuple[int, float, float]] = []
     for i, (location_id, start_s) in enumerate(boundaries):

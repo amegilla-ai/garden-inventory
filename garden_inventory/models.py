@@ -114,6 +114,15 @@ class Plant(BaseModel):
     species: str | None = None
     cultivar: str | None = None
     common_name: str | None = None
+    # GBIF-derived botanical family and POWO-derived TDWG Level-1 native
+    # regions, for the curatorial diversity metrics (REQ-012); IUCN Red List
+    # category for the scorecard (REQ-042). All nullable - populated by
+    # garden_inventory/taxonomy.py, not by the resolver.
+    family: str | None = None
+    native_regions: list[str] = []
+    iucn_category: str | None = None
+    # Free-text notes about the plant itself, edited in the UI (REQ-013).
+    notes: str | None = None
 
     @property
     def rank(self) -> str:

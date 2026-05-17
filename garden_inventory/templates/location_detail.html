@@ -4,9 +4,7 @@
 <h1>{{ location.name }}</h1>
 
 <p class="muted">
-  {{ indices.bucket_count }} species, {{ indices.total_individuals }} plants,
-  Shannon H' {{ '%.2f'|format(indices.shannon) }},
-  Simpson D {{ '%.2f'|format(indices.simpson) }}
+  {{ counts.species }} species, {{ counts.total_individuals }} plants
 </p>
 
 {% if not rows %}

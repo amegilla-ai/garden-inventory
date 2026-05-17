@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Threatened taxa - garden-inventory{% endblock %}
+{% block content %}
+<h1>Threatened taxa</h1>
+
+<p class="muted">
+  Plants in the collection whose IUCN Red List category is a threatened class.
+  IUCN status comes from GBIF. These are the plants behind the
+  <a href="/scorecard">scorecard's</a> Threatened Taxa benchmark.
+</p>
+
+{% if not plants %}
+<p>No plants in the collection have a threatened IUCN status.</p>
+{% else %}
+<table class="plants">
+  <thead>
+    <tr><th>Plant</th><th>Common name</th><th>IUCN status</th></tr>
+  </thead>
+  <tbody>
+    {% for p in plants %}
+    <tr>
+      <td><a href="/plants/{{ p.id }}">{{ p.display_name }}</a></td>
+      <td class="muted">{{ p.common_name or '-' }}</td>
+      <td>
+        <span class="iucn iucn-{{ p.category|lower }}">{{ p.category }}</span>
+        {{ p.category_label }}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+<p><a href="/scorecard">&larr; Back to scorecard</a></p>
+{% endblock %}

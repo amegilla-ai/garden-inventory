@@ -27,7 +27,7 @@ Single-user for now. Open-source release is a future goal, so no personally iden
 - Primary path is the web app: upload form (drag-and-drop or file picker) accepting mp4/mov/mkv, with selectors for ingest mode (`add_or_update` / `full_survey`)
 - The web app also lists any video files already in `videos/` (placed via Syncthing/scp/etc.) for ingest without re-upload
 - Submitting creates a queued **ingest** job (REQ-020) that runs straight through (no pauses): audio extraction -> transcription -> plant + location extraction -> unknown-plant ID -> positional labelling -> DB write
-- Ingest does **not** render the annotated video. Rendering is a separate, user-triggered pipeline (REQ-008, REQ-029)
+- Ingest ends after the inventory is written - it produces data, no video. (The annotated-video render pipeline was dropped 2026-05-17, REQ-008.)
 - A pre-flight check before queueing shows estimated PlantNet usage (REQ-006) and ingest-mode impact, and asks the user to confirm
 - Secondary path: CLI command `garden ingest <path-to-video>` for scripting and power-user use, with the same stages and a `--yes` flag to skip the confirmation
 - Failure at any stage transitions the job to `failed` with the stage name, prints a clear error, and does not corrupt the DB
@@ -88,7 +88,7 @@ Single-user for now. Open-source release is a future goal, so no personally iden
 **Acceptance:**
 - The parse LLM emits a stream of `location_events` alongside `mentions`. It emits an event only when the speaker explicitly names or renames a zone - movement without a zone name is not an event. Each event has: `id`, `spoken_text` (verbatim phrase where the zone was named), `name` (verbatim zone name), `hedging_text` (location uncertainty, nullable), `kind`, and an aligned `video_ts_s` (forward-cursor alignment, REQ-035).
 - The pipeline normalises spoken names (trim + lowercase for storage, title-case for display) and links each segment to a `locations` row by exact normalised string match, creating a new `locations` row if needed.
-- A segment is left with `location_id = NULL` (placeholder `Location N @ MM:SS`) when it is the span before the first named event, or when no zone is ever named. This is editable any time (REQ-007, REQ-013). See design.md 5.3.
+- Segments are owned by named zones; there is no leading or between-zone unnamed gap (changed 2026-05-17). Each named event's aligned `ts` starts a segment that runs to the next named event (or video end). The **first** named zone's segment starts at `0.0` - the opening span before the speaker names anything folds into it (the camera has not moved yet). A span between two named zones already belongs to the earlier zone, since a segment runs from its event to the *next* event. A segment is left with `location_id = NULL` (placeholder `Location N @ MM:SS`) only when **no zone is ever named** in the run - then the whole run is one unnamed segment. This is editable any time (REQ-007, REQ-013). See design.md 5.3.
 - Each plant mention is assigned to the active segment at its timestamp.
 - No suggested list, no fuzzy matching - exact normalised string only. Variations like "greenhouse" and "the greenhouse" produce two `locations` rows until the user merges them in the editor.
 
@@ -140,11 +140,12 @@ Single-user for now. Open-source release is a future goal, so no personally iden
 - The dashboard surfaces a counter: "N segments to name" (REQ-012). Clicking opens a list view (REQ-013) with one row per unnamed segment, showing video, timestamp, plant count, and a name input
 - The name input autocompletes against existing `locations` rows; free text is always allowed and creates a new row
 - Submitting a name links the segment to the matched/created `locations` row, cascades to all observations in that segment, and triggers an inventory recompute
-- Re-rendering the annotated video with the new name is an explicit user action (REQ-029) - placeholder labels show in the overlay if not yet renamed
 
 ---
 
-### REQ-008 - Annotated video output
+### REQ-008 - Annotated video output  [DROPPED 2026-05-17]
+
+**DROPPED.** The user decided the rendered/annotated-video output is not wanted. The render and compile pipelines (REQ-008, REQ-019, REQ-029, REQ-031) are cut; the app ends at ingest + browse/edit + dashboard/scorecard. The ingest `locating` stage and the `placements` bounding boxes are **kept** - they serve PlantNet re-identification within the app (redraw a box, re-run PlantNet on the crop), not label placement. The render-only tables are dropped in migration 0006. The requirement text below is retained for history. See journal 2026-05-17.
 
 **As** a gardener
 **I want** the output video to show species labels next to each plant
@@ -174,8 +175,8 @@ Single-user for now. Open-source release is a future goal, so no personally iden
 
 **Acceptance:**
 - SQLite database at `data/garden.db`.
-- Schema covers: videos, runs, jobs (REQ-020), locations, location_segments, location_events, mentions, candidates, discourse_clusters, known_corrections, plants, plant_observations, plantnet_candidates, plantnet_quota, plantnet_queue, count_conflicts, plant_presence, inventory_state, renders, render_labels, placements, compilations, compilation_items. A `known_genera` view derives from `plant_observations` joined to `plants` (REQ-039).
-- `plants` rows have: `genus` (NOT NULL), `species` (nullable), `cultivar` (nullable), `common_name`, with UNIQUE constraint on the (genus, species, cultivar) triple. Derived `display_name` follows convention `Genus species 'Cultivar'` with sensible fallbacks (`Genus sp.` when species null, etc.).
+- Schema covers: videos, runs, jobs (REQ-020), locations, location_segments, location_events, mentions, candidates, discourse_clusters, known_corrections, plants, plant_observations, plantnet_candidates, plantnet_quota, plantnet_queue, count_conflicts, plant_presence, inventory_state, placements. A `known_genera` view derives from `plant_observations` joined to `plants` (REQ-039). (The render-only tables `renders` / `render_labels` / `compilations` / `compilation_items` were dropped in migration 0006 when the render pipeline was cut - REQ-008.)
+- `plants` rows have: `genus` (NOT NULL), `species` (nullable), `cultivar` (nullable), `common_name`, `family` (nullable - the GBIF-derived botanical family, REQ-012), `native_regions` (nullable JSON array - POWO-derived TDWG Level-1 native regions, REQ-012), `iucn_category` (nullable - the IUCN Red List category code, REQ-042), `notes` (nullable free-text - plant-level notes, REQ-013), with UNIQUE constraint on the (genus, species, cultivar) triple. Derived `display_name` follows convention `Genus species 'Cultivar'` with sensible fallbacks (`Genus sp.` when species null, etc.).
 - `mentions` rows store parse output: `spoken_text`, `forms` (JSON), `count`, `hedging_text`, `notes`, `reference` (JSON), `contains_identity_claim`, `extraction_confidence`, segment ref, video timestamp.
 - `candidates` rows store resolver output, one row per (mention_id, candidate plant identity) with columns: `mention_id`, `genus`, `species`, `cultivar`, `score`, `slots_hit` (JSON: text/image/garden_context), `channel_evidence` (JSON: per-channel scores), and ordinal. The top candidate per mention is denormalised onto `plant_observations` for inventory queries.
 - `plant_observations` rows have: count (INTEGER), timestamp_s, location_id, run_id, mention_id, plant_id (top candidate), `status` enum {`auto_confirm`, `needs_review`, `needs_id`} (REQ-033), `extraction_confidence` and `identification_confidence` (REQ-018), `source` (transcript|plantnet|manual), hedging_text, and `notes` (free-form text, nullable, no length cap beyond 4000 chars).
@@ -231,14 +232,23 @@ Single-user for now. Open-source release is a future goal, so no personally iden
 
 **Acceptance:**
 - FastAPI app, runs locally, binds `0.0.0.0` for Tailscale phone access
-- Dashboard shows: total species, total plants, biodiversity indices (whole property and per-location), per-location breakdowns, recent runs
-- Biodiversity indices shown at **two granularities**, both for whole property and per-location:
-  - Species-level: groups by `(genus, species)` (a `Tulipa sp.` and `Tulipa gesneriana` both fold into one species group when species is null; treated as distinct when species is known)
-  - Cultivar-level: groups by `display_name` (each cultivar is its own bucket)
-- Both Shannon (H') and Simpson (D) computed at each granularity
-- Dashboard plant rows show `display_name`, common name, and count - sortable by any of those columns (clickable headers; count sorts descending, name/common ascending). The dashboard plant table does **not** show a per-plant confidence column (every dashboard plant is `auto_confirm`; confidence is acted on in `/review`) and does **not** show a presence column (presence is on the location and plant-detail pages). Location and plant-detail plant tables still show presence + a truncated notes preview. Confidence still drives the min-confidence filter / biodiversity threshold; it is just not a displayed column. (Changed 2026-05-16.)
+- Dashboard shows: total genera / species / cultivars / plants, the curatorial diversity metrics (below), per-location breakdowns, recent runs
+
+**Curatorial diversity model (changed 2026-05-17).** This garden is a cultivated collection - a greenhouse and a bonsai collection, one specimen per species. It is an *ex-situ* botanical archive, not a wild ecosystem. Standard ecological indices (Shannon H', Simpson D) need population *evenness* to be meaningful; with one individual per species they collapse to an artefact of richness alone. They are therefore **removed** from the dashboard. The dashboard instead reports the three metrics botanical institutions use for collections:
+
+- **Taxonomic Breadth** - the count of distinct plant **families** and distinct **genera** across the inventory. The wider the family spread, the more evolutionary lineages the garden keeps. Family is derived from genus via a GBIF `species/match` lookup (REQ-005 already calls GBIF; the match result carries `family`) and stored on the plant; genus comes straight from the plant row.
+- **Geographical Span** - the count of distinct **native** origin regions the collection draws from, at TDWG Level 1 (the 9 botanical continents: Africa, Antarctic, Asia-Temperate, Asia-Tropical, Australasia, Europe, Northern America, Pacific, Southern America). Source is **POWO** (Plants of the World Online, Kew's database) - its taxon distribution record separates `natives` from `introduced`, and each native record's `locationTree` ends with the TDWG Level-1 region. GBIF and Wikidata were rejected for this: GBIF distributions record naturalised/cultivated range with no native flag, and Wikidata's origin properties are empty for most plant taxa. See journal 2026-05-17. The per-plant native regions are stored on the plant; a plant POWO cannot resolve contributes nothing to the span (not an error).
+- **Anthropogenic Density** - distinct species per square metre of garden: `species_count / GARDEN_AREA_SQM`. The garden area is a single manually-set value (REQ-016, `GARDEN_AREA_SQM`), garden-wide, not per zone. When the area is unset the density figure is shown as unavailable rather than zero.
+- The plain count tiles (genera, species, cultivars, plants) are kept - they ARE the taxonomic richness, and stay correct for a collection.
+
+- A collapsible explainer on the dashboard describes in plain language what Taxonomic Breadth, Geographical Span, and Anthropogenic Density mean and why a collector's garden is measured this way rather than with ecological indices
+- The dashboard also shows a short summary of the collection scorecard (REQ-042) with a link to the full `/scorecard` page
+- Each per-location panel header shows a per-zone count: total individuals and the number of distinct species in that zone
+- **Collapsible zone panels (planned, not built).** Each per-location panel can be collapsed to just its header (zone name + per-zone count) and expanded to show its plant table with a click - so a garden with many zones is scannable without scrolling past every plant table. The header stays visible when collapsed; the collapsed/expanded state is a UI nicety, not persisted. A `<details>`/`<summary>` element is the natural fit (no JavaScript needed).
+- Dashboard plant rows show `display_name`, common name, and count - sortable by any of those columns (clickable headers; count sorts descending, name/common ascending). The dashboard plant table does **not** show a per-plant confidence column (every dashboard plant is `auto_confirm`; confidence is acted on in `/review`) and does **not** show a presence column (presence is on the location and plant-detail pages). Location and plant-detail plant tables still show presence + a truncated notes preview. Confidence still drives the min-confidence filter; it is just not a displayed column. (Changed 2026-05-16.)
+- The cultivars tile counts distinct plants that actually have a non-empty `cultivar`
 - Filters: "currently visible" (excludes `archived` and `possibly_gone`) vs "all plants ever recorded" (includes everything); minimum confidence threshold (default 0.0, i.e. include all); free-text search across common name, display_name, and notes
-- Biodiversity indices can optionally exclude observations below a confidence threshold (toggle in the UI); archived plants are excluded by default with a "include archived" toggle (REQ-041)
+- The curatorial metrics can optionally exclude observations below a confidence threshold (the min-confidence filter); archived plants are excluded by default with a "include archived" toggle (REQ-041)
 - Three non-blocking attention counters:
   - "N segments to name" (REQ-007 - links to the to-name list)
   - "M observations to review" (`status='needs_review'`, REQ-037)
@@ -254,9 +264,9 @@ Single-user for now. Open-source release is a future goal, so no personally iden
 
 **Acceptance:**
 - Video upload + ingest controls (REQ-001) and job progress views (REQ-020) live in the same app
-- Editable per plant: `genus`, `species`, `cultivar`, `common_name` (each its own input). `display_name` is derived, never edited directly.
-- Editable per observation: count, confidence (REQ-018), presence status / dormant flag (REQ-017), timestamp boundaries, **notes** (free-form, multi-line text), observation deletion, **re-attribute to a different plant identity** (free-text name or pick from existing inventory) when the right answer was not among the resolver's candidates - the observation keeps its mention/transcript/frame/PlantNet history; only `plant_id` changes. A re-attribute records a correction event (REQ-040).
-- Editable per placement: drag bbox on a sample frame to reposition the label, or revert to fallback (bottom-third). Sets `placements.source='manual'`. Affects subsequent renders, not historical `render_labels`.
+- Editable per plant: `genus`, `species`, `cultivar`, `common_name`, and a free-text `notes` field (plant-level - condition, history, provenance; distinct from per-observation notes). Each is its own input; `display_name` is derived, never edited directly. The edit form is on both the plant detail page and the mention detail page, so identity can be corrected while looking at the frame evidence. Editing the genus/species/cultivar triple onto one an existing plant already holds is the merge case (the triple is UNIQUE) - the edit is rejected with a message pointing at merge, rather than the two plants being silently conflated. This edits the plant in place; it does not move observations - re-attribute (below) does that.
+- Editable per observation: count, confidence (REQ-018), presence status / dormant flag (REQ-017), timestamp boundaries, **notes** (free-form, multi-line text), observation deletion, **re-attribute to a different plant identity** (free-text name or pick from existing inventory) when the right answer was not among the resolver's candidates - the observation keeps its mention/transcript/frame/PlantNet history; only `plant_id` changes. A re-attribute records a correction event (REQ-040). Also **move the observation to a different zone**: a per-observation picker (on the plant detail page) re-points just that observation's `location_id` to a chosen existing location, for when the locate stage assigned the wrong zone (e.g. a frame near a segment boundary). Only that observation moves - its segment and the other observations are untouched; the old and new locations are both recomputed so the dashboard counts follow.
+- Editable per placement: redraw the plant's bounding box on a sample frame. Sets `placements.source='manual'`. The redrawn box is what PlantNet re-identifies against (next bullet) - it is not for label placement (the annotated-video output was dropped 2026-05-17, REQ-008).
 - Re-run PlantNet against a redrawn bbox: a "Re-identify with this crop" affordance sends the new bbox crop to PlantNet, replaces the stored candidates for the observation, and re-runs the resolver for that single mention. Counts against the daily quota (REQ-006).
 - Editable per location: name, with autocomplete from existing `locations` rows; free text always allowed and creates a new row
 - Dedicated views (the three-tier review UX, REQ-037):
@@ -269,7 +279,6 @@ Single-user for now. Open-source release is a future goal, so no personally iden
 - Resolving Add-or-Update count conflicts: the web app shows pending count changes from later runs and lets the user accept the new count, keep the old one, or set a different value
 - Manual additions: user can add a plant observation that wasn't in any video (location, genus/species/cultivar/common name, count, notes, optional photo upload)
 - Free-text search covers `common_name`, `display_name`, and `notes`
-- Re-render: after edits that change labels, user can trigger a re-render of the annotated video (creates a render-only job, REQ-020)
 - Locked fields (read-only): video hash, original transcript text, raw PlantNet response
 
 ---
@@ -319,6 +328,7 @@ Single-user for now. Open-source release is a future goal, so no personally iden
 - `WHISPER_MODEL_DIR` - directory holding GGML models (default `~/whisper.cpp/models`)
 - `DB_PATH` (default `data/garden.db`)
 - `VIDEOS_DIR`, `OUTPUT_DIR`
+- `GARDEN_AREA_SQM` - total garden area in square metres, used for the Anthropogenic Density metric (REQ-012). Default `0.0` (unset), in which case the density figure is shown as unavailable.
 - `NOT_VISIBLE_DAYS`, `POSSIBLY_GONE_DAYS` (REQ-017)
 - `OVERLAY_STATS` (REQ-019); `LABEL_FADE_IN_S`, `LABEL_HOLD_S`, `LABEL_FADE_OUT_S` (REQ-008); `PLANTNET_DAILY_LIMIT` (REQ-006)
 - `REVIEW_THRESHOLD` (REQ-018, default 0.7; dashboard filter only, not status routing)
@@ -372,7 +382,9 @@ Single-user for now. Open-source release is a future goal, so no personally iden
 
 ---
 
-### REQ-019 - Optional running stats overlay on video
+### REQ-019 - Optional running stats overlay on video  [DROPPED 2026-05-17]
+
+**DROPPED.** Part of the rendered-video output, which is cut - see REQ-008. Text retained for history.
 
 **As** a gardener
 **I want** the annotated video to optionally show running totals as I walk
@@ -402,26 +414,26 @@ Single-user for now. Open-source release is a future goal, so no personally iden
 
 **Acceptance:**
 - A `jobs` table tracks two job types:
-  - **Ingest jobs** (`job_type='ingest'`) with status: `queued`, `transcribing`, `extracting`, `identifying`, `locating`, `done`, `failed`
-  - **Render jobs** (`job_type='render'`) with status: `queued`, `rendering`, `done`, `failed`
+  - **Ingest jobs** (`job_type='ingest'`) with status: `queued`, `transcribing`, `parsing`, `locating`, `validating`, `resolving`, `writing`, `done`, `failed`. (Render jobs were dropped 2026-05-17 with the render pipeline - REQ-008.)
 - After an ingest job reaches `done`, the job detail page shows an **attention panel** with non-blocking counters:
   - N unnamed location segments (REQ-007)
   - M observations with `status='needs_review'` (REQ-037)
   - K observations with `status='needs_id'` (REQ-037)
-  - J unresolved count conflicts (REQ-011)
-  And two CTAs side-by-side: "Review & refine data" (opens the editor pre-filtered to attention items) and "Render annotated video" (opens render options)
-- The "Render annotated video" CTA shows a dismissable warning when attention items exist: "You have N unnamed segments and M items needing review - the rendered video will use placeholders/current values. Render anyway?". Warning never blocks.
-- One background worker process consumes both queues. Started by `garden serve`; can also run standalone via `garden worker`
-- Each stage emits progress events (status change + optional percentage and message), persisted to the job row
+  And a "Review & refine data" CTA that opens the editor pre-filtered to attention items.
+- One background worker consumes the ingest queue. Started by `garden serve`; can also run standalone via `garden worker`
+- Each stage emits progress events (status change + a percentage and message), persisted to the job row. The percentage is stage-step progress: the ingest has six ordered stages, so a stage starting sets the bar to `stage_index / 6` and the message names the stage ("... (step N of 6)"). It is not a within-stage estimate.
 - The web app shows a job list with current stage, progress, elapsed time, and a button to view details
 - Job detail page updates live (SSE or polling at ~2 s)
+- While any job is running a pipeline (status is non-terminal), every page shows a banner warning the user not to edit - naming segments, picking candidates, changing observations - because a run rewrites mentions / candidates / observations and a concurrent edit may be overwritten. The banner is advisory; it does not hard-block the editor.
 - If the worker crashes mid-job, on restart the in-flight job is marked `failed` with the stage it died in
 - Failed jobs can be retried from the stage they failed in; earlier stage outputs (transcript, extracted mentions, etc.) are reused from the `runs` row
 - Single-machine, single-worker design: no Redis, no Celery, no external broker. Queue is just the `jobs` table polled by the worker
 
 ---
 
-### REQ-029 - Render pipeline (user-triggered)
+### REQ-029 - Render pipeline (user-triggered)  [DROPPED 2026-05-17]
+
+**DROPPED.** The rendered-video output is cut - see REQ-008. Text retained for history.
 
 **As** a gardener
 **I want** to render the annotated video on demand using the current state of my inventory
@@ -448,17 +460,17 @@ Single-user for now. Open-source release is a future goal, so no personally iden
 **Acceptance:**
 - Every user-update endpoint (REQ-013) is a synchronous HTTP POST. No worker, no queue.
 - After any update that affects observations, plants, locations, or merges, the handler runs `recompute_inventory(affected_location_ids)` and (where relevant) `recompute_presence(...)` before returning
-- Updates are independent of ingest and render pipelines:
-  - Updates may happen while an ingest job is running; the running ingest's writes happen at its own `write_inventory` step
-  - Updates may happen between ingest done and render start; this is the expected workflow
-  - Updates made during an in-flight render do not affect that render but will be reflected in the next
+- Updates are independent of the ingest pipeline:
+  - Updates may happen while an ingest job is running; the running ingest's writes happen at its own `write_inventory` step. The editor shows an advisory banner during an ingest (REQ-020).
 - Updates are not jobs and do not appear in the `jobs` table
 - All updates respect the locked fields rule (REQ-013): video hash, original transcript text, raw PlantNet responses are never editable
 - The editor's "attention panel" (REQ-020) routes users to the most impactful updates after a fresh ingest: name segments, resolve conflicts, review low-confidence observations
 
 ---
 
-### REQ-031 - Compile renders
+### REQ-031 - Compile renders  [DROPPED 2026-05-17]
+
+**DROPPED.** Compile stitches rendered videos together; with render cut (REQ-008) there is nothing to compile. Text retained for history.
 
 **As** a gardener
 **I want** to stitch multiple already-rendered annotated videos into one combined mp4
@@ -629,7 +641,7 @@ Single-user for now. Open-source release is a future goal, so no personally iden
 **I want** to archive it with a removal date so it stops showing up as current inventory but its history is retained
 
 **Acceptance:**
-- Archive is a presence state (REQ-017), not a deletion. The `plants` row, all `plant_observations`, mentions, candidates, and render history stay intact.
+- Archive is a presence state (REQ-017), not a deletion. The `plants` row, all `plant_observations`, mentions, and candidates stay intact.
 - User-triggered from the editor: per-plant ("archive all locations") or per-(plant, location) ("archive this location only").
 - Sets the presence state on the affected `plant_presence` rows to `archived`. Sets `removed_on` to the user-supplied date (default today).
 - Archived (plant, location) pairs are excluded from "currently visible" dashboard counts and from biodiversity indices by default. A toggle on the dashboard surfaces them.
@@ -638,6 +650,83 @@ Single-user for now. Open-source release is a future goal, so no personally iden
 - A plant can be archived in one location while remaining visible in another (e.g. you removed the front-bed Brachychiton but the side-path one survives). State is per-(plant, location), not per-plant.
 - Future ingests that mention an archived (plant, location) pair create a count_conflict if the spoken count differs, or auto-unarchive if a positive observation lands - the user is asked to confirm the un-archive on next dashboard load.
 - Biodiversity at "all plants ever recorded" granularity includes archived plants weighted by `last_seen - first_seen` duration; default current-visibility excludes them.
+
+---
+
+### REQ-042 - Collection scorecard
+
+**As** a gardener running a cultivated collection
+**I want** my garden scored against the benchmarks botanical institutions use for living collections
+**So that** I can see whether the collection is a curated *ex-situ* archive (a "micro-Kew") or just a hobbyist's yard, and what to improve
+
+**Acceptance:**
+- A dedicated `/scorecard` page presents the collection against institutional benchmarks. The dashboard shows a short summary of it (a few headline figures) with a link to the full page.
+- Four scored benchmarks, each shown as: the live value, a home-collector target, and the world-class institutional benchmark, with a pass / below-target status against the home target:
+  - **Taxa-to-Plant Ratio** - `total_plants / distinct_species`. Lower is a more efficient living library (fewer redundant duplicates). Home target `< 2.0`; institutional benchmark `1.7-2.5` (Cambridge ~1.75, RBG Edinburgh ~2.6).
+  - **Phylogenetic Families** - distinct botanical families (the Taxonomic Breadth family count, REQ-012). Home target `>= 20`; institutional benchmark `100+` (Arnold Arboretum).
+  - **Pure Species share** - the percentage of plants that are true botanical species rather than cultivars or named hybrids. A plant counts as a pure species when it has a non-empty `species` and an empty `cultivar` (the resolver does not separately flag nursery hybrids; a non-empty cultivar is the available proxy). Home target `>= 40%`; institutional benchmark `50-80%` wild-sourced.
+  - **Threatened Taxa** - count of plants whose IUCN Red List category is a threatened class (`NT`, `VU`, `EN`, `CR`, `EW`, `EX`). Home target `>= 3`; institutional benchmark `1000+`.
+- IUCN Red List category per plant is sourced from **GBIF**, which mirrors IUCN status at `/species/{key}/iucnRedListCategory` - no API token, and `species/match` is a call the resolver already makes. Stored on the plant as `iucn_category` (the standard 2-letter code; GBIF's full-word categories are mapped to codes). A taxon GBIF has no IUCN status for contributes nothing to the count - expected coverage, not an error.
+- The scorecard is descriptive, not a gate. Nothing in the pipeline depends on it.
+- The page explains in plain language that the targets are aspirational benchmarks borrowed from botanical institutions, and that "pure species" is a proxy for wild provenance (the system cannot verify a plant's actual collection lineage).
+
+---
+
+### REQ-043 - Bulk re-identify across plants (planned, not built)
+
+**As** a gardener
+**When** the resolver split one real plant into several `plants` rows at differing levels of identification, or several plants share an identity I now want to correct in one go
+**I want** to set a corrected species/cultivar once and apply it to several plants together
+**So that** I do not have to edit each duplicate plant separately
+
+**Status:** planned future feature, not built. The per-plant edit (REQ-013) and the as-yet-unbuilt pairwise merge (T-24 `POST /merge`) are the current tools; this is the bulk form.
+
+**Acceptance (intended):**
+- A bulk re-identify screen lists candidate plants - those sharing the same top-line taxonomy (`family` and `genus`) as a starting plant, so editing a *Ginkgo* surfaces every *Ginkgo* in the inventory.
+- Each row shows the plant's current `display_name`, a representative frame thumbnail, its count, and a checkbox.
+- The user ticks the plants that are really the same plant, sets one corrected identity (genus / species / cultivar / common_name), and applies it to all ticked rows in one action.
+- Applying folds the ticked plants into a single corrected `plants` row: observations, presence, and history re-point to the survivor; the operation is recorded in `plant_merges` and is reversible (same machinery as pairwise merge, T-24).
+- The corrected identity cannot exceed the speaker's evidence ceiling per the resolver's specificity rule (REQ-033) is **not** enforced here - this is a manual user correction, the user owns the call (consistent with re-attribute, REQ-013).
+- Out of scope: automatic duplicate detection. The user selects; the app does not guess which plants are duplicates (a suggested-duplicates feature could come later but is not part of this requirement).
+
+---
+
+### REQ-044 - Collection recommendations (planned, not built)
+
+**As** a gardener running a curated collection
+**When** I look at the scorecard (REQ-042) and see a benchmark below target
+**I want** concrete recommendations for improving it - including specific species worth adding
+**So that** the scorecard tells me not just where I stand but what to do next
+
+**Status:** planned future feature, not built. Builds on the scorecard (REQ-042).
+
+**Acceptance (intended).** Two kinds of recommendation, both shown on `/scorecard` below the benchmark table:
+
+- **Gap analysis from the collection's own data** (no external source - pure SQL):
+  - Species with duplicate individuals (3+), with the count - these inflate the taxa-to-plant ratio; thinning or rebalancing them improves it.
+  - Genus-only plants (no species) - identifying them to species sharpens every metric; lists them with a link to each plant's edit form.
+  - Families represented by a single plant - candidates for adding depth.
+  - Each gap names the benchmark it bears on and the direction it would move it.
+- **Threatened-species suggestions** (sourced from GBIF, scoped to families the collection already holds):
+  - For each botanical family already in the collection, suggest specific threatened species (IUCN category NT/VU/EN/CR) in that family that the collection does **not** yet have - via GBIF's family-children listing filtered to GBIF's IUCN Red List data (the same `iucnRedListCategory` source REQ-042 uses).
+  - Scoping to families already held keeps suggestions realistic - it grows existing strengths rather than proposing a collection from scratch.
+  - Suggestions are framed as **candidates worth researching**, not "acquire these": the system cannot know the gardener's climate, space, or local availability, and GBIF/IUCN do not carry growing requirements. The page says so.
+- GBIF family-children results are cached in `lookup_cache` (a new channel), one lookup per family - re-running recommendations costs no network calls.
+- Recommendations are descriptive guidance, not a gate; nothing in the pipeline depends on them.
+
+### REQ-045 - Publishable collection report card (planned, not built)
+
+**As** a gardener
+**I want** a clean, printable/exportable report card of my collection
+**So that** I can share or keep a record of where the collection stands
+
+**Status:** planned future feature, not built. Builds on REQ-042 (scorecard) and REQ-044 (recommendations).
+
+**Acceptance (intended):**
+- A report-card view that gathers, in one printable page: the count tiles and curatorial diversity metrics (REQ-012), the scorecard benchmark table (REQ-042), the threatened-taxa list, and the recommendations (REQ-044).
+- Formatted for sharing or printing - a print stylesheet, and/or a downloadable self-contained HTML file. Read-only; no editor controls.
+- Dated, so a saved report card is a point-in-time snapshot.
+- It is a presentation of existing data - it computes nothing the dashboard/scorecard/recommendations do not already compute.
 
 ---
 

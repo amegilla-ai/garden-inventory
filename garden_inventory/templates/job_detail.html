@@ -13,7 +13,8 @@
 {% set running = job.status not in ('done', 'failed') %}
 {% if running %}
 <progress id="job-progress" max="1"
-          {% if job.stage_progress %}value="{{ job.stage_progress }}"{% endif %}></progress>
+          value="{{ job.stage_progress if job.stage_progress is not none else 0 }}">
+</progress>
 {% endif %}
 
 {% if job.status == 'failed' %}
@@ -37,15 +38,9 @@
   </ul>
   <p>
     <a class="cta" href="/review">Review and refine data</a>
-    <a class="cta" href="/runs/{{ job.run_id }}/render">Render annotated video</a>
+    {# "Render annotated video" CTA removed until the render pipeline
+       (Phase 3) is built - it pointed at a /runs route that does not exist. #}
   </p>
-  {% if attention_total %}
-  <p class="warning" id="render-warning">
-    {{ attention_total }} item(s) still need attention. You can render now
-    anyway - unresolved items are simply left off the overlay.
-    <button type="button" onclick="this.parentElement.hidden=true">Dismiss</button>
-  </p>
-  {% endif %}
 </section>
 {% endif %}
 

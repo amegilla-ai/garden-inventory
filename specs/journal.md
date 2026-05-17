@@ -29,6 +29,13 @@ Quick lookup for what's in this journal. Search the section heading + entry titl
 
 ### Decisions
 
+- 2026-05-17 - Collection recommendations + report card planned (REQ-044/045)
+- 2026-05-17 - Render + compile pipelines dropped; the app produces data, not video
+- 2026-05-17 - Bulk re-identify across plants planned (REQ-043) - the bulk form of merge
+- 2026-05-17 - No more re-ingestion; segments owned by named zones, no unnamed gaps
+- 2026-05-17 - Collection scorecard: garden scored against botanical-institution benchmarks (REQ-042)
+- 2026-05-17 - Dashboard biodiversity replaced with a curatorial framework; POWO for native origin
+- 2026-05-16 - Common names from Wikidata P1843, not the entity label; back-filled onto existing plants
 - 2026-05-16 - A deictic count-statement ("eight of those") folds into the named plant's mention
 - 2026-05-16 - Pause-based mention splitting dropped; manual-add recovers a merged/missed plant
 - 2026-05-16 - E-13 + E-14: transcribe with whisper-timestamped for accurate word times
@@ -83,6 +90,9 @@ Quick lookup for what's in this journal. Search the section heading + entry titl
 
 ### Challenges
 
+- 2026-05-17 - Ctrl-C left the terminal stuck: to_thread is not cancellable
+- 2026-05-17 - The app froze during every ingest: the pipeline ran in the web event loop
+- 2026-05-17 - POWO locationTree is an unordered code set, not a parent chain
 - 2026-05-16 - Wrong-plant frames fixed: whisper -dtw needs -nfa or it is silently disabled
 - 2026-05-16 - recompute_inventory duplicated count_conflicts on every run (idempotency bug)
 - 2026-05-16 - T-23 listed presence/dormant but presence is not an observation field
@@ -146,6 +156,94 @@ Quick lookup for what's in this journal. Search the section heading + entry titl
 ---
 
 ## 1. Decisions
+
+### 2026-05-17 - Collection recommendations + report card planned (REQ-044/045)
+
+The scorecard (REQ-042) measures the collection against institutional benchmarks. The natural next step: tell the gardener how to *close the gaps* - including specific species worth adding. Specced as two planned features, not built.
+
+The hard question was where "add this species" suggestions come from - the system has no curated list of plants worth collecting. Three sources were weighed:
+
+- **Own data only** - duplicate species, genus-only plants, single-plant families. Free (pure SQL), genuinely useful for "what's wrong", but never names a species to acquire - undersells the ask.
+- **GBIF family-children** - lists other species in families you hold. Names real species, but GBIF taxonomy is a catalogue with no notion of "worth collecting" - a family like Myrtaceae returns thousands of species alphabetically. Noise.
+- **Threatened species in families held** - GBIF family-children filtered to GBIF's IUCN threatened categories, scoped to families the collection already grows. Names specific species, the picks are *meaningful* (threat status is a real signal), and scoping to families-held keeps them realistic.
+
+Decision: REQ-044 combines own-data gap analysis (the free, useful part) with threatened-species suggestions (the curated "what to add" layer). GBIF-children-as-catalogue was rejected - same effort as the threatened version, far worse signal-to-noise. The IUCN data is the same `iucnRedListCategory` GBIF source REQ-042 already uses.
+
+Honesty constraint baked into the spec: suggestions are framed as "candidates worth researching", never "acquire these" - the system cannot know the gardener's climate, space, or local availability, and GBIF/IUCN carry no growing requirements.
+
+REQ-045 - a publishable report card - is a separate planned feature: a printable/exportable presentation of the metrics + scorecard + recommendations. It computes nothing new; it is a presentation layer over REQ-012/042/044.
+
+### 2026-05-17 - Render + compile pipelines dropped; the app produces data, not video
+
+The user decided the rendered/annotated-video output is no longer wanted. The render pipeline (REQ-008, REQ-019, REQ-029) and the compile pipeline (REQ-031) - all of Phase 3, tasks T-30 through T-33b - are cut. They were spec-only, never coded, so the cut is mostly spec/doc work plus removing the small amount of render-aware app code (the "Renders" nav counter, the render-history section on the plant detail page, the `render`/`compile` job statuses).
+
+The app's shape is now: ingest a garden walk-through -> browse, edit, dashboard, scorecard. No video output.
+
+What is **kept**, and why - this was the user's specific steer. The ingest `locating` stage and the `placements` bounding boxes stay. Their original spec purpose was label placement at render time, but they have a second, independent use: **PlantNet re-identification within the app**. The editor lets the user redraw a plant's bounding box on a frame and re-run PlantNet against that crop (T-27a) - that needs `placements` and the locate stage regardless of render. So locate/placements/bbox-redraw survive the cut; only the render-time consumption of them is gone.
+
+The render-only tables - `renders`, `render_labels`, `compilations`, `compilation_items` - become dead schema and are dropped in migration 0006. (Empty tables are harmless, but the user asked for a clean schema.)
+
+Geo note, raised in the same conversation: the app captures **no geo coordinates** - never has, by design (CLAUDE.md out-of-scope, journal 2026-05-11 "No GPS"). "Locations" are named zones the speaker says aloud, stored as text. POWO native regions on a plant are the plant's origin continent, not the garden's position.
+
+### 2026-05-17 - Bulk re-identify across plants planned (REQ-043)
+
+The resolver often splits one real plant into several `plants` rows at different identification levels - `Ginkgo sp.` from one mention, `Ginkgo biloba` from another. The user wants to correct the species/cultivar once and apply it to several plants together, not edit each duplicate by hand.
+
+Specced as a future feature, not built. Distinct from the two existing/planned tools: per-plant edit (REQ-013, built) changes one row; pairwise merge (T-24 `POST /merge`, unbuilt) combines two. This is the bulk form - select many, set one identity, fold them together.
+
+Key decisions for the spec: the candidate list is plants sharing the starting plant's **family + genus** (the user's framing - "anything with the same top-line parameters could be in scope"), shown with current identity, a frame thumbnail, and a checkbox. The user selects; the app does **not** auto-detect duplicates (a suggested-duplicates feature could come later, deliberately out of scope here). Applying reuses the merge fold/snapshot/reverse machinery, so it depends on T-24's merge landing first.
+
+### 2026-05-17 - No more re-ingestion; segments owned by named zones, no unnamed gaps
+
+Two related decisions, made while reviewing the live data with the user.
+
+**No re-ingestion.** The live `data/garden.db` holds the user's reviewed inventory across three runs. `garden ingest` and `garden reresolve` overwrite it. From now on the pipeline is not re-run against the live DB - recorded as a hard rule in CLAUDE.md and STATUS.md. The consequence: any change to a pipeline stage (parse, resolve) only affects hypothetical future ingests; to apply such a change to existing data, a one-off data fix is written and run only with explicit approval.
+
+**Segments are owned by named zones.** Previously `_build_segments` created an unnamed segment for the span before the first named zone, and that span landed in the "Segments to name" queue. In practice that span is a 1-3s gap before the speaker names the first zone - the live DB had three such segments, all noise. The user's framing: an unnamed gap is never useful; the opening span belongs to the first zone (the camera has not moved), and a gap between two zones belongs to the earlier zone (the speaker was still there, just had not named the next one). So `_build_segments` now starts the first named zone's segment at `0.0`, and since each segment already runs from its event to the *next* event, between-zone spans already belong to the earlier zone. Result: with at least one named zone there is no unnamed segment at all. An unnamed segment exists only when the speaker never names a zone (the whole run). No threshold, no magic number - simpler than a "fold gaps shorter than Ns" rule. REQ-004, design 5.3. (This is parse-stage code; per the no-re-ingestion rule the live DB's three old unnamed segments are not auto-fixed.)
+
+### 2026-05-17 - Collection scorecard: garden scored against botanical-institution benchmarks
+
+Following the curatorial-framework change, the next step was to score the collection, not just measure it - "is 29 families good?" The answer is the benchmarks botanical institutions publish for living collections. New `/scorecard` page (REQ-042), with a summary on the dashboard.
+
+Four scored benchmarks, each with a home-collector target and a world-class institutional figure:
+
+1. **Taxa-to-Plant Ratio** - `plants / species`. A living library minimises duplicate individuals; lower is better. Home target < 2.0 (Cambridge ~1.75, RBG Edinburgh ~2.6).
+2. **Phylogenetic Families** - distinct families (the Breadth count). Home target >= 20; Arnold Arboretum tracks 100+.
+3. **Pure Species share** - % of plants that are true species, not cultivars/hybrids. Home target >= 40%.
+4. **Threatened Taxa** - count of plants in an IUCN threatened category. Home target >= 3.
+
+Benchmarks 1-3 need no new data - ratio and pure-species share are derivable from existing columns (`cultivar` empty = pure species; the resolver does not separately flag nursery hybrids, so an empty cultivar is the proxy). Benchmark 4 needs IUCN Red List status, a new source.
+
+IUCN source: the first plan was the **IUCN Red List API v4**, which is token-gated (free signup). Before building it, checked whether there was an easier source - and there was: **GBIF mirrors IUCN status** and exposes it at `/species/{key}/iucnRedListCategory`. No token, no new service, and `species/match` is a call already made for family. GBIF's data is accurate (Wollemia `CRITICALLY_ENDANGERED`, Metasequoia / Ginkgo `ENDANGERED`, Araucaria `VULNERABLE`). Chosen over the IUCN API purely to avoid the token and the extra dependency. GBIF returns full-word categories; they are mapped to the standard 2-letter codes. Stored as `plants.iucn_category`. Like POWO, an IUCN lookup failure never fails an ingest.
+
+The scorecard is descriptive, not a gate - nothing in the pipeline depends on it. "Pure species" is an honest proxy: the system measures cultivar-vs-species, which is not the same as verified wild provenance (it cannot know a plant's actual collection lineage); the page says so.
+
+### 2026-05-17 - Dashboard biodiversity replaced with a curatorial framework; POWO for native origin
+
+The dashboard showed Shannon H' and Simpson D. For this garden - a greenhouse plus a bonsai collection, one specimen per species - those indices are misleading. Shannon and Simpson both need population *evenness*; with a single individual per species, evenness is fixed and the index becomes a noisy function of richness alone. This garden is an *ex-situ* botanical archive, not a wild ecosystem, and should be measured the way botanical institutions measure collections.
+
+Decision: remove Shannon/Simpson from the dashboard, replace with a **Curatorial Diversity Framework** of three metrics. The plain count tiles (genera/species/cultivars/plants) stay - they are the taxonomic richness and are correct for a collection.
+
+1. **Taxonomic Breadth** - distinct families + distinct genera. Family from GBIF `species/match` (already called by the resolver; the match result carries `family`), stored on the plant.
+2. **Geographical Span** - distinct *native* origin regions at TDWG Level 1 (9 botanical continents).
+3. **Anthropogenic Density** - distinct species per m2, `species / GARDEN_AREA_SQM`. Garden area is one manual config value.
+
+Source hunt for Geographical Span - the hard part. Checked, in order:
+- **Wikidata** P183 (endemic-to), P2341 (indigenous-to), P9714 (taxon-range) - empty for most plant taxa. P9714 returns country QIDs, not a clean origin. Rejected.
+- **GBIF** `/species/{key}/distributions` - returns data for every plant, but it is the *full naturalised/cultivated range* (olive lists Bermuda, Botswana, Argentina). The `establishmentMeans` field could in principle separate native from introduced, but in practice every record is `INTRODUCED` or unflagged - zero `NATIVE` records. GBIF cannot tell you where a plant originates. Rejected.
+- **POWO** (Plants of the World Online, Kew's own database / World Checklist of Vascular Plants) - its taxon distribution record explicitly splits `natives` from `introduced`, and each native record carries a `locationTree` whose last element is the TDWG Level-1 region. This is real curated native-origin data: *Wollemia* -> New South Wales, *Ginkgo* -> China Southeast. Chosen.
+
+POWO is used **only** for Geographical Span. It has no official public API - the `/api/2/` endpoints (the ones `pykew` uses) are unofficial and could change. Acceptable for one non-critical metric fetched once per taxon and cached forever; not acceptable as a resolver name-validation dependency. GBIF stays the resolver's taxonomy/synonymy channel - its fuzzy match is what absorbs whisper's phonetic misspellings, which a POWO exact search would not.
+
+### 2026-05-16 - Common names from Wikidata P1843, not the entity label; back-filled onto existing plants
+
+PlantNet alone left 12 of 48 plants with no common name - a plant resolved purely from text channels never got one. The fix was to also pull a common name from Wikipedia's Wikidata record.
+
+First attempt used the Wikidata entity's **English label** ("Olive" for the olive). That was wrong: Wikidata labels plant *species* by their binomial - Q37083's English label is "Olea europaea", not "Olive". The label-equals-binomial check then correctly skipped every real plant species, while *garbage* hits (wrong entity, no P225 scientific-name claim) slipped through and produced nonsense common names ("99 Bottles of Beer", "CAM photosynthesis"). 18 of 46 cache rows got a common name and most were junk.
+
+Decision: read **Wikidata property P1843 (taxon common name)** instead - the actual vernacular-name property. Take the first English P1843 value that differs from the scientific name. After the switch, 25/46 Wikipedia cache rows carry a real common name.
+
+Second half of the fix: `get_or_create_plant` only set `common_name` on INSERT. A re-resolve reuses the existing plant row, so a name found on a later pass never landed. It now back-fills `common_name` onto an existing row that lacks one. Final coverage: 27/48 plants. The rest are bare-genus IDs or species with no P1843 entry - expected, not a bug.
 
 ### 2026-05-16 - A deictic count-statement ("eight of those") folds into the named plant's mention
 
@@ -855,6 +953,34 @@ Gemma's location-segmentation win is the most operationally meaningful. Wrong lo
 ---
 
 ## 2. Challenges
+
+### 2026-05-17 - Ctrl-C left the terminal stuck: to_thread is not cancellable
+
+A regression from the "run the ingest in a thread" fix earlier the same day. After that change, Ctrl-C on `garden serve` left the terminal unusable - no shell prompt, could not type. The process showed as `STAT Sl+` - still the foreground process group, i.e. alive and holding the terminal, not exited.
+
+Cause: the first threaded design used `await asyncio.to_thread(process_next_job, ...)` once per poll cycle. `asyncio.to_thread` runs work on the default thread-pool executor, and **a running executor thread cannot be cancelled**. On shutdown the lifespan does `task.cancel()` then `await task`; the cancellation reaches the awaiting coroutine, but the underlying thread keeps running and `await task` blocks until it finishes. Worse, at interpreter exit Python joins all executor threads - a stuck thread blocks the process from exiting at all, past the point where SIGINT is even handled. The user confirmed it hung even when no ingest was running, so it was not "waiting for the ingest" - it was the executor-thread join.
+
+Fix: a long-lived worker does not belong in `to_thread` (which is for one-off offloads). The worker now runs on a **dedicated daemon thread** (`run_worker`) with a `threading.Event` stop flag checked between jobs. Shutdown sets the event; an idle worker exits within one poll interval, an in-progress ingest finishes its current job then exits (the user chose "wait for the ingest to finish" - the pipeline is not interruptible mid-stage). The thread is a **daemon**, so even a genuinely wedged worker cannot block interpreter exit - the process can always terminate. The lifespan also prints a "shutting down - stopping the worker" line so the wait is not silent.
+
+Lesson: `asyncio.to_thread` is for short offloads, not a forever-loop. A background loop that must be stoppable belongs on its own thread with an explicit stop `Event`, and should be a daemon so it can never wedge process exit.
+
+### 2026-05-17 - The app froze during every ingest: the pipeline ran in the web event loop
+
+The user reported the web app "shut down" whenever an ingest ran, and "came back up" when the ingest finished. The first guess was a crash, but the evidence ruled that out: `garden serve`'s parent is a plain terminal (nothing would restart it), `uvicorn.run` has no `reload`, and `process_job` wraps the pipeline in `except Exception` (so a normal exception cannot kill the process). A process that is alive, unresponsive during an ingest, and responsive after is not crashing - it is **frozen**.
+
+Root cause: `garden serve` runs the background worker in-process (by design - one process, the Spark cannot parallelise ingests anyway), and `worker_loop` called `process_next_job` -> `run_ingest` **synchronously inside the asyncio event loop**. `run_ingest` is minutes of blocking work (whisper transcription, LLM parse, VLM locate, PlantNet, LLM resolve). While it ran, the event loop could not service any HTTP request - every page hung until the ingest returned. A 2026-05-15 "always yield" tweak only yielded *between* jobs, not *within* a job's synchronous run.
+
+Fix: `worker_loop` offloads each job via `asyncio.to_thread`, so the blocking pipeline runs on a worker thread and the event loop stays free. `process_next_job` opens its own DB connection (a SQLite connection must not cross threads); WAL mode (added the same day) lets the worker thread's writes and the request threads' reads proceed without blocking each other. Still one process, one `garden serve` command. The separate-worker-process option was considered and not taken - it is more robust against a hard crash (OOM, segfault) but the observed problem was a freeze, not a crash, and threading solves the freeze with far less change.
+
+Lesson: a long synchronous call inside an async server's event loop freezes the whole server. Anything slow - subprocess, model inference, blocking HTTP - belongs in `to_thread` or a separate process, never inline in an `async` handler or an awaited task.
+
+### 2026-05-17 - POWO locationTree is an unordered code set, not a parent chain
+
+Building Geographical Span, the first version read `locationTree[-1]` per native distribution record, assuming the array ran leaf -> root so the last element was the TDWG Level-1 botanical continent. The first probe (`Eucalyptus caesia`) returned `["WAU_WA","WAU_AC","WAU","AUSTRALIA","AUSTRALASIA"]` - last element `AUSTRALASIA`, which looked right and confirmed the assumption.
+
+It was wrong. The full backfill produced regions like `["MALESIA","LSI","PACIFIC","AUSTRALASIA","NFK_NI","SUL_OO"]` - a mix of levels, and only 9 of 48 plants got any region. Inspecting more records showed `locationTree` is an **unordered flat set** of every TDWG code the location belongs to at all four levels - `["ASIA_TROPICAL","JAW","JAW_OO","MALESIA"]` for one record, `["NWC_OO","NWC","SOUTHWESTERN_PACIFIC","PACIFIC"]` for the next. There is no positional meaning; `[-1]` is whichever code the JSON happened to list last.
+
+Fix: the TDWG Level-1 regions are a fixed set of 9 named continents (`AUSTRALASIA`, `EUROPE`, `ASIA_TROPICAL`, ...). Intersect each `locationTree` with that set instead of indexing by position. Coverage rose to 33/48. The lesson - again - is that one confirming example is not validation: the Eucalyptus probe satisfied a wrong model by coincidence (its tree happened to end with the Level-1 code), exactly the E-13 metric trap from the previous session. Two latent bugs were also fixed here: `distribution` can be JSON null (POWO has the taxon, no range) - `get("distribution", {})` returns `None` not `{}` in that case; and a no-result POWO search must still be cached so a re-run does not re-query it.
 
 ### 2026-05-16 - Wrong-plant frames fixed: whisper -dtw needs -nfa or it is silently disabled
 

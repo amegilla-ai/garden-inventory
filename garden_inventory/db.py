@@ -14,10 +14,19 @@ MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
 
 
 def connect(db_path: str | Path) -> sqlite3.Connection:
-    """Open a connection with foreign keys on and Row access by column name."""
-    conn = sqlite3.connect(db_path)
+    """Open a connection with foreign keys on and Row access by column name.
+
+    WAL mode + a busy timeout so the web app stays usable during an ingest:
+    in WAL mode readers never block writers and writers never block readers,
+    so a page can read the inventory while the worker writes; the busy
+    timeout makes the rare write-write contention wait instead of failing
+    immediately with `database is locked`.
+    """
+    conn = sqlite3.connect(db_path, timeout=30.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA busy_timeout = 30000")
     return conn
 
 

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
+import threading
 
 from garden_inventory.config import Settings, get_settings
 from garden_inventory.db import connect
@@ -83,13 +84,23 @@ def process_job(conn: sqlite3.Connection, job_id: int, settings: Settings) -> No
     # render / compile dispatch: Phase 3 (T-31).
 
 
-def process_next_job(conn: sqlite3.Connection, settings: Settings) -> bool:
-    """Run the next queued job if there is one. Returns True if a job ran."""
-    job_id = pick_next_queued_job(conn)
-    if job_id is None:
-        return False
-    process_job(conn, job_id, settings)
-    return True
+def process_next_job(settings: Settings) -> bool:
+    """Run the next queued job if there is one. Returns True if a job ran.
+
+    Opens its own DB connection rather than sharing one - `worker_loop` runs
+    this in a background thread (so the ingest pipeline does not block the web
+    server's event loop), and a SQLite connection must not be shared across
+    threads.
+    """
+    conn = connect(settings.db_path)
+    try:
+        job_id = pick_next_queued_job(conn)
+        if job_id is None:
+            return False
+        process_job(conn, job_id, settings)
+        return True
+    finally:
+        conn.close()
 
 
 def retry_job(conn: sqlite3.Connection, failed_job_id: int) -> int:
@@ -118,20 +129,58 @@ def retry_job(conn: sqlite3.Connection, failed_job_id: int) -> int:
     return cur.lastrowid
 
 
-async def worker_loop(
-    settings: Settings | None = None, poll_seconds: float = 2.0
+def run_worker(
+    stop: threading.Event, settings: Settings, poll_seconds: float = 2.0
 ) -> None:
-    """Poll the job queue forever. Recovers crashed jobs once at startup, then
-    runs queued jobs one at a time. Cancellation (asyncio) stops it cleanly."""
-    settings = settings or get_settings()
+    """The worker poll loop - runs on a dedicated thread, blocking.
+
+    Recovers crashed jobs once, then drains the queue until `stop` is set.
+    `stop` is checked between jobs: an idle worker exits within `poll_seconds`,
+    and an in-progress ingest finishes before the loop sees the flag and exits
+    (the pipeline itself is not interruptible mid-stage - that is intentional,
+    a half-written run would need crash recovery).
+    """
     conn = connect(settings.db_path)
     try:
         recover_crashed_jobs(conn)
-        while True:
-            ran = process_next_job(conn, settings)
-            # Always yield: sleep when idle, but even after running a job give
-            # the event loop a turn so a stuck-queued job cannot spin the loop
-            # synchronously and starve HTTP handlers (see journal 2026-05-15).
-            await asyncio.sleep(poll_seconds if not ran else 0)
     finally:
         conn.close()
+
+    while not stop.is_set():
+        ran = process_next_job(settings)
+        # Interruptible wait: stop.wait() returns at once when stop is set, so
+        # an idle worker shuts down promptly instead of sleeping out the poll.
+        if not ran:
+            stop.wait(poll_seconds)
+
+
+async def worker_loop(
+    settings: Settings | None = None, poll_seconds: float = 2.0
+) -> None:
+    """Async entry point for the worker (used by `garden serve` and
+    `garden worker`).
+
+    The poll loop runs on a dedicated daemon thread, not in the asyncio event
+    loop - the ingest pipeline is minutes of blocking work (whisper, LLM, VLM,
+    PlantNet) and would otherwise freeze the web server (journal 2026-05-17).
+
+    On cancellation (Ctrl-C / shutdown) this sets the thread's stop event and
+    waits for it: an idle worker stops in ~`poll_seconds`, an in-progress
+    ingest finishes first. The thread is a daemon, so even a wedged worker
+    cannot block interpreter exit - the process can always terminate.
+    """
+    settings = settings or get_settings()
+    stop = threading.Event()
+    thread = threading.Thread(
+        target=run_worker, args=(stop, settings, poll_seconds),
+        name="garden-worker", daemon=True,
+    )
+    thread.start()
+    try:
+        # Idle until cancelled; the worker runs on its own thread.
+        while thread.is_alive():
+            await asyncio.sleep(poll_seconds)
+    finally:
+        stop.set()
+        # Join off the event loop so shutdown itself does not block it.
+        await asyncio.to_thread(thread.join)

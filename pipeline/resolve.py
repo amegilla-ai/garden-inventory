@@ -205,7 +205,8 @@ def wikipedia_lookup(client: httpx.Client, common_name: str) -> dict:
     CALL_COUNTS["wikipedia"] += 1
 
     result = {"query": common_name, "wiki_title": None, "wiki_url": None,
-              "wikidata_id": None, "candidate": None, "rank": None, "error": None}
+              "wikidata_id": None, "candidate": None, "common_name": None,
+              "rank": None, "error": None}
     headers = {"User-Agent": WIKI_UA}
 
     def _get_summary(title: str) -> dict | None:
@@ -267,6 +268,23 @@ def wikipedia_lookup(client: httpx.Client, common_name: str) -> dict:
                 result["rank"] = p105[0]["mainsnak"]["datavalue"]["value"]["id"]
             except (KeyError, TypeError):
                 pass
+
+        # P1843 (taxon common name) is the vernacular name. The entity's
+        # English label is not usable - Wikidata labels plant species by
+        # their binomial ("Olea europaea"), not "Olive". Take the first
+        # English P1843 value that differs from the scientific name.
+        try:
+            sci = (result["candidate"] or "").strip().lower()
+            for c in claims.get("P1843") or []:
+                value = c["mainsnak"].get("datavalue", {}).get("value", {})
+                if not isinstance(value, dict) or value.get("language") != "en":
+                    continue
+                name = (value.get("text") or "").strip()
+                if name and name.lower() != sci:
+                    result["common_name"] = name
+                    break
+        except (AttributeError, TypeError, KeyError):
+            pass
     except httpx.HTTPError as e:
         result["error"] = str(e)
 
@@ -573,19 +591,28 @@ def _taxon_key(genus, species=None, infra_rank=None, infra_ep=None, cultivar=Non
 
 
 def _add_candidate(candidates: list[dict], taxon_key: tuple, channel: str,
-                   channel_value: float, evidence: dict) -> None:
-    """Insert or merge a candidate into the list. Same taxon -> merge channels."""
+                   channel_value: float, evidence: dict,
+                   common_name: str | None = None) -> None:
+    """Insert or merge a candidate into the list. Same taxon -> merge channels.
+
+    `common_name` is the candidate's common name (PlantNet supplies one); it is
+    set on a new candidate and back-filled onto an existing one that has none.
+    """
+    cn = (common_name or "").strip() or None
     # Find existing
     for c in candidates:
         if (c["genus"], c["species"], c["infraspecific_rank"],
             c["infraspecific_epithet"], c["cultivar"]) == taxon_key:
             c["evidence"].append({"channel": channel, "value": channel_value, **evidence})
+            if cn and not c.get("common_name"):
+                c["common_name"] = cn
             return
     g, s, ir, ie, cv = taxon_key
     candidates.append({
         "genus": g, "species": s,
         "infraspecific_rank": ir, "infraspecific_epithet": ie,
         "cultivar": cv,
+        "common_name": cn,
         "evidence": [{"channel": channel, "value": channel_value, **evidence}],
         # score filled by score_candidates() below
         "score": 0.0,
@@ -895,6 +922,7 @@ def resolve_mention(
                 "queried": cand,
                 "wikipedia_title": wiki.get("wiki_title"),
                 "canonical_taxon_name": wiki.get("candidate"),
+                "common_name": wiki.get("common_name"),
                 "rank_qid": qid,
                 "rank_level": rank_level,
             }
@@ -1319,6 +1347,7 @@ def _build_candidates_and_classify(
                 evidence={"source": "wikipedia",
                           "queried": wiki_suggestion.get("common_name_queried"),
                           "rank_level": wiki_suggestion.get("rank_level")},
+                common_name=wiki_suggestion.get("common_name"),
             )
 
     # GBIF FUZZY suggestions
@@ -1355,6 +1384,7 @@ def _build_candidates_and_classify(
             channel_value=float(pn.get("score") or 0.0),
             evidence={"source": "plantnet", "rank": pn.get("rank"),
                       "score": pn.get("score")},
+            common_name=pn.get("common_name"),
         )
 
     # Discourse anchors (already filtered to supported/stable/canonical by

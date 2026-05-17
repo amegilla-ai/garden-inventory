@@ -17,12 +17,37 @@
 </h1>
 
 <section>
-  <h2>Taxonomy</h2>
+  <h2>Identity</h2>
+  <details class="obs-edit-wrap">
+    <summary>Edit identity &amp; notes</summary>
+    <form class="obs-edit" method="post" action="/plants/{{ plant.id }}/edit">
+      <label>Genus
+        <input type="text" name="genus" value="{{ plant.genus }}" required>
+      </label>
+      <label>Species
+        <input type="text" name="species" value="{{ plant.species or '' }}">
+      </label>
+      <label>Cultivar
+        <input type="text" name="cultivar" value="{{ plant.cultivar or '' }}">
+      </label>
+      <label>Common name
+        <input type="text" name="common_name"
+               value="{{ plant.common_name or '' }}">
+      </label>
+      <label>Notes
+        <textarea name="notes" rows="3"
+                  placeholder="Condition, history, where it came from...">{{ plant.notes or '' }}</textarea>
+      </label>
+      <button type="submit">Save identity</button>
+    </form>
+  </details>
   <dl class="taxonomy">
     <dt>Genus</dt><dd>{{ plant.genus }}</dd>
     <dt>Species</dt><dd>{{ plant.species or '-' }}</dd>
     <dt>Cultivar</dt><dd>{{ plant.cultivar or '-' }}</dd>
     <dt>Common name</dt><dd>{{ plant.common_name or '-' }}</dd>
+    {% if plant.family %}<dt>Family</dt><dd>{{ plant.family }}</dd>{% endif %}
+    {% if plant.notes %}<dt>Notes</dt><dd>{{ plant.notes }}</dd>{% endif %}
   </dl>
 </section>
 
@@ -74,7 +99,23 @@
           {% endif %}
         </td>
         <td class="muted">{{ o.created_at or '-' }}</td>
-        <td>{{ o.location_name or '-' }}</td>
+        <td>
+          {% if all_locations %}
+          <form method="post" action="/observations/{{ o.id }}/move-zone"
+                class="move-zone">
+            <select name="location_id" aria-label="Zone">
+              {% for loc in all_locations %}
+              <option value="{{ loc.id }}"
+                {% if loc.id == o.location_id %}selected{% endif %}>
+                {{ loc.name }}</option>
+              {% endfor %}
+            </select>
+            <button type="submit">Move</button>
+          </form>
+          {% else %}
+          {{ o.location_name or '-' }}
+          {% endif %}
+        </td>
         <td>{{ o.count if o.count is not none else '-' }}</td>
         <td><span class="status status-{{ o.status }}">{{ o.status }}</span></td>
         <td class="notes">
@@ -103,17 +144,6 @@
       Merged from plant #{{ m.merged_id }} on {{ m.created_at }}
       {% if m.reversed_at %}<span class="muted">(reversed {{ m.reversed_at }})</span>{% endif %}
     </li>
-    {% endfor %}
-  </ul>
-</section>
-{% endif %}
-
-{% if renders %}
-<section>
-  <h2>Renders</h2>
-  <ul>
-    {% for r in renders %}
-    <li><a href="/runs">Render #{{ r.id }}</a> <span class="muted">{{ r.created_at }}</span></li>
     {% endfor %}
   </ul>
 </section>

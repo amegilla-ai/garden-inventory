@@ -2,69 +2,148 @@
 
 > Status board for "where we are / what's next".
 
-Last updated: 2026-05-16 (end of the transcription/timestamp session - E-13, E-14, whisper-timestamped)
+Last updated: 2026-05-17 (render + compile pipelines dropped; Ctrl-C / threaded-worker fixes)
+
+---
+
+## DO NOT RE-INGEST OR RE-RUN THE PIPELINE
+
+**Hard rule (2026-05-17).** Do not run `garden ingest` or `garden reresolve`
+against the live `data/garden.db` - it overwrites the reviewed inventory.
+Pipeline-stage code changes (parse, resolve, etc.) therefore only take effect
+on a hypothetical future ingest; to apply such a change to existing data,
+write a one-off data fix and get explicit approval first. Running `pytest` is
+fine - tests use throwaway temp databases.
+
+Known consequence: the segment-folding change (below) is in the parse-stage
+code but the live DB still has its 3 old leading unnamed segments, because no
+re-ingest will run. They can only be cleared by a direct data fix.
 
 ---
 
 ## For Claude starting fresh
 
-**The ingest backend and most of the Phase-2 web app are built. The transcriber was just changed to whisper-timestamped. There are TWO fresh known bugs (see Open bugs) - look at those first, then continue the editor tasks.**
+**The ingest backend and the web app are built and running.** Phase 0 (resolver), Phase 1 (ingest stages), Phase 2 (orchestrator, worker, the web app + editor + three-tier review UX) are all done. **Phase 3 (render + compile) was dropped 2026-05-17** - the rendered-video output is not wanted; the app produces inventory data, not video. **237 tests pass; whole repo is ruff-clean.** The project is a git repo at `github.com/amegilla-ai/garden-inventory` (production code only - tests/experiments/data are gitignored).
 
-Done: Phase 0 (resolver at `pipeline/`), Phase 1 (T-01-T-15), Phase 2 web app **T-16 through T-22c**, **T-09b**, **T-27** (pick-candidate), **T-23** (edit/delete observation), **T-23a** (re-attribute). Also recent: **count summing** (REQ-011 - within-run observations sum, latest run wins, no count conflicts) and the **transcription change** - the transcribe stage now uses **whisper-timestamped** (settled by experiments E-13 + E-14) for accurate per-word timestamps. **211 tests pass; whole repo is ruff-clean.** Nothing is committed (no git repo yet).
+There are no known open bugs blocking work. The live `data/garden.db` holds the user's reviewed inventory across 5 ingest runs - **do not re-ingest** (see the rule at the top of this file).
 
 **Read in this order, do not skip:**
 
-1. This file (STATUS.md) - all of it
-2. `~/.claude/CLAUDE.md` (global preferences) and `CLAUDE.md` in this directory (project conventions)
-3. `specs/journal.md` - read the **2026-05-16** Decisions and Challenges entries. This session ran two experiments (E-13, E-14) on transcription, changed the transcriber, did count summing, and built three editor actions. All 2026-05-16 entries are live context. (The 2026-05-15 entries are still relevant background.)
-4. `specs/tasks.md` - everything through T-23a plus T-09b/T-27 is `[x]`. `experiments/E-13/RESULTS.md` and `experiments/E-14/RESULTS.md` record the transcription experiments.
+1. This file (STATUS.md) - all of it, especially the NO RE-INGEST rule and the most-recent session blocks below
+2. `~/.claude/CLAUDE.md` (global preferences) and `CLAUDE.md` in this directory (project conventions - it also carries the NO RE-INGEST rule)
+3. `specs/journal.md` - the **2026-05-17** Decisions and Challenges entries are the live context (curatorial framework, scorecard, segment folding, no-reingestion). 2026-05-16 / 2026-05-15 entries are background.
+4. `specs/tasks.md` - the ordered task list; recent tasks T-42 (scorecard) `[x]`, T-43 (bulk re-identify) planned, T-24 edit half `[x]` / merge half not built
 5. `specs/requirements.md` and `specs/design.md` section 6 (web app route map) as needed
 6. `docs/runbook.md`, `docs/glossary.md`
 
 ---
 
-## START HERE: the next session's work, in priority order
+## START HERE: the next session's work
 
-### 1. Two fresh bugs found in UI testing (see Open bugs below for the full diagnosis)
+No blocking bugs. Candidate work, roughly in priority order:
 
-- **Common names are not populated** - 0 of 158 `candidates.common_name`, 1 of 48 `plants.common_name`. Systematic. The resolver/resolve-stage is not writing common names from PlantNet/GBIF/Wikipedia. User-visible (the dashboard/plant pages show no common names).
-- **Deictic count-update is lost** - "I've got about eight of those" parsed as its own mention (m2, count=8, deictic "those"), but it produced **no observation** and the count of 8 went nowhere. The Platycerium shows count 1, not 8 (or 9). Deictic back-reference + count is not folded onto the referent plant.
+### 1. Unfinished from recent sessions
 
-Both have the diagnosis done in Open bugs - start there.
+- **The 3 stale unnamed segments in the live DB.** The segment-folding change (see 2026-05-17 session block) is in the parse-stage code but the live DB still has 3 old leading unnamed segments - the new logic only affects future ingests, and there will be no re-ingest. They can only be cleared by a one-off data fix (fold each into the next named segment, re-point its mentions, delete the row). Needs explicit user approval before running - it edits the live DB.
+- **T-24 merge** (`POST /merge` + `/merges/{id}/reverse`) - the edit half is built; merge is not. Needed before T-43.
 
-### 2. The remaining editor tasks, in task order
+### 2. Planned but not built
 
-The mention detail page (`/mentions/{id}`) now has working actions: **pick-candidate** (T-27), **edit/delete observation** (T-23), **change identity** (T-23a). The shared correction-event writer is `garden_inventory/corrections.py`. Remaining:
+- **T-43 / REQ-043 - bulk re-identify** - correct a species/cultivar once, apply to several plants (sharing family+genus) via checkboxes. Depends on T-24 merge.
+- **T-44 - collapsible zone panels** on the dashboard (`<details>`/`<summary>`, no route change).
+- **T-23b** archive plants, **T-27a** bbox redraw + PlantNet re-run, **T-27b** mark still unknown, **T-27c** nudge a mention's frame, **T-29** manual add, **T-25** rename locations, **T-26** edit segment boundaries. **T-28** is OBSOLETE (count summing retired conflicts).
+- **Render / compile (Phase 3) - DROPPED 2026-05-17.** The rendered-video output is not wanted; tasks T-30..T-33b are obsolete, not pending work.
 
-- **T-23b - archive plants** that are gone (sticky `plant_presence` flags; dormant tagging would live here too).
-- **T-24 - edit plants and merge** - genus/species/cultivar/common_name; merge two plants.
-- **T-27b - mark still unknown**, **T-27a - bbox redraw**, **T-27c - nudge a mention's frame** (NEW, spec'd this session - for the speaker-leads-camera case).
-- **T-29 - manual add** (scope extended this session: an "Add new" form with an optional video-position picker - the general recovery for any plant the parser merged or dropped).
-- T-25 rename locations, T-26 edit segment boundaries, T-28 (OBSOLETE - count summing retired conflicts).
-- T-22d/e/f/g - mention nav, position picker, search, known-* editor pages.
+### 3. Smaller items
 
-### 3. Smaller fixes
-
-`inventory_state.confidence` never populated, the spoken-notes parse gap, the glance->mention link (all in Open bugs).
+- `inventory_state.confidence` should be the winning channel's confidence, not the resolver's blended score (TODO in `inventory.py`).
+- The parse prompt never emits spoken `notes` (REQ specifies it; unimplemented).
 
 ---
 
-## What is built (Phase 0 + 1 + Phase-2 through T-22c)
+## What is built
 
 **Pipeline (`pipeline/`)** - parse, resolve, discourse, validate/plantnet, locate. Source of truth for parse + resolve. The app layer wraps it.
 
-**App backend (`garden_inventory/`)** - config, db + migration, models, the six ingest stage wrappers, biodiversity, orchestrator, worker, CLI, FastAPI server.
+**App backend (`garden_inventory/`)** - config, db + migration, models, the six ingest stage wrappers, `taxonomy.py` (GBIF/POWO enrichment), `biodiversity.py` (curatorial metrics + scorecard), orchestrator, worker, CLI, FastAPI server.
 
 **Web app (`garden_inventory/routes/` + `templates/`)**:
-- `/` dashboard - tiles (genera/species/plants, cultivars only if any exist), Shannon/Simpson, per-location panels, attention counters, active jobs, filters
-- `/upload`, `/jobs`, `/jobs/{id}` (SSE progress, attention panel, retry/cancel)
-- `/locations`, `/locations/{id}`, `/plants/{id}` (taxonomy, per-location summary, observations table with frame thumbnails + evidence links, merge/render history; prev/next nav, location-scoped via `?location=`)
+- `/` dashboard - count tiles, the curatorial diversity metrics, a scorecard summary, per-location panels, attention counters, active jobs, filters
+- `/scorecard` - the collection scored against institutional benchmarks; `/scorecard/threatened` lists the threatened plants
+- `/upload`, `/jobs`, `/jobs/{id}` (SSE progress with per-stage steps, attention panel, retry/cancel)
+- `/locations`, `/locations/{id}`, `/plants/{id}` - plant detail has the identity edit form, per-observation zone re-assignment, observations table, history
 - `/segments` - name unnamed location segments
 - `/glance`, `/review`, `/unknown` - the three-tier review queues
-- `/mentions/{id}` - mention detail: frame + bbox overlay, candidates with per-channel evidence, parse output, discourse anchor, collapsible raw artefacts. **Read-only - no actions yet.**
+- `/mentions/{id}` - mention detail with working editor actions: pick-candidate, edit/delete observation, change identity (re-attribute), edit the plant's identity
 - `/frames/{run_id}/{ts_ms}` - serves a cached video frame, extracts on demand
+- An advisory **ingest banner** shows on every page while a job runs
+
+**Architecture note:** the worker runs on a dedicated **daemon thread** with a `threading.Event` stop flag (`worker.run_worker`); `worker_loop` spawns it and joins it on shutdown. The web app stays responsive during an ingest, and Ctrl-C stops the app cleanly (an in-progress ingest is waited out; an idle worker exits at once). The DB uses **WAL mode** + a busy timeout. All of these were fixes for the app freezing during ingest / the terminal sticking on Ctrl-C (see 2026-05-17 session blocks).
 
 ---
+
+## 2026-05-17 (latest) - render pipeline dropped
+
+The user decided the rendered/annotated-video output is no longer wanted. **Render + compile (Phase 3) are cut.**
+
+- They were spec-only, never coded - so the cut is mostly spec/doc work. REQ-008/019/029/031 marked DROPPED; tasks T-30..T-33b OBSOLETE; design.md sections 2b/2c flagged; journal Decisions entry.
+- **Migration 0006** drops the four render-only tables: `renders`, `render_labels`, `compilations`, `compilation_items`.
+- Render-aware app code removed: the `renders` nav counter, the render-history section on the plant detail page, the `rendering`/`compiling` job statuses.
+- **Kept:** the `locating` stage and the `placements` bounding boxes. They serve **PlantNet re-identification** (redraw a box, re-run PlantNet on the crop - T-27a), which the user explicitly wants. Only render's *use* of placements is gone.
+- The app's shape is now: ingest a walk-through -> browse, edit, dashboard, scorecard. No video output.
+
+237 tests pass, ruff clean.
+
+## 2026-05-17 - threaded worker, WAL, dead links, threatened-count, move-zone
+
+1. **Worker runs on a daemon thread (the app no longer freezes during ingest).** The ingest pipeline (whisper, LLM, VLM, PlantNet - minutes of blocking work) ran synchronously in the web server's asyncio event loop, so the app froze for the length of every ingest. The worker now runs on a dedicated **daemon thread** (`worker.run_worker`) with a `threading.Event` stop flag; `process_next_job` opens its own DB connection. The event loop stays free - pages respond during an ingest. (An interim `asyncio.to_thread` version caused the Ctrl-C bug below and was replaced.)
+2. **Ctrl-C no longer sticks the terminal.** With the interim `to_thread` worker, Ctrl-C left `garden serve` half-alive holding the terminal - `to_thread` runs on an executor thread that cannot be cancelled, so shutdown blocked on the thread join. The daemon-thread design fixes it: shutdown sets the stop event, an idle worker exits in ~2s, an in-progress ingest is waited out, and the daemon thread can never block process exit. The lifespan prints a "shutting down" line so the wait is not silent.
+3. **WAL mode + busy timeout (`db.py`).** `connect()` had no busy timeout, so a page request opening a connection while the worker was mid-write failed instantly with `database is locked`. `connect()` now sets `journal_mode = WAL` (readers never block writers and vice versa) and a 30s busy timeout. The DB grows `garden.db-wal` / `-shm` sidecar files - normal and safe.
+4. **Dead `/runs` links removed.** The "Renders" nav item and the "Render annotated video" CTA pointed at `/runs` routes that 404. Removed. (The render pipeline was dropped entirely on 2026-05-17 - see that session block - so these are gone for good, not "until Phase 3".)
+5. **Threatened-count fix.** The dashboard scorecard showed 4 threatened taxa, `/scorecard/threatened` listed 5. The list read `plants` directly, the dashboard reads `inventory_state`. Araucaria heterophylla (VU) is a plant row with 0 observations - in the list, not the count. Fixed: `/scorecard/threatened` now joins `inventory_state`. Both show 4.
+6. **Move an observation to a different zone.** New `POST /observations/{id}/move-zone` - re-points one observation's `location_id` to a chosen existing location, for when the locate stage assigned the wrong zone. Per-observation zone `<select>` on the plant detail page; old and new locations recomputed. REQ-013.
+
+237 tests pass, ruff clean. **All of these need a `garden serve` restart to take effect** (a running process holds the old code).
+
+## 2026-05-17 (later) - banner, progress, segments, edit-plant
+
+Four UI/behaviour changes:
+
+1. **Per-stage ingest progress.** The job progress bar only ever showed the indeterminate "flashing" animation - the orchestrator wrote `progress=0.0` for every stage. Now each of the 6 stages sets `stage_index / 6` as it starts and the message reads "... (step N of 6)". `orchestrator._stage_progress()` derives it; `_set_status` applies it. Applies to the next ingest only.
+2. **Ingest banner.** While any job is in a non-terminal status, every page shows a banner warning not to edit (a run rewrites mentions/candidates/observations; a concurrent edit may be overwritten). `nav_counts()` gained `ingest_active`; the banner is in `base.html`. Advisory, not a hard block. REQ-020.
+3. **Segment folding.** `_build_segments` rewritten: the first named zone's segment starts at `0.0` (the opening span folds in), and a between-zone gap already belongs to the earlier zone. With at least one named zone there is now NO unnamed segment - they were noise in the "Segments to name" queue. An unnamed segment only exists when no zone is ever named. REQ-004, design 5.3. **Parse-stage code - the live DB's 3 old unnamed segments are unaffected (no re-ingest); they need a one-off data fix.**
+4. **Edit plant identity.** New `POST /plants/{id}/edit` - edit genus/species/cultivar/common_name and a new free-text `plants.notes` field (migration 0005). Edit form on the plant detail page and the mention detail page. Editing onto an existing plant's exact triple returns a 409 pointing at merge. This is T-24's edit half; merge (`POST /merge`) is still unbuilt. REQ-013.
+
+Migration 0005 adds `plants.notes`. 231 tests pass, ruff clean.
+
+## 2026-05-17 - curatorial diversity framework
+
+The dashboard's biodiversity view was Shannon H' / Simpson D. Those indices need population evenness; this garden is a collection (greenhouse + bonsai, one specimen per species) so they were misleading. Replaced with the **Curatorial Diversity Framework**:
+
+1. **Taxonomic Breadth** - distinct families + genera. Family from GBIF `species/match`.
+2. **Geographical Span** - distinct TDWG Level-1 native regions (9 botanical continents). Native range from **POWO** (Kew's Plants of the World Online). GBIF distributions and Wikidata were both checked and rejected - neither gives reliable *native* origin. POWO's taxon record splits `natives` from `introduced`.
+3. **Anthropogenic Density** - distinct species / `GARDEN_AREA_SQM` (one manual config value).
+
+Changes: new `garden_inventory/taxonomy.py` (GBIF family + POWO native-region lookups, cached in `lookup_cache`); migration `0003` adds `plants.family` + `plants.native_regions` and widens the `lookup_cache.channel` CHECK to allow `powo`; `biodiversity.py` rewritten (`metrics()` + `zone_counts()`, no Shannon/Simpson); `dashboard.py` / `dashboard.html` rewritten (curatorial tiles, new explainer, granularity toggle dropped); `locations_plants.py` + its two templates switched to `zone_counts`; orchestrator runs `_enrich_taxonomy` after ingest and re-resolve. `config.py` gains `garden_area_sqm`. Live `data/garden.db` backfilled: 47/48 plants have a family, 33/48 have native regions (the rest are genus-only or POWO has no distribution). Live dashboard: 29 families, 40 genera, 8 of 9 native regions.
+
+NOTE: POWO has no official public API - the `/api/2/` endpoints are the unofficial ones `pykew` uses. Scoped to the one Span metric, fetched once per taxon and cached forever. GBIF stays the resolver's taxonomy channel (its fuzzy match absorbs whisper misspellings; a POWO exact search would not).
+
+### Collection scorecard (REQ-042)
+
+A second 2026-05-17 change: a `/scorecard` page that scores the collection against the benchmarks botanical institutions use, plus a summary block on the dashboard. Four scored benchmarks, each with a home target and a world-class figure:
+
+1. **Taxa-to-plant ratio** (`plants / species`) - target < 2.0.
+2. **Phylogenetic families** - target >= 20.
+3. **Pure species share** (% of plants with a species and no cultivar) - target >= 40%.
+4. **Threatened taxa** (IUCN category in NT/VU/EN/CR/EW/EX) - target >= 3.
+
+IUCN status comes from **GBIF** (`/species/{key}/iucnRedListCategory` - GBIF mirrors IUCN), not the IUCN API: GBIF needs no token and is already called for family. `biodiversity.scorecard()` computes it; `migrations/0004` adds `plants.iucn_category`. Live DB: 16/48 plants have an IUCN status, 5 threatened (Wollemia CR, Ginkgo EN, Cryptomeria NT, Podocarpus + Araucaria VU). Live scorecard: 3 of 4 targets met (families 29, pure-species 62%, threatened 5 all met; taxa-to-plant ratio 2.69 is above the < 2.0 target).
+
+## Late 2026-05-16 - common names + dashboard
+
+9. **Wikipedia common names** - PlantNet alone left 12/48 plants with no common name. The resolver now also reads **Wikidata property P1843 (taxon common name)** in `wikipedia_lookup()`. NOTE: the Wikidata *entity label* is NOT a common-name source - Wikidata labels plant species by their binomial ("Olea europaea"), so P1843 is the only correct property. The `common_name` flows candidate -> `candidates` table -> `plants`. `get_or_create_plant` now **back-fills** `common_name` onto an existing plant row that lacks one (a re-resolve reuses the plant row, so a name found later would otherwise never land). Coverage: **27/48 plants** now have a common name.
+10. **Dashboard (REQ-012)** - added a collapsible "What do Shannon H' and Simpson D mean?" explainer; **fixed the cultivar count** (the tile counted every plant via `cultivar_div.bucket_count`; now counts distinct display names with a non-empty `cultivar`); each location panel header now shows a **per-zone count** (`N plants - M species/cultivars`).
+11. The live `data/garden.db` was re-resolved (resolve + write_inventory only, no re-ingest) to apply the common names. **215 tests pass; ruff clean.**
 
 ## What this session did (2026-05-16)
 
@@ -73,27 +152,17 @@ The mention detail page (`/mentions/{id}`) now has working actions: **pick-candi
 3. **Count summing (REQ-011 rewritten)** - within a run, observations of the same `(plant, location)` sum; across runs, latest run wins. `recompute_inventory` no longer writes `count_conflicts`; T-28 marked OBSOLETE.
 4. **Transcription change** - two experiments (E-13, E-14) settled that whisper.cpp's word timestamps drift and do not work for frame extraction. The transcribe stage now uses **whisper-timestamped** (`condition_on_previous_text=False`, `detect_disfluencies=True`). E-14 verified 11/12 mention frames land on the right plant. `whisper-timestamped` added to `pyproject.toml`. `experiments/E-13/` and `E-14/` hold the experiment code + RESULTS.md.
 5. **Decisions journalled** - pause-based mention splitting was explored and **dropped** (manual-add at a video position is the general recovery instead - T-29 scope extended). New task **T-27c** (frame nudge).
-6. The greenhouse video was re-ingested several times; the live `data/garden.db` is the final whisper-timestamped run.
+6. **Two bugs fixed** - common names not populated (`_add_candidate` dropped them), and the deictic count-fold (a parse-prompt rule: "eight of those" folds into the named plant's mention). Also: confidence column dropped from the dashboard, dashboard sorting added (name/common/count), presence column dropped from the dashboard, glance->mention-detail link, Upload link added to the top nav.
+7. **git** - the project is now its own repo, pushed to `github.com/amegilla-ai/garden-inventory` (`main`). Production code only - tests, experiments, data, .env, the video are all gitignored.
+8. The greenhouse video was re-ingested several times; the live `data/garden.db` is the final run (whisper-timestamped, with both bug fixes).
 
 ---
 
 ## Open bugs / findings
 
-### Fresh bugs (2026-05-16, found in UI testing of the whisper-timestamped run) - START HERE
+These are genuinely open. Bugs fixed in 2026-05-16/17 sessions (common names not populated, deictic count-loss, the ingest freeze, the threatened-count mismatch, etc.) are described in the dated session blocks above, not here.
 
-- **Common names not populated (systematic).** Verified: **0 of 158 `candidates.common_name`**, 1 of 48 `plants.common_name`. ROOT CAUSE FOUND: `pipeline/resolve.py` `_add_candidate()` builds each candidate dict with `genus/species/infraspecific_*/cultivar/evidence/score` and **no `common_name` key at all** - the resolver never attaches a common name to its candidates. So `garden_inventory/stages/resolve.py` `_persist_candidates()` correctly writes `NULL` (line ~116) because the dict has nothing to write. FIX (two parts, not a one-liner - it is a `pipeline/resolve.py` change, spec-first): (1) `_add_candidate` must capture a `common_name` onto the candidate - the common names ARE available (PlantNet evidence rows carry `common_name`; the speaker's `forms.common_name_phrase` is another source). DESIGN DECISION needed: which source wins - PlantNet's English common name, or the speaker's spoken common-name phrase? (2) then `_persist_candidates` writes `cand.get("common_name")` instead of literal `NULL`.
-
-- **Deictic count-update is lost.** Transcript: "...the staghorn ferns. I've got about eight of those." The parser correctly made TWO mentions: m1 "Platicarium bifurcatum, the staghorn ferns" (count 1) and m2 "about eight of those" (count 8, `reference.is_deictic=true`). But m2 has **no `plant_observations` row at all** - it is a pure deictic with no identifier of its own, so the resolver produced no candidate for it, so `write_inventory` created no observation. The count of 8 sits on the `mentions` row and goes nowhere; Platycerium shows count 1. A deictic mention that carries a count ("eight of those") should update the referent plant's count (or its observation), not vanish. This is a resolver / write_inventory gap - a deictic-with-count needs to inherit the prior mention's identity and apply its count.
-
-### Fixed this session (2026-05-16, end)
-
-- **`inventory_state.confidence`** - `recompute_inventory` now populates it (MAX of the run's observation `identification_confidence` per plant). NOTE: it should really be the *winning channel's* confidence (text/image/garden-context - whichever decided the identity), not the resolver's blended score - that needs `write_inventory` to read the candidate's `channel_evidence`; left as a follow-up (TODO comment in `inventory.py`).
-- **Confidence column dropped from the dashboard.** Per a 2026-05-16 decision: the dashboard / location / plant-detail plant tables no longer show a per-plant confidence column (every dashboard plant is `auto_confirm` - confidence is acted on in `/review`, not here). REQ-012 updated. The min-confidence *filter slider* + biodiversity threshold stay (they still read `inventory_state.confidence`).
-- **Glance rows now link to mention detail** - `/glance` rows have a "detail" link to `/mentions/{id}?from=glance`.
-
-### Older open bugs
-
-- **Parse never extracts spoken notes.** requirements.md specifies a notes slot ("anything else said about the plant" - condition, history). The parse prompt never emits `notes`; `parse.py` writes `notes=NULL`. An unimplemented requirement. Touching the parse prompt is high-risk; verify with the T-41 eval harness. See journal Challenges 2026-05-15.
+- **Parse never extracts spoken notes.** requirements.md specifies a notes slot ("anything else said about the plant" - condition, history). The parse prompt never emits `notes`; `parse.py` writes `notes=NULL`. An unimplemented requirement. Touching the parse prompt is high-risk; verify with the T-41 eval harness. See journal Challenges 2026-05-15. (Note: the editor now has a separate plant-level `notes` field, REQ-013/migration 0005 - that is user-entered, unrelated to this parse gap.)
 - **Family-rank candidate can outrank a genus-rank one.** A `Cactaceae` candidate from one Wikipedia P225 hit (0.75) outranked PlantNet's correct `Rhipsalis` (0.039). A resolver-scoring issue; the fix belongs in T-41 (needs the eval harness to retune without flying blind).
 - **A VLM prominent-fallback box can send a clearly-named plant to review.** When the VLM cannot find the named plant it boxes the most prominent one (`match_level='prominent'`); PlantNet then confidently IDs that wrong plant and the image-text disagreement rule demotes a correct text resolution. `vlm_match_level` is captured (migration 0002). NOT yet acted on. Open question: should REQ-033 ignore `prominent`-level placements? See journal Challenges 2026-05-16.
 - **Resolver mangles "Callitris".** The speaker's "calyterus" / "colectris" (whisper's spelling of the spoken "Callitris") resolved to wrong conifers (Cryptomeria, Araucaria) on the latest run. Resolver accuracy, separate from timing - revisit with T-41.
@@ -101,24 +170,18 @@ The mention detail page (`/mentions/{id}`) now has working actions: **pick-candi
 
 ---
 
-## Real test dataset
+## Live dataset
 
-There is a populated real-ingest DB at the default config path `data/garden.db` (persistent, gitignored). The current run is the full greenhouse video transcribed with whisper-timestamped: 68 mentions, 62 observations (49 auto_confirm / 9 needs_review / 4 needs_id), 45 plants, 1 location, frames in `data/frames/`. Source video at `videos/greenhouse-edited-v2.mp4`. `plant_list.txt` in the project root is a dump of the 62 observations in sequence (regenerate any time). To browser-test (config defaults point here):
+`data/garden.db` (default config path, persistent, gitignored) holds the user's reviewed inventory across **5 ingest runs**: 118 observations, 80 plants (56 with a common name), 69 inventory_state rows, 3 locations. Frames in `data/frames/`. Videos in `videos/` (gitignored).
+
+**This is real reviewed data - do not re-ingest or re-run the pipeline against it** (see the rule at the top of this file). To browser-test it, just run the app:
 
 ```bash
 cd ~/Projects/garden-apps/inventory && source ~/Projects/.venv/bin/activate
 garden serve --port 8077
 ```
 
-To rebuild from scratch (LLM/VLM server up on :8060, PlantNet key in `.env`):
-
-```bash
-rm -f data/garden.db data/garden.db-* && rm -rf data/frames
-garden init-db
-garden ingest videos/greenhouse-edited-v2.mp4 --mode add_or_update --yes
-```
-
-The full ingest takes a while: whisper-timestamped transcription (~45s on the GPU), then ~one VLM call and ~one PlantNet call per mention (68 here, under the 500/day PlantNet limit). If parse times out (a transient LLM-server hiccup, seen once), just re-run `garden ingest` - transcribe is checkpointed and a re-run resumes fast.
+The LLM server on `:8060` is only needed for an ingest, not for browsing. If a fresh throwaway DB is ever needed for development, point `DB_PATH` at a different file and `garden init-db` it - never rebuild the live `data/garden.db`.
 
 ---
 
@@ -130,12 +193,15 @@ inventory/
 ├── experiments/               # E-01..E-14 - history only, NOT read at runtime.
 │                              #   E-13/E-14 = the transcription experiments (RESULTS.md each).
 ├── garden_inventory/          # FastAPI app
-│   ├── routes/                # dashboard, jobs, locations_plants, segments, review
+│   ├── routes/                # dashboard, scorecard, jobs, locations_plants, segments, review
+│   ├── taxonomy.py            # GBIF family/IUCN + POWO native-region enrichment
+│   ├── biodiversity.py        # curatorial metrics + collection scorecard
 │   ├── corrections.py         # the only writer of known_corrections (T-27/T-23a)
+│   ├── nav.py                 # top-nav counters + ingest_active flag
 │   ├── templates/             # Jinja2
 │   ├── stages/                # the six ingest stage wrappers + orchestrator
 │   └── static/style.css
-├── migrations/{0001_initial,0002_placement_vlm_fields}.sql
+├── migrations/0001..0006   # 0006 drops the render-only tables (render pipeline cut)
 ├── specs/{requirements,design,tasks,journal}.md
 ├── docs/{glossary,runbook}.md
 └── STATUS.md (this file)

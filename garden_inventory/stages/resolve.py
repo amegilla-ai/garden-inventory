@@ -113,13 +113,14 @@ def _persist_candidates(
         conn.execute(
             "INSERT INTO candidates(mention_id, ordinal, genus, species, cultivar, "
             "common_name, score, slots_hit, channel_evidence, status, created_at) "
-            "VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, datetime('now'))",
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))",
             (
                 mention_id,
                 ordinal,
                 cand.get("genus"),
                 cand.get("species"),
                 cand.get("cultivar"),
+                cand.get("common_name"),
                 cand.get("score", 0.0),
                 json.dumps(_slots_hit(cand)),
                 json.dumps(_channel_evidence(cand)),

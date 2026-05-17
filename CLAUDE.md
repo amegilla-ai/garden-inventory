@@ -2,6 +2,18 @@
 
 Project-specific instructions for Claude Code sessions working in this repo.
 
+## DO NOT RE-INGEST OR RE-RUN THE PIPELINE
+
+**Hard rule, set 2026-05-17.** Do not run `garden ingest`, `garden reresolve`,
+or anything that re-runs the ingest/parse/resolve pipeline against the live
+`data/garden.db`. The database holds the user's reviewed inventory; a re-ingest
+or re-resolve overwrites it. Pipeline-stage code changes therefore only apply
+to hypothetical future ingests - to apply a change to existing data, write a
+one-off data fix and get explicit approval before running it.
+
+Running the test suite (`pytest`) is fine - tests use throwaway temp databases
+and never touch `data/garden.db` or call the pipeline.
+
 ## Read on session start
 
 1. **`STATUS.md`** in this directory - what's done, what's next, where to pick up

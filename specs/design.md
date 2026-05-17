@@ -8,12 +8,12 @@
 
 ## 1. High-level architecture
 
-Four categories of write:
+Two categories of write (render + compile were dropped 2026-05-17 - see below):
 
 1. **Pipeline 1 - ingest & label** (background, async): produces inventory data, no video
-2. **Pipeline 2 - render** (background, async, user-triggered): produces annotated mp4 from current DB state
-3. **Pipeline 3 - compile** (background, async, user-triggered): concatenates existing rendered mp4s into one combined output, lossless
-4. **User updates** (synchronous HTTP): refine any field in the editor
+2. **User updates** (synchronous HTTP): refine any field in the editor
+
+~~Pipeline 2 - render~~ and ~~Pipeline 3 - compile~~ were **DROPPED 2026-05-17**: the user no longer wants the annotated-video output. Sections 2b and 2c below, and the `renders` / `render_labels` / `compilations` / `compilation_items` tables, are retained for history but are not built and the tables are dropped in migration 0006. The `placements` table and the `locating` stage stay - they serve PlantNet re-identification, not label rendering.
 
 ```
 Phone --upload--> +-------------------------+
@@ -73,7 +73,7 @@ Determinism note: the `parse` stage is deterministic for a given transcript - th
 
 Segments where the LLM heard a name are linked to (or create) `locations` rows from the `location_events` stream during `parse` (exact normalised string match - no fuzzy logic, no suggested list). Segments with no spoken name keep `location_id = NULL` and surface in the dashboard's "segments to name" counter (REQ-007, REQ-012).
 
-### 2b. Pipeline 2 - render (user-triggered)
+### 2b. Pipeline 2 - render (user-triggered)  [DROPPED 2026-05-17 - retained for history]
 
 Produces the annotated mp4. Reads current DB state at start.
 
@@ -88,7 +88,7 @@ done                    (job complete; renders row inserted)
 
 The render stage is a pure function of (source video, placements from ingest, current observations/locations at job start, overlay options). It does not call the LLM, VLM, or PlantNet. Multiple render jobs can coexist for one run; each writes a distinct output file referenced by a `renders` row.
 
-### 2c. Pipeline 3 - compile (user-triggered)
+### 2c. Pipeline 3 - compile (user-triggered)  [DROPPED 2026-05-17 - retained for history]
 
 Stitches existing rendered mp4s into one combined mp4. Reads no DB state beyond the `renders` rows it's concatenating.
 
@@ -428,7 +428,7 @@ exist until `write_inventory`), so it writes `mention_id`; `write_inventory`
 then back-fills `observation_id`. Editable by the user in the editor (drag the
 label, or revert to fallback).
 
-### renders (REQ-008, REQ-019, REQ-029)
+### renders (REQ-008, REQ-019, REQ-029)  [DROPPED - table removed in migration 0006]
 ```
 id              INTEGER PK
 run_id          INTEGER FK
@@ -440,7 +440,7 @@ created_at      TEXT
 
 Per-render label data is captured in `render_labels` (next table), normalised rather than as a JSON blob.
 
-### render_labels (REQ-008, REQ-029)
+### render_labels (REQ-008, REQ-029)  [DROPPED - table removed in migration 0006]
 ```
 id              INTEGER PK
 render_id       INTEGER FK -> renders.id
@@ -489,7 +489,7 @@ completed_at    TEXT NULL
 ```
 Index: (status, created_at), (run_id), (job_type, status).
 
-### compilations (REQ-031)
+### compilations (REQ-031)  [DROPPED - table removed in migration 0006]
 ```
 id              INTEGER PK
 output_path     TEXT NOT NULL
@@ -497,7 +497,7 @@ created_at      TEXT
 notes           TEXT
 ```
 
-### compilation_items (REQ-031)
+### compilation_items (REQ-031)  [DROPPED - table removed in migration 0006]
 ```
 id              INTEGER PK
 compilation_id  INTEGER FK -> compilations.id
@@ -620,15 +620,20 @@ every event carries a name. Segments are built from the event timestamps:
    (lowercase trim, strip leading articles like "the"), look up `locations` by
    `normalised_name`, link if found, else create a `locations` row with
    `name = name.title()` and link.
-2. If the first event's `ts` is greater than 0, the span `[0, first_event_ts)`
-   becomes a `location_segments` row with `location_id = NULL` - plants
-   mentioned before any zone was named. It shows up as `Location N @ MM:SS` in
-   the editor's "Segments to name" view (T-21). If the speaker never names a
-   zone, the whole run is one such unnamed segment.
+2. The **first** named event's segment starts at `0.0`, not at its own `ts` -
+   the opening span before the speaker names anything folds into the first
+   zone (the camera has not moved yet). A span between two named zones already
+   belongs to the earlier zone, since each segment runs from its event to the
+   *next* event. So with at least one named zone there is no unnamed segment
+   at all (changed 2026-05-17 - leading and between-zone unnamed gaps were
+   noise in the "Segments to name" queue, not genuine unlabelled areas).
+3. Only when the speaker never names a zone is there an unnamed segment: the
+   whole run becomes one `location_segments` row with `location_id = NULL`,
+   shown as `Location N @ MM:SS` in the editor's "Segments to name" view
+   (T-21).
 
-So an unnamed segment is a *gap before naming*, not a `movement_cue` event -
-the parser does not emit nameless events. The `kind='movement_cue'` enum value
-on `location_events` is unused by the current parser; retained for a possible
+The `kind='movement_cue'` enum value on `location_events` is unused by the
+current parser - it does not emit nameless events; retained for a possible
 future manual-segment flow.
 
 No suggested list, no fuzzy matching. Two strings differ -> two locations. The user merges them in the editor if they meant the same place. Same merge mechanism as plant merges (REQ-013).
@@ -797,30 +802,41 @@ Any failure rolls back the transaction; `runs.status = 'failed'` is set on the e
 
 ## 5a. Background worker (REQ-020)
 
-A single worker process consumes the `jobs` table. Started by `garden serve` (in the same process via `asyncio.create_task`) or standalone via `garden worker`.
+A single worker consumes the `jobs` table. Started by `garden serve` (in the same process via `asyncio.create_task`) or standalone via `garden worker`.
 
 ```python
-async def worker_loop():
-    while True:
-        job = pick_next_queued_job()  # SELECT ... FOR UPDATE-like via short tx
-        if not job:
+def run_worker(stop, settings):          # runs on a dedicated daemon thread
+    recover_crashed_jobs(...)             # once at startup
+    while not stop.is_set():
+        # The ingest pipeline is minutes of blocking work (whisper, LLM, VLM,
+        # PlantNet). It runs on this worker thread, not the event loop, so the
+        # web server keeps serving pages during an ingest (journal 2026-05-17).
+        ran = process_next_job(settings)
+        if not ran:
+            stop.wait(2)                  # interruptible idle poll
+
+async def worker_loop():                  # async entry point for the lifespan
+    stop = threading.Event()
+    thread = Thread(target=run_worker, args=(stop, settings), daemon=True)
+    thread.start()
+    try:
+        while thread.is_alive():
             await asyncio.sleep(2)
-            continue
-        try:
-            run_pipeline(job)
-        except VerificationPause:
-            # job already in awaiting_verification; resume happens via web form
-            continue
-        except Exception as e:
-            mark_failed(job, current_stage, e)
+    finally:
+        stop.set()
+        await asyncio.to_thread(thread.join)
 ```
+
+`process_next_job` claims the oldest queued job and runs it; it opens its own SQLite connection because a connection must not cross threads. `process_job` wraps `run_ingest` in `except Exception` - a stage failure is recorded on the job/run and the loop keeps draining.
 
 Properties:
 - **Single worker** - the queue is sequential. The DGX Spark can't really parallelise multiple ingests anyway (LLM/VLM/Whisper compete for GPU). Keeps the design tiny.
+- **Runs off the event loop** - the poll loop runs on a dedicated **daemon thread** (not `asyncio.to_thread`, which is for one-off offloads and cannot be cancelled - see journal Challenges 2026-05-17). `garden serve` keeps serving pages during an ingest. The DB is in WAL mode so the worker thread's writes and request threads' reads do not block each other.
+- **Clean shutdown** - on Ctrl-C / shutdown the lifespan sets the thread's stop `Event`. An idle worker exits within one poll interval; an in-progress ingest finishes its current job first (the pipeline is not interruptible mid-stage). The thread is a daemon, so a wedged worker can never block process exit.
 - **Crash recovery** - on worker startup, any job not in `queued`, `done`, or `failed` is moved to `failed` with `error = "worker restarted mid-stage"`. The user can retry from the editor.
 - **Retry semantics** - retrying a failed job creates a new `jobs` row that references the same `run_id`. Stages that already completed (transcript, mentions, locations) are skipped by reusing the data on the `runs` row.
 - **Non-blocking** - no `awaiting_*` states. Jobs go straight from `queued` to `done` (or `failed`). Location naming and observation review happen in the editor at the user's pace.
-- **Progress events** - each stage updates `stage_progress`, `message`, `updated_at`. The web app polls or subscribes via SSE on `/jobs/{id}/events`.
+- **Progress events** - each stage updates `stage_progress` (stage-step: `stage_index / 6`), `message`, `updated_at`. The web app polls or subscribes via SSE on `/jobs/{id}/events`.
 
 ---
 
@@ -845,7 +861,8 @@ POST /jobs/{id}/cancel          cancel queued job
 Dashboard + editor (REQ-012, REQ-013):
 ```
 GET  /                          dashboard summary
-GET  /locations                 list with per-location biodiversity
+GET  /scorecard                 collection scorecard vs institutional benchmarks
+GET  /locations                 list with per-location plant + species counts
 GET  /locations/{id}            plant table for one location
 GET  /plants/{id}               plant detail across locations
 POST /plants/{id}/edit          edit species/common/confidence
@@ -890,10 +907,12 @@ GET  /healthz
 
 ### Dashboard
 
-- Top tiles: total species (visible / total), total plants (visible / total), Shannon H' and Simpson D at species-level (default) with toggle for cultivar-level
-- Filter toggles: "currently visible only", min-confidence slider, include-superseded toggle, biodiversity granularity (species | cultivar)
-- Per-location panel: counts, both indices, presence breakdown (visible / not_visible_this_season / possibly_gone / dormant)
-- Plant rows display `display_name`, common name in parens, count, confidence, presence, and a truncated `notes` preview (tap/hover to expand)
+- Top tiles: total genera / species / cultivars / plants
+- Curatorial diversity metrics (REQ-012, replaces Shannon/Simpson - changed 2026-05-17): **Taxonomic Breadth** (distinct families + genera), **Geographical Span** (distinct TDWG Level-1 native regions), **Anthropogenic Density** (species / `GARDEN_AREA_SQM`). The metrics are computed by `garden_inventory/biodiversity.py` from the inventory rows plus the `plants.family` and per-plant native-region data.
+- Family is sourced from GBIF (`species/match` -> `family`), native regions from POWO (taxon distribution `natives`, TDWG L1). Both are fetched once per taxon, cached in `lookup_cache`, and stored on the plant.
+- Filter toggles: "currently visible only", min-confidence slider, include-superseded toggle
+- Per-location panel: per-zone count (total individuals + distinct species), presence breakdown (visible / not_visible_this_season / possibly_gone / dormant)
+- Plant rows display `display_name`, common name, count - sortable; no confidence or presence column (see REQ-012)
 - Free-text search box matches across `common_name`, `display_name`, and `notes`
 - Recent runs strip with status badges
 - "Active jobs" widget showing any non-terminal jobs (link to job detail)
@@ -994,11 +1013,11 @@ inventory/
 │   │   ├── validate.py        # plantnet + gbif + wiki
 │   │   ├── resolve.py         # thin wrapper calling pipeline.resolve
 │   │   ├── locate.py          # VLM call
-│   │   ├── render.py          # ffmpeg filter graph
 │   │   ├── inventory.py       # recompute_inventory, recompute_presence
-│   │   └── orchestrator.py    # run_pipeline(job): stage dispatcher with resume
-│   ├── worker.py              # worker_loop, crash recovery
-│   ├── biodiversity.py        # Shannon, Simpson
+│   │   └── orchestrator.py    # run_ingest(job): stage dispatcher with resume
+│   ├── worker.py              # worker daemon thread, crash recovery
+│   ├── biodiversity.py        # curatorial metrics + collection scorecard
+│   ├── taxonomy.py            # GBIF family/IUCN + POWO native-region enrichment
 │   ├── server.py              # FastAPI app factory, starts worker task
 │   ├── routes/
 │   │   ├── dashboard.py

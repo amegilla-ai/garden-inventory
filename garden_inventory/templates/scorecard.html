@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}Collection scorecard - garden-inventory{% endblock %}
+{% block content %}
+<h1>Collection scorecard</h1>
+
+<p class="muted">
+  {{ score.met_count }} of {{ score.benchmarks | length }} home-collection
+  targets met.
+</p>
+
+<p>
+  These benchmarks are the ones botanical institutions use to judge a living
+  collection - a curated <em>ex-situ</em> archive - rather than a wild
+  ecosystem. The "your target" column is an aspirational figure for a
+  home-scale collection; the institutional column is what a world-class
+  garden achieves. The scorecard is descriptive only - nothing in the app
+  depends on it.
+</p>
+
+<table class="plants scorecard">
+  <thead>
+    <tr>
+      <th>Benchmark</th>
+      <th>Your collection</th>
+      <th>Your target</th>
+      <th>World-class</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for b in score.benchmarks %}
+    <tr>
+      <td>
+        <strong>{{ b.label }}</strong>
+        <div class="muted bench-note">{{ b.note }}</div>
+      </td>
+      <td class="bench-value">
+        {% if b.key == 'threatened' %}
+          <a href="/scorecard/threatened">{{ b.value }}</a>
+        {% else %}
+          {{ b.value }}
+        {% endif %}
+        {% if b.met is true %}
+          <span class="bench-status met">target met</span>
+        {% elif b.met is false %}
+          <span class="bench-status below">below target</span>
+        {% endif %}
+      </td>
+      <td>{{ b.target }}</td>
+      <td class="muted">{{ b.institutional }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<details class="biodiversity-help">
+  <summary>How to read these benchmarks</summary>
+  <ul>
+    <li>
+      <strong>Taxa-to-plant ratio</strong> - individuals divided by distinct
+      species. A living library keeps few duplicates of each plant, so a
+      lower ratio is better. Five pots of the same juniper cultivar pushes it
+      up; one specimen each of five species keeps it at 1.0.
+    </li>
+    <li>
+      <strong>Phylogenetic families</strong> - how many distinct botanical
+      families the collection spans. Collecting 50 kinds of pine scores low
+      here; spreading across conifers, maples, figs, orchids, cacti scores
+      high. This is evolutionary breadth, not just a species count.
+    </li>
+    <li>
+      <strong>Pure species share</strong> - the share of plants that are
+      true botanical species rather than nursery cultivars or hybrids. It is
+      a <em>proxy</em> for wild provenance - the app records whether a plant
+      has a cultivar name, not its actual collection lineage, so it cannot
+      verify a plant was wild-sourced. A pure <em>Acer palmatum</em> counts;
+      a modified cultivar like 'Bloodgood' does not.
+    </li>
+    <li>
+      <strong>Threatened taxa</strong> - plants in an IUCN Red List
+      threatened category (Near Threatened through Extinct). Status comes
+      from GBIF. Several classic collection plants - Dawn Redwood, Wollemi
+      Pine, Ginkgo - are threatened in the wild, which turns a hobby
+      collection into a genuine genetic refuge.
+    </li>
+  </ul>
+</details>
+
+<p><a href="/">&larr; Back to dashboard</a></p>
+{% endblock %}
