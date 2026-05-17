@@ -749,6 +749,40 @@ Single-user for now. Open-source release is a future goal, so no personally iden
 
 ---
 
+### REQ-047 - Multiple gardens (planned, not built)
+
+**As** a gardener with more than one property
+**I want** to keep a separate inventory for each garden
+**So that** plants, zones, and runs from one property are not mixed with another
+
+**Status:** planned future feature, not built. v1 is single-garden: one `db_path`, a global `garden_area_sqm`, no `garden` table, no garden id on any row.
+
+**Acceptance (intended).** Two candidate models, the choice deferred to when the task is picked up:
+
+- **One DB file per garden** - each garden is its own `garden.db`. The app switches which file it opens; a garden-management screen creates and selects gardens. Per-garden config (name, `garden_area_sqm`) moves from env vars into a config table inside the DB so it travels with the garden. Fits the current architecture - one DB already is one garden implicitly - and pairs with REQ-048 (an exported garden is a DB file).
+- **Multi-garden in one DB** - a `gardens` table; every `runs` / `locations` / `plants` row carries a `garden_id`; a garden picker in the top nav scopes every page. Touches nearly every query and route.
+
+---
+
+### REQ-048 - Export a garden and view it without an LLM (planned, not built)
+
+**As** a gardener who has populated an inventory
+**I want** to share the finished garden with someone who has no local LLM
+**So that** they can browse the collection without running the ingest pipeline
+
+**Status:** planned future feature, not built.
+
+**Grounding fact:** the web app's routes never call the LLM. Browsing, the dashboard, the scorecard, the editor, and the review queues are pure DB reads/writes. Only the ingest pipeline (transcribe / parse / resolve) and PlantNet re-identification need the LLM. A populated `garden.db` is therefore fully browsable with no LLM and no PlantNet key.
+
+**Acceptance (intended).** Two candidate shapes, the choice deferred:
+
+- **Export the DB + a read-only app mode** - export bundles the populated `garden.db` and `data/frames/` into a downloadable artefact. The recipient runs the same app in a no-ingest mode: dashboard, scorecard, browse, and review queues work; upload and ingest are disabled. Needs Python and the app, no LLM, no PlantNet. Reuses the whole existing app.
+- **Static HTML export** - pre-render the inventory to standalone HTML files; the recipient needs only a browser. More build work; no live editing or review queues.
+
+Interlocks with REQ-047: in both, the unit is "a garden = a DB file".
+
+---
+
 ### REQ-038 - Pipeline directory as source of truth
 
 **As** the maintainer

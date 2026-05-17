@@ -556,6 +556,13 @@ Captured here so they are not lost, but explicitly out of scope for v1:
 - **Cross-run discourse memory** - anchors persist across runs so a follow-up walk can inherit identity from the prior run's stable anchors. v1 discourse is per-run only.
 - **Parsed reconsider audit view** - render `reconsider_raw` as a structured "mode chosen + escalation path + decision" view instead of raw JSON.
 - **Tuned text-slot channel weights** - currently uniform; tune empirically once we have a larger ground-truth corpus.
+- **Multiple gardens / new property** (REQ-047) - support more than one garden. v1 assumes a single garden: one `db_path`, a global `garden_area_sqm`, no `garden` table, no garden id on any row. Two models, decision deferred to when the task is picked up:
+  - *One DB file per garden* - each garden is its own `garden.db`; the app switches which file it opens, with a garden-management screen to create/pick one. Per-garden config (name, area) moves from env vars into a config table inside the DB. Fits the current architecture (one DB already is one garden, implicitly); pairs naturally with the export feature below.
+  - *Multi-garden in one DB* - a `gardens` table, every `runs`/`locations`/`plants` row scoped by `garden_id`, a garden picker in the nav. Touches nearly every query and route. Large.
+- **Export a garden + viewer for LLM-less users** (REQ-048) - let someone with a populated garden share it with people who have no local LLM. Key fact: the web app's routes never call the LLM - browsing, dashboard, scorecard, editor, and review queues are pure DB reads/writes; only the ingest pipeline (and PlantNet re-ID) need the LLM. So a populated `garden.db` is fully browsable with no LLM. Two shapes, decision deferred:
+  - *Export DB + read-only app mode* - export bundles the populated `garden.db` + `data/frames/`; the recipient runs the same app in a no-ingest mode (browse / dashboard / scorecard work, upload and ingest disabled). Needs Python + the app, no LLM, no PlantNet. Reuses everything.
+  - *Static HTML export* - pre-render the whole inventory to standalone HTML; the recipient needs only a browser. More work; no live editing or review queues.
+  - Interlocks with REQ-047: in both, "a garden = a DB file", so the per-DB-per-garden model and export share the same unit.
 
 ## UI tweaks backlog
 

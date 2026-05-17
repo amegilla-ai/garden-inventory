@@ -77,10 +77,11 @@
   {% if not observations %}
   <p>No observations.</p>
   {% else %}
-  <p class="muted">Open an observation to see its frame, bounding box, and the
-    candidate evidence behind the identification.</p>
-  <p class="muted">Tick observations and use the form below the table to
-    re-attribute them all to one identity at once.</p>
+  <p class="muted">Each row is one time this plant was named in a video.
+    Click <em>evidence</em> to see its frame and the identification behind it.
+    Use the row controls to move an observation to another zone or delete it;
+    to move several observations onto a different plant at once, tick them and
+    use the re-attribute form below the table.</p>
   <table class="plants">
     <thead>
       <tr><th>Pick</th><th>Frame</th><th>When</th><th>Location</th><th>Count</th>
