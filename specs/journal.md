@@ -29,6 +29,7 @@ Quick lookup for what's in this journal. Search the section heading + entry titl
 
 ### Decisions
 
+- 2026-05-17 - Add/replace should be a per-zone choice, not a whole-run mode (planned design pass)
 - 2026-05-17 - Collection recommendations + report card planned (REQ-044/045)
 - 2026-05-17 - Render + compile pipelines dropped; the app produces data, not video
 - 2026-05-17 - Bulk re-attribute observations built (REQ-043, T-43); reframed from bulk plant-row folding
@@ -160,6 +161,14 @@ Quick lookup for what's in this journal. Search the section heading + entry titl
 
 ## 1. Decisions
 
+### 2026-05-17 - Add/replace should be a per-zone choice, not a whole-run mode (planned)
+
+While fixing the `add_or_update` count bug (see Reversed decisions 2026-05-17), the underlying design flaw became clear: whether a video *adds to* or *replaces* a zone's counts is decided **per run** (the `add_or_update` / `full_survey` mode), but it is really a **per-zone** question. One video can cover a new section of the bonsai bench (add) and a re-walk of the greenhouse (replace) at once - the current two-mode model cannot express that. `full_survey` is all-or-nothing: it replaces *every* zone the video touches and flags unseen plants in all of them.
+
+The immediate fix shipped this session - `add_or_update` sums, `full_survey` replaces - is correct but coarse. The agreed long-term direction: an ingest run is **additive by default** for every zone, and **replacing a zone is an explicit per-zone action** (chosen at upload, or post-ingest in the editor), never inferred from a whole-run mode. That removes the silent override entirely - the system never guesses re-survey vs new-section.
+
+Not built. Needs a design pass: where the per-zone replace marker lives (a per-`location_segments` flag, an upload-time per-zone choice, or an editor action), what becomes of the `full_survey` mode, whether `count_conflicts` is revived. Tracked in STATUS.md "next session's work".
+
 ### 2026-05-17 - Collection recommendations + report card planned (REQ-044/045)
 
 The scorecard (REQ-042) measures the collection against institutional benchmarks. The natural next step: tell the gardener how to *close the gaps* - including specific species worth adding. Specced as two planned features, not built.
@@ -189,6 +198,8 @@ The render-only tables - `renders`, `render_labels`, `compilations`, `compilatio
 Geo note, raised in the same conversation: the app captures **no geo coordinates** - never has, by design (CLAUDE.md out-of-scope, journal 2026-05-11 "No GPS"). "Locations" are named zones the speaker says aloud, stored as text. POWO native regions on a plant are the plant's origin continent, not the garden's position.
 
 ### 2026-05-17 - Bulk re-identify across plants planned (REQ-043)
+
+> **Reframed later the same day - REQ-043 was rebuilt as bulk *observation* re-attribute, not plant-row folding. See Reversed decisions 2026-05-17. The original plan below is kept as the decision trail.**
 
 The resolver often splits one real plant into several `plants` rows at different identification levels - `Ginkgo sp.` from one mention, `Ginkgo biloba` from another. The user wants to correct the species/cultivar once and apply it to several plants together, not edit each duplicate by hand.
 

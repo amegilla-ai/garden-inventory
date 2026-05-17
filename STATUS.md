@@ -40,6 +40,11 @@ There are no known open bugs blocking work. The live `data/garden.db` holds the 
 
 ## START HERE: the next session's work
 
+**First task: review the backlog with the user.** `specs/tasks.md` and the
+candidate list below have drifted - render tasks are obsolete-but-listed,
+T-24 merge is now not-wanted, T-43 was reframed, REQ-047/048 are new. Walk
+the user through it and re-prioritise before picking up any work.
+
 No blocking bugs. Candidate work, roughly in priority order:
 
 ### 1. Open threads from the last session (2026-05-17 editor session)
