@@ -12,11 +12,18 @@
 {% if not plants %}
 <p>No plants yet.</p>
 {% else %}
+{% set qbase = '/plants?sort=' %}
 <table class="plants">
   <thead>
     <tr>
-      <th>Plant</th><th>Common name</th>
-      <th>Count</th><th>Observations</th>
+      <th><a href="{{ qbase }}name"
+            {% if sort == 'name' %}class="sorted"{% endif %}>Plant</a></th>
+      <th><a href="{{ qbase }}common"
+            {% if sort == 'common' %}class="sorted"{% endif %}>Common name</a></th>
+      <th><a href="{{ qbase }}count"
+            {% if sort == 'count' %}class="sorted"{% endif %}>Count</a></th>
+      <th><a href="{{ qbase }}obs"
+            {% if sort == 'obs' %}class="sorted"{% endif %}>Observations</a></th>
     </tr>
   </thead>
   <tbody>

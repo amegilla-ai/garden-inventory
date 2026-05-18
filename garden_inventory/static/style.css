@@ -167,6 +167,9 @@ h1, h2, h3 {
   letter-spacing: -0.02em;
 }
 
+/* Emphasis without italic - a weight + colour shift instead of a slant. */
+em { font-style: normal; font-weight: 600; color: var(--jade); }
+
 /* Photo strip: a thin masthead band of the user's plant frames, above the
    nav. Full brightness - no overlay - because the nav is a separate bar. */
 .photo-strip {

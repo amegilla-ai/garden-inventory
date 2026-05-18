@@ -213,14 +213,25 @@ def _plant_neighbours(
             ids[i + 1] if i < len(ids) - 1 else None)
 
 
+# Sort keys for the all-plants table. count/obs sort descending, names up.
+_PLANT_LIST_SORTS: dict[str, callable] = {
+    "name": lambda p: p["display_name"].lower(),
+    "common": lambda p: (p["common_name"] or "").lower(),
+    "count": lambda p: p["inv_count"],
+    "obs": lambda p: p["obs_count"],
+}
+
+
 @router.get("/plants", response_class=HTMLResponse, name="plant_list")
-def plant_list(request: Request) -> HTMLResponse:
+def plant_list(request: Request, sort: str = "name") -> HTMLResponse:
     """Every plant with at least one observation: inventory + observation count.
 
     `inv_count` is the summed `inventory_state` count (individuals across all
     zones); `obs_count` is how many live observations recorded it. Plants with
-    no live observations are excluded (T-56).
+    no live observations are excluded (T-56). Sortable on every column (T-58).
     """
+    if sort not in _PLANT_LIST_SORTS:
+        sort = "name"
     conn = connect(get_settings().db_path)
     try:
         plants = []
@@ -233,7 +244,6 @@ def plant_list(request: Request) -> HTMLResponse:
                    (SELECT COALESCE(SUM(i.count), 0) FROM inventory_state i
                      WHERE i.plant_id = p.id) AS inv_count
             FROM plants p
-            ORDER BY p.genus, p.species, p.cultivar
             """
         ).fetchall():
             if r["obs_count"] == 0:
@@ -247,7 +257,8 @@ def plant_list(request: Request) -> HTMLResponse:
             })
     finally:
         conn.close()
-    return render(request, "plant_list.html", plants=plants)
+    plants.sort(key=_PLANT_LIST_SORTS[sort], reverse=(sort in ("count", "obs")))
+    return render(request, "plant_list.html", plants=plants, sort=sort)
 
 
 @router.get("/plants/{plant_id}", response_class=HTMLResponse, name="plant_detail")

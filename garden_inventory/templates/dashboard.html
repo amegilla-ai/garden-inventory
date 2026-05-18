@@ -58,10 +58,18 @@
     </h2>
     <div class="stat-grid">
       {% for b in score.benchmarks %}
-      <span class="stat {% if b.met is true %}stat-pass{% elif b.met is false %}stat-fail{% endif %}">
+      {% set tint = 'stat-pass' if b.met is true else 'stat-fail' if b.met is false else '' %}
+      {% if b.key == 'threatened' %}
+      <a class="stat is-link {{ tint }}" href="/scorecard/threatened">
+        <span class="stat-num">{{ b.value }}</span>
+        <span class="stat-label">{{ b.label }}</span>
+      </a>
+      {% else %}
+      <span class="stat {{ tint }}">
         <span class="stat-num">{{ b.value }}</span>
         <span class="stat-label">{{ b.label }}</span>
       </span>
+      {% endif %}
       {% endfor %}
       <a class="stat is-link" href="/diversity/regions">
         <span class="stat-num">{{ div.regions }}/9</span>
