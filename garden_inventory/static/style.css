@@ -9,30 +9,34 @@
      migrated to the design tokens as each page is restyled (T-53 stage 4). */
 
 /* ---------- Fonts (self-hosted, static/fonts/, SIL OFL) ---------- */
+/* NOTE: the Google Fonts download swapped the file names - the file named
+   `-variable.woff2` is actually the Italic master and `-variable-italic.woff2`
+   is the Roman. The src URLs below are matched to the files' real style, not
+   their misleading names. */
 @font-face {
   font-family: 'Fraunces';
-  src: url('fonts/fraunces-variable.woff2') format('woff2-variations');
+  src: url('fonts/fraunces-variable-italic.woff2') format('woff2');
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: 'Fraunces';
-  src: url('fonts/fraunces-variable-italic.woff2') format('woff2-variations');
+  src: url('fonts/fraunces-variable.woff2') format('woff2');
   font-weight: 100 900;
   font-style: italic;
   font-display: swap;
 }
 @font-face {
   font-family: 'Inter';
-  src: url('fonts/inter-variable.woff2') format('woff2-variations');
+  src: url('fonts/inter-variable-italic.woff2') format('woff2');
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: 'Inter';
-  src: url('fonts/inter-variable-italic.woff2') format('woff2-variations');
+  src: url('fonts/inter-variable.woff2') format('woff2');
   font-weight: 100 900;
   font-style: italic;
   font-display: swap;
