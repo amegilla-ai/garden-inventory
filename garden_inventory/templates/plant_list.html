@@ -16,8 +16,6 @@
 <table class="plants">
   <thead>
     <tr>
-      <th><a href="{{ qbase }}name"
-            {% if sort == 'name' %}class="sorted"{% endif %}>Plant</a></th>
       <th><a href="{{ qbase }}family"
             {% if sort == 'family' %}class="sorted"{% endif %}>Family</a></th>
       <th><a href="{{ qbase }}genus"
@@ -26,6 +24,8 @@
             {% if sort == 'species' %}class="sorted"{% endif %}>Species</a></th>
       <th><a href="{{ qbase }}common"
             {% if sort == 'common' %}class="sorted"{% endif %}>Common name</a></th>
+      <th><a href="{{ qbase }}name"
+            {% if sort == 'name' %}class="sorted"{% endif %}>Plant</a></th>
       <th><a href="{{ qbase }}count"
             {% if sort == 'count' %}class="sorted"{% endif %}>Count</a></th>
       <th><a href="{{ qbase }}obs"
@@ -45,11 +45,11 @@
     {% endif %}
     {% set band.last = key %}
     <tr{% if key is not none and band.on %} class="band"{% endif %}>
-      <td><a class="sci-name" href="/plants/{{ p.id }}">{{ p.display_name }}</a></td>
       <td class="sci-name muted">{{ p.family or '-' }}</td>
       <td class="sci-name">{{ p.genus or '-' }}</td>
       <td class="sci-name">{{ p.species or '-' }}</td>
       <td class="muted">{{ p.common_name or '-' }}</td>
+      <td><a class="sci-name" href="/plants/{{ p.id }}">{{ p.display_name }}</a></td>
       <td>{{ p.inv_count }}</td>
       <td>{{ p.obs_count }}</td>
     </tr>
