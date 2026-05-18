@@ -781,6 +781,9 @@ table.plants th {
 }
 table.plants tbody tr:last-child td { border-bottom: none; }
 table.plants tbody tr:hover td { background: rgba(184, 217, 74, 0.06); }
+/* Banded rows - consecutive rows sharing the sorted field's value. */
+table.plants tbody tr.band td { background: rgba(45, 110, 78, 0.07); }
+table.plants tbody tr.band:hover td { background: rgba(184, 217, 74, 0.1); }
 table.plants a { color: var(--jade); text-decoration: none; font-weight: 500; }
 table.plants a:hover { color: var(--bloom); }
 table.plants th a { color: inherit; font-weight: inherit; }

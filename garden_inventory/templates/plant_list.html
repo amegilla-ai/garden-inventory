@@ -33,8 +33,18 @@
     </tr>
   </thead>
   <tbody>
+    {#- Banded by the sorted field: consecutive rows sharing the sort-field
+        value get one tint, the next group flips. Only for the grouping
+        sorts (family/genus/species/common), not count/obs/name. -#}
+    {% set band = namespace(on=false, last=none) %}
     {% for p in plants %}
-    <tr>
+    {% set key = {'family': p.family, 'genus': p.genus, 'species': p.species,
+                  'common': p.common_name}.get(sort) %}
+    {% if not loop.first and key != band.last %}
+      {% set band.on = not band.on %}
+    {% endif %}
+    {% set band.last = key %}
+    <tr{% if key is not none and band.on %} class="band"{% endif %}>
       <td><a class="sci-name" href="/plants/{{ p.id }}">{{ p.display_name }}</a></td>
       <td class="sci-name muted">{{ p.family or '-' }}</td>
       <td class="sci-name">{{ p.genus or '-' }}</td>
