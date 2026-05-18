@@ -263,7 +263,7 @@ h1, h2, h3 {
   box-shadow: 0 0 0 4px rgba(74, 155, 110, 0.15);
 }
 
-main { padding: 2rem 2.5rem; max-width: 90rem; margin: 0 auto; }
+main { padding: 1.75rem 2rem; max-width: 68rem; margin: 0 auto; }
 
 a.cta {
   display: inline-block;
@@ -478,127 +478,119 @@ progress { width: 100%; height: 1rem; }
 }
 
 /* Section headers */
-.section-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 1.5rem;
-  flex-wrap: wrap;
-  margin: 2.5rem 0 1rem;
-}
-.section-title { font-size: 1.6rem; margin: 0; }
-.section-title em { font-style: normal; font-weight: 400; color: var(--leaf); }
-.section-meta {
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--whisper);
-}
-
-/* Inventory ledger strip */
-.ledger {
+/* ===== Header band: collection metrics | diversity scorecard ===== */
+.dash-head {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5rem;
+  align-items: start;
+  margin-bottom: 1.5rem;
+}
+@media (max-width: 56rem) {
+  .dash-head { grid-template-columns: 1fr; }
+}
+.block-head { font-size: 1rem; margin: 0 0 0.6rem; }
+.block-head a { color: var(--moss); text-decoration: none; }
+.block-head a:hover { color: var(--bloom); }
+
+/* A clickable card/cell carries a persistent arrow cue so it reads as a link
+   at rest, not only on hover. */
+.is-link { position: relative; }
+.is-link::after {
+  content: '\2197';                 /* north-east arrow */
+  position: absolute;
+  top: 0.5rem;
+  right: 0.6rem;
+  font-size: 0.8rem;
+  color: var(--whisper);
+  transition: color 0.2s, transform 0.2s;
+}
+.is-link:hover::after { color: var(--bloom); transform: translate(1px, -1px); }
+
+/* Collection metrics - dense grid of small stat cells. */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+}
+@media (max-width: 30rem) { .stat-grid { grid-template-columns: repeat(2, 1fr); } }
+.stat {
+  display: flex;
+  flex-direction: column;
+  padding: 0.7rem 0.9rem;
   background: var(--cream);
-  border-radius: var(--radius-bold);
-  box-shadow: var(--shadow-deep);
-  overflow: hidden;
-}
-.ledger-item {
-  padding: 1.5rem 1.25rem;
+  border: 1px solid var(--border-fine);
+  border-radius: var(--radius-soft);
   text-decoration: none;
-  color: inherit;
-  position: relative;
-  transition: background 0.25s;
 }
-.ledger-item + .ledger-item { border-left: 1px solid var(--border-fine); }
-a.ledger-item:hover { background: rgba(184, 217, 74, 0.1); }
-.ledger-value {
-  display: block;
+.stat-num {
   font-family: var(--font-display);
-  font-size: 2.6rem;
+  font-size: 1.7rem;
   font-weight: 500;
   line-height: 1;
   color: var(--moss);
   font-variant-numeric: tabular-nums;
 }
-.ledger-label {
-  display: block;
+.stat-label {
   font-family: var(--font-mono);
-  font-size: 0.68rem;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--whisper);
-  margin-top: 0.5rem;
-}
-
-/* Curatorial cards */
-.curatorial {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
-  gap: 1.25rem;
-}
-/* Curatorial cards: calm deep-green panels (Kew-restrained), differentiated
-   by a small accent stripe, not by competing background colours. */
-.curate-card {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 1.25rem;
-  min-height: 12rem;
-  padding: 1.6rem;
-  border-radius: var(--radius-soft);
-  text-decoration: none;
-  background: var(--cream);
-  border: 1px solid var(--border-fine);
-  border-top: 3px solid var(--leaf);
-  color: var(--ink);
-  transition: border-color 0.25s, box-shadow 0.25s;
-}
-a.curate-card:hover {
-  box-shadow: var(--shadow-leaf);
-  border-top-color: var(--moss);
-}
-.curate-card.breadth { border-top-color: var(--jade); }
-.curate-card.span { border-top-color: var(--leaf); }
-.curate-card.density { border-top-color: var(--chartreuse); }
-.curate-icon { color: var(--jade); margin-bottom: 0.4rem; }
-.curate-label {
-  font-family: var(--font-mono);
-  font-size: 0.72rem;
+  font-size: 0.62rem;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--whisper);
-  margin-bottom: 0.3rem;
+  margin-top: 0.35rem;
 }
-.curate-value {
-  font-family: var(--font-display);
-  font-size: 3rem;
-  font-weight: 500;
-  line-height: 0.95;
-  color: var(--moss);
-  font-variant-numeric: tabular-nums;
+a.stat:hover { border-color: var(--leaf); }
+
+/* The headline pair - Plants and Zones - inverse: dark filled cells. */
+.stat-key {
+  background: var(--moss);
+  border-color: var(--moss);
 }
-.curate-value sub {
-  font-family: var(--font-body);
-  font-size: 0.9rem;
-  font-weight: 400;
+.stat-key .stat-num { color: var(--lime-glow); }
+.stat-key .stat-label { color: rgba(212, 237, 94, 0.7); }
+
+/* Scorecard cells - same shape, tinted by whether the benchmark is met. */
+.stat-pass {
+  background: rgba(74, 155, 110, 0.12);
+  border-color: rgba(74, 155, 110, 0.3);
+}
+.stat-fail {
+  background: rgba(214, 56, 66, 0.1);
+  border-color: rgba(214, 56, 66, 0.3);
+}
+.stat-fail .stat-num { color: var(--fail); }
+
+/* Colour key for the scorecard tints. */
+.stat-key-legend {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem 1.2rem;
+  flex-wrap: wrap;
+  margin: 0.7rem 0 0;
+  font-size: 0.75rem;
   color: var(--whisper);
-  vertical-align: baseline;
-  margin-left: 0.3rem;
 }
-.curate-caption {
-  font-size: 0.9rem;
-  line-height: 1.5;
-  color: var(--ink-soft);
-  margin: 0;
+.dot {
+  display: inline-block;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  margin-right: 0.25rem;
+  vertical-align: -1px;
 }
-.curate-caption code {
-  font-style: normal;
-  font-family: var(--font-mono);
-  font-size: 0.85em;
+.dot-pass { background: var(--leaf); }
+.dot-fail { background: var(--bloom); }
+
+/* Zone-table header: title + the action links on one line. */
+.zones-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem 1.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.6rem;
 }
+.zones-head h2 { font-size: 1.3rem; margin: 0; }
 
 /* Zone table */
 .zones-wrap {
@@ -624,7 +616,11 @@ table.zones th {
 }
 table.zones th:first-child, table.zones td:first-child {
   text-align: left;
-  min-width: 10rem;
+  width: 40%;
+}
+/* Number columns: fixed, so the table does not stretch on a wide screen. */
+table.zones th:not(:first-child), table.zones td:not(:first-child) {
+  width: 6rem;
 }
 table.zones tbody tr:last-child td { border-bottom: none; }
 table.zones tbody tr:hover td { background: rgba(184, 217, 74, 0.06); }
@@ -642,70 +638,6 @@ table.zones a {
   text-decoration: none;
 }
 table.zones a:hover { color: var(--bloom); }
-
-/* Scorecard row - benchmarks within the Collection diversity section. */
-.scorecard-row { margin-top: 1.25rem; }
-.scorecard-summary {
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--whisper);
-  margin: 0 0 0.75rem;
-}
-.targets {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
-  gap: 0.75rem;
-}
-.target {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.85rem;
-  padding: 0.8rem 1rem;
-  border-radius: var(--radius-soft);
-  border: 1px solid transparent;
-}
-.target.pass {
-  background: rgba(74, 155, 110, 0.1);
-  border-color: rgba(74, 155, 110, 0.2);
-}
-.target.fail {
-  background: rgba(214, 56, 66, 0.1);
-  border-color: rgba(214, 56, 66, 0.22);
-}
-.target-name { font-size: 0.85rem; color: var(--ink-soft); }
-.target-name strong {
-  display: block;
-  font-family: var(--font-display);
-  font-size: 1.05rem;
-  font-weight: 500;
-  color: var(--moss);
-}
-.target.fail .target-name strong { color: var(--fail); }
-.target-status {
-  flex-shrink: 0;
-  font-family: var(--font-mono);
-  font-size: 0.68rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  padding: 0.2rem 0.6rem;
-  border-radius: 100px;
-  color: #fff;
-}
-.target-status.pass { background: var(--leaf); }
-.target-status.fail { background: var(--bloom); }
-/* A section-header meta slot that is a link (e.g. "Full scorecard ->"). */
-.section-meta-link {
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--jade);
-  text-decoration: none;
-}
-.section-meta-link:hover { color: var(--bloom); }
 
 /* Diversity drill-down pages */
 .diversity-group { margin: 1.5rem 0; }

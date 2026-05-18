@@ -2,17 +2,11 @@
 {% block title %}Dashboard - garden-inventory{% endblock %}
 {% block content %}
 
-{# ---------- Compact hero ---------- #}
-<div class="dash-hero">
-  <h1 class="hero-title">{{ total_plants }} plants across {{ total_zones }}
-    zone{{ '' if total_zones == 1 else 's' }}</h1>
-  <p class="hero-sub">{{ total_species }} species &middot;
-    {{ div.genera }} genera &middot; {{ div.families }} families</p>
-</div>
-
 {% if not zones %}
-<p class="dash-empty">No inventory yet.
-  <a href="/upload">Upload a video</a> to ingest one.</p>
+<div class="dash-hero">
+  <h1 class="hero-title">No inventory yet</h1>
+  <p class="hero-sub"><a href="/upload">Upload a video</a> to ingest one.</p>
+</div>
 {% if active_jobs %}
 <p class="actions-line">
   {% for j in active_jobs %}
@@ -22,48 +16,77 @@
 {% endif %}
 {% else %}
 
-{# ---------- Actions: one line ---------- #}
-<p class="actions-line">
-  <span class="actions-label">Actions:</span>
-  <a href="/unknown"{% if attention.unknown %} class="urgent"{% endif %}>{{ attention.unknown }} to identify</a>
-  <a href="/review"{% if attention.review %} class="urgent"{% endif %}>{{ attention.review }} to review</a>
-  <a href="/segments">{{ attention.segments }} segments to name</a>
-  {% for j in active_jobs %}
-  <a href="/jobs/{{ j.id }}" class="urgent">Job #{{ j.id }} &middot; {{ j.status }}</a>
-  {% endfor %}
-</p>
+{# ---------- Header band: collection metrics | diversity scorecard ----------
+   Both blocks use the same .stat cell - same shape, colour tells the group:
+   plain green = a count, pass/fail tint = a scored benchmark. #}
+<section class="dash-head">
 
-{# ---------- Counts ---------- #}
-<section class="ledger">
-  <a class="ledger-item" href="/diversity/genera">
-    <span class="ledger-value">{{ total_genera }}</span>
-    <span class="ledger-label">Genera</span>
-  </a>
-  <a class="ledger-item" href="/diversity/species">
-    <span class="ledger-value">{{ total_species }}</span>
-    <span class="ledger-label">Species</span>
-  </a>
-  {% if has_cultivars %}
-  <a class="ledger-item" href="/diversity/cultivars">
-    <span class="ledger-value">{{ total_cultivars }}</span>
-    <span class="ledger-label">Cultivars</span>
-  </a>
-  {% endif %}
-  <span class="ledger-item">
-    <span class="ledger-value">{{ total_plants }}</span>
-    <span class="ledger-label">Plants</span>
-  </span>
-  <span class="ledger-item">
-    <span class="ledger-value">{{ total_zones }}</span>
-    <span class="ledger-label">Zones</span>
-  </span>
+  {# 1. Collection metrics - plain counts. Plants + Zones are the dark pair. #}
+  <div class="metrics-block">
+    <h2 class="block-head">Collection</h2>
+    <div class="stat-grid">
+      <a class="stat is-link" href="/diversity/genera">
+        <span class="stat-num">{{ total_genera }}</span>
+        <span class="stat-label">Genera</span>
+      </a>
+      <a class="stat is-link" href="/diversity/species">
+        <span class="stat-num">{{ total_species }}</span>
+        <span class="stat-label">Species</span>
+      </a>
+      {% if has_cultivars %}
+      <a class="stat is-link" href="/diversity/cultivars">
+        <span class="stat-num">{{ total_cultivars }}</span>
+        <span class="stat-label">Cultivars</span>
+      </a>
+      {% endif %}
+      <span class="stat stat-key">
+        <span class="stat-num">{{ total_plants }}</span>
+        <span class="stat-label">Plants</span>
+      </span>
+      <span class="stat stat-key">
+        <span class="stat-num">{{ total_zones }}</span>
+        <span class="stat-label">Zones</span>
+      </span>
+    </div>
+  </div>
+
+  {# 2. Diversity scorecard - same cells, tinted by pass/fail. Geographical
+     span is a plain (untinted) measure cell. #}
+  <div class="metrics-block">
+    <h2 class="block-head">
+      <a href="/scorecard">Diversity scorecard &rarr;</a>
+    </h2>
+    <div class="stat-grid">
+      {% for b in score.benchmarks %}
+      <span class="stat {% if b.met is true %}stat-pass{% elif b.met is false %}stat-fail{% endif %}">
+        <span class="stat-num">{{ b.value }}</span>
+        <span class="stat-label">{{ b.label }}</span>
+      </span>
+      {% endfor %}
+      <a class="stat is-link" href="/diversity/regions">
+        <span class="stat-num">{{ div.regions }}/9</span>
+        <span class="stat-label">Regions</span>
+      </a>
+    </div>
+    <p class="stat-key-legend">
+      <span class="dot dot-pass"></span> Target met
+      <span class="dot dot-fail"></span> Below target
+    </p>
+  </div>
 </section>
 
-{# ---------- Zone table (full width, above the fold) ---------- #}
-<div class="section-head">
-  <h2 class="section-title">Zones</h2>
-  <span class="section-meta">{{ zones|length }}
-    zone{{ '' if zones|length == 1 else 's' }}</span>
+{# ---------- Zone table: its header carries the action links ---------- #}
+<div class="zones-head">
+  <h2>Zones</h2>
+  <p class="actions-line">
+    <span class="actions-label">Actions:</span>
+    <a href="/unknown"{% if attention.unknown %} class="urgent"{% endif %}>{{ attention.unknown }} to identify</a>
+    <a href="/review"{% if attention.review %} class="urgent"{% endif %}>{{ attention.review }} to review</a>
+    <a href="/segments">{{ attention.segments }} segments to name</a>
+    {% for j in active_jobs %}
+    <a href="/jobs/{{ j.id }}" class="urgent">Job #{{ j.id }} &middot; {{ j.status }}</a>
+    {% endfor %}
+  </p>
 </div>
 <div class="zones-wrap">
   <table class="zones">
@@ -86,97 +109,6 @@
       {% endfor %}
     </tbody>
   </table>
-</div>
-
-{# ---------- Collection diversity: metrics + scorecard, one section ---------- #}
-<div class="section-head">
-  <h2 class="section-title">Collection diversity</h2>
-  <a class="section-meta-link" href="/scorecard">Full scorecard &rarr;</a>
-</div>
-
-<section class="curatorial">
-  <a class="curate-card breadth" href="/diversity/families">
-    <div>
-      <div class="curate-icon">
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="none"
-             stroke="currentColor" stroke-width="1.5" stroke-linecap="round"
-             stroke-linejoin="round">
-          <path d="M12 2v20"/><path d="M12 6c-3 0-5 2-5 5"/>
-          <path d="M12 6c3 0 5 2 5 5"/><path d="M12 12c-4 0-7 2-7 6"/>
-          <path d="M12 12c4 0 7 2 7 6"/>
-          <circle cx="5" cy="18" r="1.5" fill="currentColor"/>
-          <circle cx="19" cy="18" r="1.5" fill="currentColor"/>
-          <circle cx="12" cy="2" r="1.5" fill="currentColor"/>
-        </svg>
-      </div>
-      <div class="curate-label">Taxonomic breadth</div>
-      <div class="curate-value">{{ div.families }}</div>
-    </div>
-    <p class="curate-caption">Distinct botanical families - the branches of
-      the plant tree of life the collection keeps.</p>
-  </a>
-
-  <a class="curate-card span" href="/diversity/regions">
-    <div>
-      <div class="curate-icon">
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="none"
-             stroke="currentColor" stroke-width="1.5" stroke-linecap="round"
-             stroke-linejoin="round">
-          <circle cx="12" cy="12" r="10"/><path d="M2 12h20"/>
-          <path d="M12 2a15 15 0 0 1 4 10 15 15 0 0 1-4 10
-                   15 15 0 0 1-4-10 15 15 0 0 1 4-10z"/>
-        </svg>
-      </div>
-      <div class="curate-label">Geographical span</div>
-      <div class="curate-value">{{ div.regions }}<sub>/ 9</sub></div>
-    </div>
-    <p class="curate-caption">Native regions represented, of nine botanical
-      continents.</p>
-  </a>
-
-  <div class="curate-card density">
-    <div>
-      <div class="curate-icon">
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="none"
-             stroke="currentColor" stroke-width="1.5" stroke-linecap="round"
-             stroke-linejoin="round">
-          <rect x="3" y="3" width="7" height="7" rx="1"/>
-          <rect x="14" y="3" width="7" height="7" rx="1"/>
-          <rect x="3" y="14" width="7" height="7" rx="1"/>
-          <rect x="14" y="14" width="7" height="7" rx="1"/>
-        </svg>
-      </div>
-      <div class="curate-label">Spatial density</div>
-      {% if div.density_per_sqm is not none %}
-      <div class="curate-value">{{ '%.3f'|format(div.density_per_sqm) }}<sub>sp / m&sup2;</sub></div>
-      {% else %}
-      <div class="curate-value">&ndash;</div>
-      {% endif %}
-    </div>
-    <p class="curate-caption">
-      {% if div.density_per_sqm is not none %}
-      Distinct species per square metre - how much variety the space holds.
-      {% else %}
-      Set <code>GARDEN_AREA_SQM</code> to measure species per square metre.
-      {% endif %}
-    </p>
-  </div>
-</section>
-
-{# Scorecard benchmarks, part of the same diversity section #}
-<div class="scorecard-row">
-  <p class="scorecard-summary">{{ score.met_count }} of
-    {{ score.benchmarks|length }} institutional targets met</p>
-  <div class="targets">
-    {% for b in score.benchmarks %}
-    <div class="target {% if b.met is true %}pass{% elif b.met is false %}fail{% endif %}">
-      <span class="target-name"><strong>{{ b.value }}</strong>{{ b.label }}</span>
-      {% if b.met is true %}<span class="target-status pass">Met</span>
-      {% elif b.met is false %}<span class="target-status fail">Below</span>
-      {% endif %}
-    </div>
-    {% endfor %}
-  </div>
 </div>
 {% endif %}
 {% endblock %}
