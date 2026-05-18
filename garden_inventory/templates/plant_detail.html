@@ -5,9 +5,6 @@
 {% set locq = ('?location=' ~ location_id) if location_id else '' %}
 <nav class="plant-nav">
   {% if prev_id %}<a id="prev-plant" href="/plants/{{ prev_id }}{{ locq }}">&larr; Prev</a>{% endif %}
-  {% if location_name %}
-  <span class="muted">Walking {{ location_name }}</span>
-  {% endif %}
   {% if next_id %}<a id="next-plant" href="/plants/{{ next_id }}{{ locq }}">Next &rarr;</a>{% endif %}
 </nav>
 
