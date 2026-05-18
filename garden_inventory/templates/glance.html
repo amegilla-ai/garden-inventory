@@ -28,7 +28,7 @@
     <span class="thumb thumb-none">no frame</span>
     {% endif %}
     <span class="glance-name">
-      <a href="/plants/{{ r.plant_id }}">{{ r.display_name }}</a>
+      <a class="sci-name" href="/plants/{{ r.plant_id }}">{{ r.display_name }}</a>
       {% if r.common_name %}<span class="muted">({{ r.common_name }})</span>{% endif %}
     </span>
     <span class="glance-meta muted">

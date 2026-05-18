@@ -39,7 +39,7 @@
     {% for row in rows %}
     <tr>
       <td>
-        <a href="/plants/{{ row.plant_id }}?location={{ location.id }}">{{ row.display_name }}</a>
+        <a class="sci-name" href="/plants/{{ row.plant_id }}?location={{ location.id }}">{{ row.display_name }}</a>
         {% if row.common_name %}<span class="muted">({{ row.common_name }})</span>{% endif %}
       </td>
       <td class="muted">{{ row.family or '-' }}</td>

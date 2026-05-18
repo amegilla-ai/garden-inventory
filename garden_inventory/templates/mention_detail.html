@@ -85,7 +85,7 @@
   {% for c in candidates %}
   <div class="candidate{% if c.ordinal == 1 %} candidate-top{% endif %}">
     <div class="candidate-head">
-      <strong>#{{ c.ordinal }} {{ c.display_name }}</strong>
+      <strong>#{{ c.ordinal }} <span class="sci-name">{{ c.display_name }}</span></strong>
       {% if c.common_name %}<span class="muted">({{ c.common_name }})</span>{% endif %}
       <span class="cand-score">{{ '%.2f'|format(c.score) }}</span>
       {% if c.status %}<span class="status status-{{ c.status }}">{{ c.status }}</span>{% endif %}

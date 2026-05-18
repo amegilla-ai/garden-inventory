@@ -174,6 +174,9 @@ h1, h2, h3 {
 /* Emphasis without italic - a weight + colour shift instead of a slant. */
 em { font-style: normal; font-weight: 600; color: var(--jade); }
 
+/* Scientific (Latin) plant names are italic, by botanical convention. */
+.sci-name { font-style: italic; }
+
 /* Photo strip: a thin masthead band of the user's plant frames, above the
    nav. Full brightness - no overlay - because the nav is a separate bar. */
 .photo-strip {

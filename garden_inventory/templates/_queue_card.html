@@ -28,7 +28,7 @@
     </div>
     <div class="card-candidate">
       {% if card.top_candidate %}
-      Top: <strong>{{ card.top_candidate.display_name }}</strong>
+      Top: <strong class="sci-name">{{ card.top_candidate.display_name }}</strong>
       ({{ '%.2f'|format(card.top_candidate.score) }})
       {% if card.remaining_candidates %}
       <span class="muted">+ {{ card.remaining_candidates }} more</span>

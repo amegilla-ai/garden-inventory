@@ -31,7 +31,7 @@
   <tbody>
     {% for p in plants %}
     <tr>
-      <td><a href="/plants/{{ p.id }}">{{ p.display_name }}</a></td>
+      <td><a class="sci-name" href="/plants/{{ p.id }}">{{ p.display_name }}</a></td>
       <td class="muted">{{ p.common_name or '-' }}</td>
       <td class="muted">{{ p.family or '-' }}</td>
       <td>{{ p.inv_count }}</td>

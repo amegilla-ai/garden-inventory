@@ -25,7 +25,7 @@
     <tbody>
       {% for p in m.plants %}
       <tr>
-        <td><a href="/plants/{{ p.plant_id }}">{{ p.display_name }}</a></td>
+        <td><a class="sci-name" href="/plants/{{ p.plant_id }}">{{ p.display_name }}</a></td>
         <td class="muted">{{ p.common_name or '-' }}</td>
       </tr>
       {% endfor %}
