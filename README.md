@@ -29,7 +29,8 @@ back a persistent, browsable inventory of what grows where.
 The app produces inventory **data**, not video. (An earlier annotated-video
 render pipeline was dropped - see the journal, 2026-05-17.)
 
-Single-user. Phone access via Tailscale. Open-source release is a future goal.
+Single-user. Phone access via Tailscale. A source-available public release is
+a future goal (see License below).
 
 ## Project state
 
@@ -180,9 +181,17 @@ REQ-011 for the full semantics, and `docs/runbook.md` if counts came out wrong.
 - `docs/glossary.md` - the project's terms
 - `specs/` - requirements, design, the task list, the dev journal
 
-## Open-source notes
+## License
+
+**Source-available, not open source.** Licensed under the PolyForm
+Noncommercial License 1.0.0 - free to use, modify, and share for any
+**noncommercial** purpose (personal, hobby, research, teaching, charity).
+**Commercial use requires a separate license** from the copyright holder.
+See `LICENSE.md`.
+
+## Public-release notes
 
 - Real-world location data, GPS coordinates, addresses, and recognisable
   garden imagery stay out of the repo (see `.gitignore`)
 - Sample fixtures use generic plant names and public-domain photos
-- LICENSE decision deferred until publish (MIT or Apache-2.0)
+- The bundled web fonts are SIL OFL (`garden_inventory/static/fonts/LICENSE.md`)

@@ -29,6 +29,7 @@ Quick lookup for what's in this journal. Search the section heading + entry titl
 
 ### Decisions
 
+- 2026-05-18 - License: PolyForm Noncommercial, not MIT/Apache - source-available, not open source
 - 2026-05-18 - T-29 manual-add: photo-upload + PlantNet, not video-scrubbing
 - 2026-05-18 - T-27a redraw: user picks from the new PlantNet candidates, no resolver re-run
 - 2026-05-18 - Full visual redesign (T-53): green-forward design system, app-wide
@@ -167,6 +168,29 @@ Quick lookup for what's in this journal. Search the section heading + entry titl
 ---
 
 ## 1. Decisions
+
+### 2026-05-18 - License: PolyForm Noncommercial 1.0.0 - source-available, not open source
+
+The README long carried "open-source release is a future goal" and T-39 said
+"MIT or Apache-2.0". The owner's actual intent: free for personal /
+noncommercial use, but commercial use needs the owner's permission and a fee.
+
+That is not open source. An OSI-approved open-source licence (MIT, Apache-2.0)
+*cannot* restrict commercial use - the OSI definition forbids it. So MIT/
+Apache was the wrong plan for what the owner wants.
+
+Chosen: **PolyForm Noncommercial License 1.0.0** - a lawyer-drafted,
+source-available licence built for exactly this. Anyone may use / modify /
+share for any noncommercial purpose; commercial use is simply not granted, so
+a commercial user must obtain a separate licence from the owner. Adopted
+verbatim (PolyForm licences have no blanks to fill). CC BY-NC was rejected -
+Creative Commons themselves say not to use CC for software.
+
+Consequence: the project is **source-available, not open source** - the
+README wording is corrected throughout. A lawyer check before public release
+is still advisable for the commercial-licensing side, but PolyForm-as-is is
+the low-risk path (vs a hand-written licence). The bundled web fonts keep
+their own SIL OFL.
 
 ### 2026-05-18 - T-29 manual-add: photo-upload + PlantNet, not video-scrubbing
 

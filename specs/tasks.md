@@ -574,9 +574,14 @@ needs an httpx client + dir paths) and a click `main()`. This task adds a pure
 - `scripts/seed-demo.py` - sample plants, one run, observations with notes; all generic
 - **Acceptance:** seeded DB renders sensibly on dashboard; review queue has at least one disagreement card for visual demo
 
-### T-39 - LICENSE [REQ-015]
-- MIT or Apache-2.0 (decision deferred until publish)
-- **Acceptance:** LICENSE file present, referenced from README
+### T-39 - LICENSE [REQ-015] [x] 2026-05-18
+- **PolyForm Noncommercial License 1.0.0** - source-available, not open
+  source. Free for any noncommercial use; commercial use requires a separate
+  license from the copyright holder. The earlier "MIT or Apache-2.0" plan was
+  dropped - an OSI open-source licence cannot restrict commercial use, which
+  the project owner wants. See journal Decisions 2026-05-18.
+- `LICENSE.md` carries the full PolyForm text; README has a License section;
+  the bundled fonts keep their own SIL OFL.
 
 ### T-40 - CI [REQ-015]
 - GitHub Actions: ruff + pytest on push/PR
