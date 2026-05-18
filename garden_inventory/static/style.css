@@ -489,7 +489,14 @@ progress { width: 100%; height: 1rem; }
 @media (max-width: 56rem) {
   .dash-head { grid-template-columns: 1fr; }
 }
-.block-head { font-size: 1rem; margin: 0 0 0.6rem; }
+/* Each header block - Collection, Scorecard - is an outlined panel. */
+.metrics-block {
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--border-fine);
+  border-radius: var(--radius-medium);
+  background: var(--cream);
+}
+.block-head { font-size: 1rem; margin: 0 0 0.7rem; }
 .block-head a { color: var(--moss); text-decoration: none; }
 .block-head a:hover { color: var(--bloom); }
 
@@ -518,7 +525,7 @@ progress { width: 100%; height: 1rem; }
   display: flex;
   flex-direction: column;
   padding: 0.7rem 0.9rem;
-  background: var(--cream);
+  background: var(--paper);
   border: 1px solid var(--border-fine);
   border-radius: var(--radius-soft);
   text-decoration: none;
@@ -561,15 +568,8 @@ a.stat:hover { border-color: var(--leaf); }
 .stat-fail .stat-num { color: var(--fail); }
 
 /* Zone-table header: title + the action links on one line. */
-.zones-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 1rem 1.5rem;
-  flex-wrap: wrap;
-  margin-bottom: 0.6rem;
-}
-.zones-head h2 { font-size: 1.3rem; margin: 0; }
+.zones-head { margin-bottom: 0.6rem; }
+.zones-head .actions-line { margin-bottom: 0; }
 
 /* Zone table */
 .zones-wrap {

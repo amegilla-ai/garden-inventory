@@ -430,6 +430,11 @@ needs an httpx client + dir paths) and a click `main()`. This task adds a pure
 - `location_detail.html` renders the names under or beside the header count.
 - **Acceptance:** a zone holding Araceae, Bromeliaceae, Moraceae shows those names on the zone page, not just "3 families".
 
+### T-55 - Edit a plant's family [REQ-013] [ ] not built
+- Added 2026-05-18. `plants.family` is set automatically by `taxonomy.enrich_one` (GBIF genus lookup) and only when unset; there is no way to correct it by hand. A genus GBIF cannot match leaves the family blank, and a wrong family cannot be fixed. Family is now a visible, sortable column on the zone page and drives the Taxonomic Breadth metric and the scorecard's family benchmark, so a manual override matters.
+- Add `family` to the plant edit form (`location_detail.html` / `plant_detail.html` edit form) and to the `POST /plants/{id}/edit` handler (`plant_edit`). A user-set family is authoritative - enrichment must not overwrite it (it already only fills unset values, so a non-empty family is safe; confirm a re-resolve does not clear it).
+- **Acceptance:** a plant with a blank or wrong family can have its family set/corrected from the edit form; the value persists and shows in the zone-page Family column and the curatorial metrics.
+
 ### T-45 - Collection recommendations [REQ-044] [ ] not built
 - Planned future feature. Recommendations on `/scorecard` for improving the benchmarks.
 - `biodiversity.recommendations(rows)` - gap analysis from inventory data: duplicate species (3+ individuals), genus-only plants, single-plant families. Each names the benchmark it affects.
