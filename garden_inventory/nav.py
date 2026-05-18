@@ -25,7 +25,9 @@ _ACTIVE_JOB_STATUSES = (
 )
 
 
-def nav_counts(conn: sqlite3.Connection) -> dict[str, int]:
+def nav_counts(
+    conn: sqlite3.Connection, plantnet_daily_limit: int = 500
+) -> dict[str, int]:
     """Compute the top-nav counters from current DB state.
 
     - review:   observations awaiting visual review (status needs_review)
@@ -43,6 +45,20 @@ def nav_counts(conn: sqlite3.Connection) -> dict[str, int]:
     quota_row = conn.execute(
         "SELECT requests_made FROM plantnet_quota WHERE date_utc = ?", (today,)
     ).fetchone()
+    quota_used = quota_row[0] if quota_row else 0
+
+    # PlantNet daily-quota warning level - the app has no quota page; instead
+    # a banner appears once usage crosses half / 80% / the full limit.
+    frac = quota_used / plantnet_daily_limit if plantnet_daily_limit else 0
+    if frac >= 1.0:
+        quota_level = "full"
+    elif frac >= 0.8:
+        quota_level = "high"
+    elif frac >= 0.5:
+        quota_level = "half"
+    else:
+        quota_level = ""
+
     return {
         "review": scalar(
             "SELECT COUNT(*) FROM plant_observations WHERE status = 'needs_review'"
@@ -53,7 +69,9 @@ def nav_counts(conn: sqlite3.Connection) -> dict[str, int]:
         "segments": scalar(
             "SELECT COUNT(*) FROM location_segments WHERE location_id IS NULL"
         ),
-        "quota": quota_row[0] if quota_row else 0,
+        "quota": quota_used,
+        "quota_limit": plantnet_daily_limit,
+        "quota_level": quota_level,
         "ingest_active": scalar(
             "SELECT COUNT(*) FROM jobs WHERE status IN "
             f"({','.join('?' * len(_ACTIVE_JOB_STATUSES))})",

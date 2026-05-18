@@ -381,6 +381,21 @@ fieldset {
 }
 .ingest-banner a { color: inherit; font-weight: 700; text-decoration: underline; }
 
+/* PlantNet quota warning - escalates at 50% / 80% / 100% of the daily limit. */
+.quota-banner {
+  margin: -1.5rem -2rem 1.5rem;
+  padding: 0.6rem 2rem;
+  font-size: 0.85rem;
+  text-align: center;
+}
+.quota-half { background: var(--badge-bg); color: var(--ink-soft); }
+.quota-high { background: var(--sun); color: var(--ink); }
+.quota-full { background: var(--bloom); color: #fff; }
+
+@media (max-width: 600px) {
+  .quota-banner { margin: -1rem -1rem 1rem; padding: 0.6rem 1rem; }
+}
+
 @media (max-width: 600px) {
   .ingest-banner { margin: -1rem -1rem 1rem; padding: 0.7rem 1rem; }
 }

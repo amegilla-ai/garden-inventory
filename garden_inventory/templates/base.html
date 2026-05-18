@@ -23,8 +23,6 @@
       <li><a href="/review">Review <span class="badge">{{ nav.review }}</span></a></li>
       <li><a href="/unknown">Unknown <span class="badge">{{ nav.unknown }}</span></a></li>
       <li><a href="/segments">Segments <span class="badge">{{ nav.segments }}</span></a></li>
-      {# Renders nav item removed until the render pipeline (Phase 3) is built. #}
-      <li><a href="/quota">Quota <span class="badge">{{ nav.quota }}</span></a></li>
     </ul>
     <form class="search" action="/search" method="get">
       <input type="search" name="q" placeholder="Search plants, notes..."
@@ -37,6 +35,21 @@
       An ingest is running. Hold off on editing - naming segments, picking
       candidates, or changing observations - until it finishes, or your
       change may be overwritten. <a href="/jobs">Check job progress.</a>
+    </div>
+    {% endif %}
+    {% if nav.quota_level %}
+    <div class="quota-banner quota-{{ nav.quota_level }}" role="status">
+      {% if nav.quota_level == 'full' %}
+      PlantNet's daily quota is used up ({{ nav.quota }} of
+      {{ nav.quota_limit }}). Further image lookups are queued until the
+      limit resets (midnight UTC).
+      {% elif nav.quota_level == 'high' %}
+      PlantNet's daily quota is over 80% used ({{ nav.quota }} of
+      {{ nav.quota_limit }}). A large ingest may run out today.
+      {% else %}
+      PlantNet's daily quota is half used ({{ nav.quota }} of
+      {{ nav.quota_limit }}).
+      {% endif %}
     </div>
     {% endif %}
     {% block content %}{% endblock %}

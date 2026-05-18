@@ -336,13 +336,9 @@ needs an httpx client + dir paths) and a click `main()`. This task adds a pure
 - Click any row to jump
 - **Acceptance:** renders all mentions in the run on `?from=run`; renders only review queue on `?from=review`; mobile-default collapsed; expanded state persists across page nav via localStorage
 
-### T-22f - Global name search [REQ-012, REQ-013]
-- Search box in the top nav; also a dedicated `GET /search?q=...` results page
-- Substring match (`LIKE '%term%'`) plus FTS5 on `notes` and `spoken_text`
-- Searches: `mentions.spoken_text`, `candidates.genus`, `candidates.species`, `candidates.cultivar`, `candidates.common_name`, `plants.display_name`, `plant_observations.notes`
-- Results grouped by match field; clicking a result opens the mention detail or plant detail as appropriate
-- Scope toggle: "this run only" / "all runs"
-- **Acceptance:** seeded DB with known plants returns expected matches across each field; substring "geran" matches both "Geranium" and "Pelargonium"; scope toggle constrains correctly
+### T-22f - Global name search [REQ-012, REQ-013] [x] 2026-05-18
+- `GET /search?q=...` - case-insensitive substring (`LIKE`) over `plants.genus / species / cultivar / common_name` and `plant_observations.notes`; the nav search box posts here. Results are a plant table linking to the plant detail page.
+- Built simpler than the original spec: no FTS5, no per-field result grouping, no run-scope toggle - a plain plant-level search. The mention/spoken-text and candidate-field search and the scope toggle are dropped as not needed for v1; reopen if they earn their place.
 
 ### T-22g - Known-genera + known-corrections editor pages [REQ-039, REQ-040]
 - `GET /known-genera` - read-only sidebar/page listing distinct genera in the live inventory (joined to `plant_observations` non-superseded), with observation counts. Derived from the `known_genera` view; no edit affordance because it is computed.

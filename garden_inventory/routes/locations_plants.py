@@ -276,6 +276,48 @@ def plant_list(
     return render(request, "plant_list.html", plants=plants, sort=sort, dir=dir)
 
 
+@router.get("/search", response_class=HTMLResponse, name="search")
+def search(request: Request, q: str = "") -> HTMLResponse:
+    """Find plants by genus, species, cultivar, common name, or a note (T-22f).
+
+    Case-insensitive substring match. A note hit is on any observation's
+    `notes`; the plant detail page shows the note in context.
+    """
+    query = q.strip()
+    results: list[dict] = []
+    if query:
+        like = f"%{query}%"
+        conn = connect(get_settings().db_path)
+        try:
+            rows = conn.execute(
+                """
+                SELECT DISTINCT p.id, p.genus, p.species, p.cultivar,
+                       p.common_name, p.family
+                FROM plants p
+                LEFT JOIN plant_observations o ON o.plant_id = p.id
+                WHERE p.genus LIKE ? COLLATE NOCASE
+                   OR p.species LIKE ? COLLATE NOCASE
+                   OR p.cultivar LIKE ? COLLATE NOCASE
+                   OR p.common_name LIKE ? COLLATE NOCASE
+                   OR o.notes LIKE ? COLLATE NOCASE
+                """,
+                (like, like, like, like, like),
+            ).fetchall()
+        finally:
+            conn.close()
+        results = [
+            {
+                "id": r["id"],
+                "display_name": _plant(r).display_name,
+                "common_name": r["common_name"],
+                "family": r["family"],
+            }
+            for r in rows
+        ]
+        results.sort(key=lambda p: p["display_name"].lower())
+    return render(request, "search.html", query=query, results=results)
+
+
 @router.get("/plants/{plant_id}", response_class=HTMLResponse, name="plant_detail")
 def plant_detail(
     request: Request, plant_id: int, location: int | None = None

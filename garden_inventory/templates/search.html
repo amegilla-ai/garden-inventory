@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Search - garden-inventory{% endblock %}
+{% block content %}
+<h1>Search</h1>
+
+<form class="search-page" action="/search" method="get">
+  <input type="search" name="q" value="{{ query }}"
+         placeholder="Plant name, common name, or a note..." aria-label="Search">
+  <button type="submit">Search</button>
+</form>
+
+{% if not query %}
+<p class="muted">Type a plant name, common name, or a word from a note.</p>
+{% elif not results %}
+<p>No plants match &ldquo;{{ query }}&rdquo;.</p>
+{% else %}
+<p class="muted">{{ results|length }}
+  plant{{ '' if results|length == 1 else 's' }} matching
+  &ldquo;{{ query }}&rdquo;.</p>
+<table class="plants">
+  <thead>
+    <tr><th>Plant</th><th>Family</th><th>Common name</th></tr>
+  </thead>
+  <tbody>
+    {% for p in results %}
+    <tr>
+      <td><a class="sci-name" href="/plants/{{ p.id }}">{{ p.display_name }}</a></td>
+      <td class="sci-name muted">{{ p.family or '-' }}</td>
+      <td class="muted">{{ p.common_name or '-' }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

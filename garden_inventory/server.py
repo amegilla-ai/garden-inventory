@@ -72,7 +72,7 @@ def render(request: Request, template: str, **context) -> HTMLResponse:
     cache_root = Path(settings.output_dir).parent / "data" / "frames"
     conn = connect(settings.db_path)
     try:
-        nav = nav_counts(conn)
+        nav = nav_counts(conn, settings.plantnet_daily_limit)
         strip = nav_strip_frames(conn, cache_root)
     finally:
         conn.close()
