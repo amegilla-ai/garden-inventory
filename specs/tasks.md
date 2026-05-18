@@ -476,6 +476,9 @@ needs an httpx client + dir paths) and a click `main()`. This task adds a pure
 ### T-57 - Job label shows the zones it covered [REQ-020] [x] 2026-05-18
 - `_run_zones` fetches a run's named zones from `location_segments`; the job list and job detail name them with links to `/locations/{id}`. A run with no resolved zones (in progress) shows nothing extra.
 
+### T-58 - /plants table sortable on every column [REQ-012] [x] 2026-05-18
+- The all-plants table sorts by plant name, common name, inventory count, or observation count via clickable headers (`sort` query param + `_PLANT_LIST_SORTS`). count/obs descending, names ascending.
+
 ### T-26 - Edit segment boundaries [REQ-013, REQ-030]
 - `POST /segments/{id}/edit` - adjust `start_s` / `end_s`; recomputes mention -> segment alignment for affected mentions
 - **Acceptance:** shifting a segment boundary re-attributes mentions that cross it; inventory recomputes for both affected locations
