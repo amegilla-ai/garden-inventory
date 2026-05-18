@@ -9,6 +9,16 @@
   {{ counts.plants }} plants
 </p>
 
+<details class="rename-zone">
+  <summary>Rename this zone</summary>
+  <form method="post" action="/locations/{{ location.id }}/rename"
+        class="rename-form">
+    <input type="text" name="name" value="{{ location.name }}"
+           aria-label="Zone name" required>
+    <button type="submit">Rename</button>
+  </form>
+</details>
+
 {% if not rows %}
 <p>No plants recorded at this location yet.</p>
 {% else %}

@@ -628,6 +628,27 @@ table.zones a {
 }
 table.zones a:hover { color: var(--bloom); }
 
+/* Rename-zone form on the zone page. */
+.rename-zone { margin: 0.5rem 0 1.25rem; }
+.rename-zone summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--jade);
+}
+.rename-form {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+}
+.rename-form input {
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--border-fine);
+  border-radius: var(--radius-soft);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+
 /* Diversity drill-down pages */
 .diversity-group { margin: 1.5rem 0; }
 .diversity-group.is-missing { opacity: 0.5; }

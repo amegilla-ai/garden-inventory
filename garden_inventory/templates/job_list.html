@@ -6,9 +6,9 @@
 {% if not jobs %}
 <p>No jobs yet. <a href="/upload">Upload a video</a> to start one.</p>
 {% else %}
-<table class="jobs">
+<table class="plants jobs">
   <thead>
-    <tr><th>ID</th><th>Type</th><th>Status</th><th>Detail</th><th>Created</th></tr>
+    <tr><th>ID</th><th>Type</th><th>Status</th><th>Zones</th><th>Created</th></tr>
   </thead>
   <tbody>
     {% for j in jobs %}
@@ -16,7 +16,11 @@
       <td><a href="/jobs/{{ j.id }}">#{{ j.id }}</a></td>
       <td>{{ j.job_type }}</td>
       <td><span class="status status-{{ j.status }}">{{ j.status }}</span></td>
-      <td class="muted">{{ j.message or '' }}</td>
+      <td>
+        {% if j.zones %}
+        {% for z in j.zones %}<a href="/locations/{{ z.id }}">{{ z.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
+        {% else %}<span class="muted">{{ j.message or '-' }}</span>{% endif %}
+      </td>
       <td class="muted">{{ j.created_at }}</td>
     </tr>
     {% endfor %}

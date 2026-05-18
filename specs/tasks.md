@@ -465,13 +465,16 @@ needs an httpx client + dir paths) and a click `main()`. This task adds a pure
 ### T-49 - Per-zone replace [REQ-011] [DROPPED 2026-05-18]
 ~~Per-zone add/replace flag on `location_segments`.~~ Considered and dropped - the per-video `add_or_update` / `full_survey` choice already covers the intended one-zone-per-video workflow; the per-zone flag solves only a mixed-zone-in-one-video case that does not arise. See journal Decisions 2026-05-18.
 
-### T-25 - Rename locations [REQ-007, REQ-013, REQ-030] [ ] not built
-- Build after T-52 + T-48 - T-25 edits the zone page (`/locations/{id}`) that T-52 is already reworking; doing T-52 first avoids a merge conflict on the template.
-- `POST /locations/{id}/rename` - body: new `name`. Stores it normalised (trim + lowercase) and title-cased for display, the same way the parse pipeline stores spoken zone names (REQ-007).
-- **Block on collision.** If the new normalised name matches another `locations` row's `normalised_name`, reject with a 409 and a clear message ("a zone called X already exists"). Rename is a pure rename - it does not merge zones. (Consolidating "greenhouse" and "the greenhouse" into one zone is a separate merge concern; zone merge is not built - consistent with T-24 plant merge being dropped.)
-- No cascade needed for observations - `plant_observations.location_id` is a foreign key to `locations.id`; the id does not change, so observations, segments, and inventory_state follow automatically. Only the `name` / `normalised_name` columns on the one row change.
-- **UI:** an inline rename form on the zone page (`/locations/{id}`), `location_detail.html`. Not on the locations list for v1.
-- **Acceptance:** renaming a zone updates its name on the zone page, the dashboard zone table, and the locations list immediately; renaming onto an existing zone's name returns a 409 and changes nothing; observations and inventory for the zone are unaffected (same `location_id`).
+### T-25 - Rename locations [REQ-007, REQ-013, REQ-030] [x] 2026-05-18
+- `POST /locations/{id}/rename` - stores the new name title-cased + normalised (reuses `parse.normalise_location_name`, the pipeline's dedup key). Blocks on collision with a 409 - a pure rename, not a zone merge. Observations/segments/inventory follow automatically (they reference `locations.id`, unchanged).
+- Inline rename form (a `<details>`) on the zone page, `location_detail.html`.
+
+### T-56 - /plants page: real counts, hide empty plants [REQ-012] [x] 2026-05-18
+- `/plants` shows both the inventory count (summed `inventory_state` individuals) and the observation count; plants with 0 live observations are dropped.
+- Known consequence: a 0-obs plant is unreachable from the UI. Accepted; a show-all toggle is the fix if orphaned plants become a problem.
+
+### T-57 - Job label shows the zones it covered [REQ-020] [x] 2026-05-18
+- `_run_zones` fetches a run's named zones from `location_segments`; the job list and job detail name them with links to `/locations/{id}`. A run with no resolved zones (in progress) shows nothing extra.
 
 ### T-26 - Edit segment boundaries [REQ-013, REQ-030]
 - `POST /segments/{id}/edit` - adjust `start_s` / `end_s`; recomputes mention -> segment alignment for affected mentions

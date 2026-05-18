@@ -4,9 +4,9 @@
 <h1>All plants</h1>
 
 <p class="muted">
-  Every plant in the collection. The dashboard only shows plants that have
-  observations - so a plant whose observations were all deleted or moved to
-  another plant shows a count of 0 and can only be found here.
+  Every plant in the collection. <strong>Count</strong> is how many
+  individuals the inventory holds; <strong>Observations</strong> is how many
+  times the plant was recorded.
 </p>
 
 {% if not plants %}
@@ -14,13 +14,17 @@
 {% else %}
 <table class="plants">
   <thead>
-    <tr><th>Plant</th><th>Common name</th><th>Observations</th></tr>
+    <tr>
+      <th>Plant</th><th>Common name</th>
+      <th>Count</th><th>Observations</th>
+    </tr>
   </thead>
   <tbody>
     {% for p in plants %}
     <tr>
       <td><a href="/plants/{{ p.id }}">{{ p.display_name }}</a></td>
       <td class="muted">{{ p.common_name or '-' }}</td>
+      <td>{{ p.inv_count }}</td>
       <td>{{ p.obs_count }}</td>
     </tr>
     {% endfor %}

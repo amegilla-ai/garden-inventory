@@ -25,6 +25,7 @@ from garden_inventory.db import connect
 from garden_inventory.models import Plant
 from garden_inventory.server import render
 from garden_inventory.stages.inventory import recompute_inventory
+from garden_inventory.stages.parse import normalise_location_name
 
 router = APIRouter()
 
@@ -134,6 +135,50 @@ def location_detail(
     )
 
 
+@router.post("/locations/{location_id}/rename", name="location_rename")
+async def location_rename(
+    location_id: int, name: str = Form(...)
+) -> RedirectResponse:
+    """Rename a zone (T-25, REQ-007/013/030).
+
+    Stores the new name title-cased for display and normalised (the parse
+    pipeline's dedup key). Observations, segments, and inventory follow
+    automatically - they reference `locations.id`, which does not change.
+
+    Blocks on collision: if the normalised name matches another zone, returns
+    409. Rename is a pure rename, not a zone merge (zone merge is not built).
+    """
+    new_name = (name or "").strip()
+    if not new_name:
+        raise HTTPException(status_code=422, detail="zone name is required")
+    norm = normalise_location_name(new_name)
+
+    conn = connect(get_settings().db_path)
+    try:
+        if conn.execute(
+            "SELECT id FROM locations WHERE id = ?", (location_id,)
+        ).fetchone() is None:
+            raise HTTPException(status_code=404, detail=f"no location {location_id}")
+        clash = conn.execute(
+            "SELECT name FROM locations WHERE id != ? AND normalised_name = ?",
+            (location_id, norm),
+        ).fetchone()
+        if clash is not None:
+            raise HTTPException(
+                status_code=409,
+                detail=f"A zone called \"{clash['name']}\" already exists. "
+                       f"Rename does not merge zones.",
+            )
+        conn.execute(
+            "UPDATE locations SET name = ?, normalised_name = ? WHERE id = ?",
+            (new_name.title(), norm, location_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return RedirectResponse(f"/locations/{location_id}", status_code=303)
+
+
 def _plant_neighbours(
     conn, plant_id: int, location_id: int | None = None
 ) -> tuple[int | None, int | None]:
@@ -170,30 +215,35 @@ def _plant_neighbours(
 
 @router.get("/plants", response_class=HTMLResponse, name="plant_list")
 def plant_list(request: Request) -> HTMLResponse:
-    """Every plant row, with its live-observation count.
+    """Every plant with at least one observation: inventory + observation count.
 
-    The dashboard only shows plants that have an `inventory_state` row, so a
-    plant whose observations were all deleted or re-attributed (zero live
-    observations) is otherwise unreachable. This list is the way to find one.
+    `inv_count` is the summed `inventory_state` count (individuals across all
+    zones); `obs_count` is how many live observations recorded it. Plants with
+    no live observations are excluded (T-56).
     """
     conn = connect(get_settings().db_path)
     try:
         plants = []
         for r in conn.execute(
             """
-            SELECT p.id, p.genus, p.species, p.cultivar, p.common_name,
+            SELECT p.id, p.genus, p.species, p.cultivar, p.common_name, p.family,
                    (SELECT COUNT(*) FROM plant_observations o
                      WHERE o.plant_id = p.id AND o.status != 'superseded')
-                     AS obs_count
+                     AS obs_count,
+                   (SELECT COALESCE(SUM(i.count), 0) FROM inventory_state i
+                     WHERE i.plant_id = p.id) AS inv_count
             FROM plants p
             ORDER BY p.genus, p.species, p.cultivar
             """
         ).fetchall():
+            if r["obs_count"] == 0:
+                continue
             plants.append({
                 "id": r["id"],
                 "display_name": _plant(r).display_name,
                 "common_name": r["common_name"],
                 "obs_count": r["obs_count"],
+                "inv_count": r["inv_count"],
             })
     finally:
         conn.close()

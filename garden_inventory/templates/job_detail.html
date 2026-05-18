@@ -10,6 +10,12 @@
 
 {% if job.video_path %}<p class="muted"><code>{{ job.video_path }}</code></p>{% endif %}
 
+{% if zones %}
+<p>Zones:
+  {% for z in zones %}<a href="/locations/{{ z.id }}">{{ z.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
+</p>
+{% endif %}
+
 {% if job.run_id %}
 <p><a href="/runs/{{ job.run_id }}/transcript">View transcript</a></p>
 {% endif %}
