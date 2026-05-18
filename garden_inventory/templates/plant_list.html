@@ -20,6 +20,8 @@
             {% if sort == 'name' %}class="sorted"{% endif %}>Plant</a></th>
       <th><a href="{{ qbase }}common"
             {% if sort == 'common' %}class="sorted"{% endif %}>Common name</a></th>
+      <th><a href="{{ qbase }}family"
+            {% if sort == 'family' %}class="sorted"{% endif %}>Family</a></th>
       <th><a href="{{ qbase }}count"
             {% if sort == 'count' %}class="sorted"{% endif %}>Count</a></th>
       <th><a href="{{ qbase }}obs"
@@ -31,6 +33,7 @@
     <tr>
       <td><a href="/plants/{{ p.id }}">{{ p.display_name }}</a></td>
       <td class="muted">{{ p.common_name or '-' }}</td>
+      <td class="muted">{{ p.family or '-' }}</td>
       <td>{{ p.inv_count }}</td>
       <td>{{ p.obs_count }}</td>
     </tr>
