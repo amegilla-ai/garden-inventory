@@ -29,6 +29,7 @@ Quick lookup for what's in this journal. Search the section heading + entry titl
 
 ### Decisions
 
+- 2026-05-18 - Full visual redesign (T-53): green-forward design system, app-wide
 - 2026-05-18 - Parse: a deictic with no count is a new plant, not a count-fold
 - 2026-05-18 - Dashboard zones become one summary table, not stacked panels
 - 2026-05-18 - Per-zone replace dropped as unnecessary; keep the per-video add/full-survey choice
@@ -164,6 +165,36 @@ Quick lookup for what's in this journal. Search the section heading + entry titl
 ---
 
 ## 1. Decisions
+
+### 2026-05-18 - Full visual redesign (T-53): green-forward design system, app-wide
+
+The dashboard worked but did not communicate - a stack of equal-weight
+sections, a row of identical number cards with no context. A design brief
+(`docs/design-brief-dashboard.md`) went to three models; the Claude proposal
+(`docs/example-dashboard.html`) was the strongest - a complete green-forward
+botanical design with the two metric groups visibly separated and each
+curatorial metric carrying an explanatory caption and icon.
+
+Adopting it is an app-wide change, decided with the user:
+
+- **Dark theme:** the mockup is light-only; we derive a dark palette from it
+  ourselves (vs commissioning a dark mockup, vs dropping dark support).
+- **Trend deltas dropped:** the mockup shows "+12 this month" / "↗ +2 since
+  April". The app stores only current state - no history - so those are
+  fiction. Dropped rather than faked; a real trend feature would need metric
+  snapshots over time, out of scope here.
+- **Fonts self-hosted:** Fraunces / DM Mono / Inter bundled as local files,
+  not loaded from the Google Fonts CDN - the app is single-user over Tailscale
+  and aimed at open-source release; a CDN dependency is the wrong call.
+- **Whole-app restyle:** every page is styled against the current CSS
+  variables, so the new palette/type system rolls across the whole app, not
+  just the dashboard - otherwise the dashboard looks like a different product.
+- **Photo hero built:** the brief asked for the user's own plant photos; the
+  mockup used a decorative SVG instead. We build the real photo hero from
+  cached video frames.
+
+Worked on branch `t53-visual-redesign`, staged (foundation -> dashboard ->
+photo hero -> rest of the app). Tracked as T-53.
 
 ### 2026-05-18 - Parse: a deictic with no count is a new plant, not a count-fold
 
