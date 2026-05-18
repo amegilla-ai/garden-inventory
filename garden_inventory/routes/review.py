@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from urllib.parse import quote_plus
 
 import httpx
 from fastapi import APIRouter, Form, HTTPException, Query, Request
@@ -1001,29 +1002,43 @@ def mention_detail(
                 "raw_response": p["raw_response"],
                 "gbif_url": f"https://www.gbif.org/species/{gbif_id}"
                             if gbif_id else None,
+                # Wikipedia *search*, not a guessed article URL - a plant is
+                # often under a common name or a synonym, so a direct article
+                # link would 404. Search always lands somewhere useful.
                 "wiki_url": (
-                    "https://en.wikipedia.org/wiki/"
-                    + p["latin_name"].strip().replace(" ", "_")
+                    "https://en.wikipedia.org/w/index.php?search="
+                    + quote_plus(p["latin_name"].strip())
                 ) if p["latin_name"] else None,
             })
 
-        # Attach GBIF / Wikipedia links to a resolver candidate when its
-        # identity matches a PlantNet candidate (keyed on "genus species",
-        # case-insensitive). PlantNet rows carry the gbif id, so the matched
-        # candidate gets the exact GBIF taxon link; an unmatched candidate
-        # (text-only channels, no PlantNet hit) gets no links.
+        # Every resolver candidate gets GBIF + Wikipedia links so the reviewer
+        # can always look the name up - especially when the resolver and
+        # PlantNet disagree, which is exactly when an external check matters.
+        # A candidate that matches a PlantNet result (keyed on "genus species",
+        # case-insensitive) gets the exact GBIF taxon link from PlantNet's
+        # stored gbif id; otherwise it gets a GBIF name-search link.
         plantnet_by_name = {
             (p["latin_name"] or "").strip().lower(): p
             for p in plantnet_raw if p["latin_name"]
         }
         for cand in candidates:
-            if not cand.get("genus") or not cand.get("species"):
+            genus = (cand.get("genus") or "").strip()
+            if not genus:
                 continue
-            key = f"{cand['genus']} {cand['species']}".strip().lower()
-            match = plantnet_by_name.get(key)
-            if match:
+            name = f"{genus} {cand['species']}".strip() if cand.get("species") \
+                else genus
+            match = plantnet_by_name.get(name.lower())
+            if match and match["gbif_url"]:
                 cand["gbif_url"] = match["gbif_url"]
-                cand["wiki_url"] = match["wiki_url"]
+            else:
+                cand["gbif_url"] = (
+                    "https://www.gbif.org/species/search?q="
+                    + quote_plus(name)
+                )
+            cand["wiki_url"] = (
+                "https://en.wikipedia.org/w/index.php?search="
+                + quote_plus(name)
+            )
 
         # Existing plants for the re-attribute picker (T-23a). Small list -
         # the whole inventory fits in a <select>, no search endpoint needed.
