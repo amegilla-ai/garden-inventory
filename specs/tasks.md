@@ -411,11 +411,30 @@ needs an httpx client + dir paths) and a click `main()`. This task adds a pure
 - **Acceptance:** (1) a dashboard with three zones renders a three-row table; each row shows that zone's families / genera / species / cultivars / plants in the same vocabulary as the collection count tiles; each zone name links to its zone page; the figures move with the min-confidence filter; no plant table renders on the dashboard. (2) The `/locations/{id}` header shows the same five figures. (3) The zone page's plant table sorts by name / common / count via clickable headers.
 - **Status:** built 2026-05-18 (`zone_counts` extended, dashboard zone table, zone-page header + sortable table). The `_location_rows` family-column omission found post-build is fixed (see journal Challenges 2026-05-18).
 
+### T-53 - Visual redesign: green-forward design system, app-wide [REQ-012, REQ-015] [ ] in progress
+- Added 2026-05-18. A full visual redesign - new palette, type, and layout - applied across the whole app, not just the dashboard. Based on the Claude design proposal in `docs/example-dashboard.html`; brief in `docs/design-brief-dashboard.md`. Worked on branch `t53-visual-redesign`. See journal Decisions 2026-05-18.
+- Settled decisions: derive a dark palette from the (light-only) mockup ourselves; **drop the mockup's trend deltas** (the app has no historical data); **self-host the fonts** (no Google CDN); restyle the **whole app**; **build the photo hero** from cached plant frames.
+- **Stage 1 - foundation.** Self-host Fraunces / DM Mono / Inter under `static/fonts/` with `@font-face`. Rewrite `style.css` design tokens: the green-forward palette (moss/jade/leaf/chartreuse + flower accents) with a **derived dark theme** under `prefers-color-scheme: dark`; type scale; radii; shadows. Restyle the shared chrome in `base.html` - top nav, ingest banner.
+- **Stage 2 - dashboard.** Rebuild `dashboard.html` as a Jinja template in the new system: hero + section headers, the inventory "ledger" strip, curatorial cards (icon + explanatory caption, **no deltas**), the zone table, the sidebar (Actions + scorecard). Wire to the existing `dashboard.py` context - no invented numbers.
+  - Tiles split into two labelled groups: **Inventory counts** (zones, genera, species, cultivars, plants) and **Curatorial diversity** (families, native regions, density). The old duplicate "genera (breadth)" tile is dropped - Taxonomic Breadth is families-only; genera appears once, in the inventory counts.
+  - **Metric drill-downs.** Each count/diversity metric that represents a *set* is clickable to a list page: genera, species, cultivars, families, native regions. One parameterised route `GET /diversity/{dimension}` + one template list the members and the plants behind each. Density is a ratio, not a set - non-clickable. Threatened taxa already has `/scorecard/threatened`; zones already link to the zone table. Pattern follows the existing `/scorecard/threatened` drill-down.
+- **Stage 3 - photo hero.** `dashboard.py` selects recent cached plant frames (`data/frames/...`, served via the existing `/frames/{run_id}/{ts_ms}` route); `dashboard.html` renders a photo hero/poster from them. Handle the no-frames case.
+- **Stage 4 - the rest of the app.** Restyle every other page against the new system - `/scorecard`, `/plants`, `/locations`, `/locations/{id}`, `/review`, `/unknown`, `/segments`, `/jobs`, `/upload`, mention/plant detail - checked in light + dark. Update any tests that assert removed/renamed markup.
+  - **Plant detail imagery.** The plant detail page shows observation frames small. Give it larger imagery - a tiled gallery of the plant's observation frames (one per observation, served via `/frames/{run_id}/{ts_ms}`), with a larger lead image. Same cached-frame source as the stage-3 hero.
+  - **Repeat-sighting clarity.** The plant detail observations table does not make clear when an observation is treated as a repeat sighting (presence-refresh, REQ-011) of an earlier one rather than a distinct individual. Mark repeats visibly - a label or grouping - so the user can see which observations the inventory counts as the same plant seen again.
+  - **Re-attribute section + buttons.** The plant page's re-attribute section reads confusingly (added 2026-05-18) - reword it so it is clear what re-attributing does. Buttons on the page are inconsistent sizes - normalise them to one button style.
+- **Acceptance:** the dashboard renders in the new green design with real data and a photo hero; light and dark themes both work; fonts load from local files with no external request; every page shares the design system; the full test suite passes.
+
 ### T-54 - Zone page lists which families are present [REQ-012] [ ] not built
 - Added 2026-05-18. The zone page header shows a family *count* ("8 families"); it does not name them. List the family names too, the way the dashboard explainer lists native-region names.
 - `biodiversity.zone_counts` already iterates families to count them - have it also return the sorted set of family names (`family_names`), mirroring `metrics`' `region_names`.
 - `location_detail.html` renders the names under or beside the header count.
 - **Acceptance:** a zone holding Araceae, Bromeliaceae, Moraceae shows those names on the zone page, not just "3 families".
+
+### T-55 - Edit a plant's family [REQ-013] [x] 2026-05-18
+- `plants.family` was set automatically by taxonomy enrichment (GBIF genus lookup) only when unset, with no way to correct it by hand. Family is now a visible, sortable zone-page column and drives Taxonomic Breadth + the scorecard family benchmark.
+- `family` added to the plant edit form (`plant_detail.html` and `mention_detail.html`) and the `POST /plants/{id}/edit` handler. `_plant()` now carries `family` onto the `Plant` model so the form pre-fills.
+- Found while building: the editor plant-creation paths (pick-candidate, re-attribute, bulk re-attribute) never enriched a newly created plant, so a picked PlantNet candidate left the plant with no family until the next ingest. Fixed: a `_get_or_create_enriched` helper in `review.py` runs `enrich_plant` after creating a plant - the same enrichment write_inventory does at ingest, best-effort (a network failure does not fail the editor action). All three call sites use it.
 
 ### T-45 - Collection recommendations [REQ-044] [ ] not built
 - Planned future feature. Recommendations on `/scorecard` for improving the benchmarks.
@@ -446,13 +465,19 @@ needs an httpx client + dir paths) and a click `main()`. This task adds a pure
 ### T-49 - Per-zone replace [REQ-011] [DROPPED 2026-05-18]
 ~~Per-zone add/replace flag on `location_segments`.~~ Considered and dropped - the per-video `add_or_update` / `full_survey` choice already covers the intended one-zone-per-video workflow; the per-zone flag solves only a mixed-zone-in-one-video case that does not arise. See journal Decisions 2026-05-18.
 
-### T-25 - Rename locations [REQ-007, REQ-013, REQ-030] [ ] not built
-- Build after T-52 + T-48 - T-25 edits the zone page (`/locations/{id}`) that T-52 is already reworking; doing T-52 first avoids a merge conflict on the template.
-- `POST /locations/{id}/rename` - body: new `name`. Stores it normalised (trim + lowercase) and title-cased for display, the same way the parse pipeline stores spoken zone names (REQ-007).
-- **Block on collision.** If the new normalised name matches another `locations` row's `normalised_name`, reject with a 409 and a clear message ("a zone called X already exists"). Rename is a pure rename - it does not merge zones. (Consolidating "greenhouse" and "the greenhouse" into one zone is a separate merge concern; zone merge is not built - consistent with T-24 plant merge being dropped.)
-- No cascade needed for observations - `plant_observations.location_id` is a foreign key to `locations.id`; the id does not change, so observations, segments, and inventory_state follow automatically. Only the `name` / `normalised_name` columns on the one row change.
-- **UI:** an inline rename form on the zone page (`/locations/{id}`), `location_detail.html`. Not on the locations list for v1.
-- **Acceptance:** renaming a zone updates its name on the zone page, the dashboard zone table, and the locations list immediately; renaming onto an existing zone's name returns a 409 and changes nothing; observations and inventory for the zone are unaffected (same `location_id`).
+### T-25 - Rename locations [REQ-007, REQ-013, REQ-030] [x] 2026-05-18
+- `POST /locations/{id}/rename` - stores the new name title-cased + normalised (reuses `parse.normalise_location_name`, the pipeline's dedup key). Blocks on collision with a 409 - a pure rename, not a zone merge. Observations/segments/inventory follow automatically (they reference `locations.id`, unchanged).
+- Inline rename form (a `<details>`) on the zone page, `location_detail.html`.
+
+### T-56 - /plants page: real counts, hide empty plants [REQ-012] [x] 2026-05-18
+- `/plants` shows both the inventory count (summed `inventory_state` individuals) and the observation count; plants with 0 live observations are dropped.
+- Known consequence: a 0-obs plant is unreachable from the UI. Accepted; a show-all toggle is the fix if orphaned plants become a problem.
+
+### T-57 - Job label shows the zones it covered [REQ-020] [x] 2026-05-18
+- `_run_zones` fetches a run's named zones from `location_segments`; the job list and job detail name them with links to `/locations/{id}`. A run with no resolved zones (in progress) shows nothing extra.
+
+### T-58 - /plants table sortable on every column [REQ-012] [x] 2026-05-18
+- The all-plants table sorts by plant name, common name, inventory count, or observation count via clickable headers (`sort` query param + `_PLANT_LIST_SORTS`). count/obs descending, names ascending.
 
 ### T-26 - Edit segment boundaries [REQ-013, REQ-030]
 - `POST /segments/{id}/edit` - adjust `start_s` / `end_s`; recomputes mention -> segment alignment for affected mentions

@@ -34,6 +34,10 @@
         <input type="text" name="common_name"
                value="{{ plant.common_name or '' }}">
       </label>
+      <label>Family
+        <input type="text" name="family" value="{{ plant.family or '' }}"
+               placeholder="Botanical family">
+      </label>
       <label>Notes
         <textarea name="notes" rows="3"
                   placeholder="Condition, history, where it came from...">{{ plant.notes or '' }}</textarea>

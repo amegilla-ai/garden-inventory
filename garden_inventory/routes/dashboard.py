@@ -35,7 +35,6 @@ _ACTIVE_JOB_STATUSES = (
     "locating", "writing",
 )
 
-
 def _inventory_rows(conn, *, visible_only: bool, min_conf: float) -> list[dict]:
     """Live inventory observations as dicts, one per location+plant.
 

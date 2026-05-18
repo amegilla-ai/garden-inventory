@@ -1,27 +1,150 @@
-/* garden-inventory base styles (T-16).
-   System fonts, no build step. Dark/light follow the OS via prefers-color-scheme. */
+/* garden-inventory styles.
+   Green-forward botanical design system (T-53). Self-hosted fonts, no build
+   step. Light + dark themes via prefers-color-scheme.
 
-:root {
-  --bg: #ffffff;
-  --fg: #1a1a1a;
-  --muted: #5a5a5a;
-  --border: #d8d8d8;
-  --nav-bg: #f4f4f2;
-  --accent: #2e7d32;
-  --badge-bg: #e0e0e0;
-  --badge-fg: #333333;
+   Token layers:
+   - The design palette (--moss, --jade, --bloom, ...) is the new system.
+   - The 8 legacy names (--bg, --fg, --accent, ...) are kept as ALIASES into
+     the palette so components not yet restyled keep working. They are
+     migrated to the design tokens as each page is restyled (T-53 stage 4). */
+
+/* ---------- Fonts (self-hosted, static/fonts/, SIL OFL) ---------- */
+@font-face {
+  font-family: 'Fraunces';
+  src: url('fonts/fraunces-variable.woff2') format('woff2-variations');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Fraunces';
+  src: url('fonts/fraunces-variable-italic.woff2') format('woff2-variations');
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Inter';
+  src: url('fonts/inter-variable.woff2') format('woff2-variations');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Inter';
+  src: url('fonts/inter-variable-italic.woff2') format('woff2-variations');
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'DM Mono';
+  src: url('fonts/dmmono-400.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'DM Mono';
+  src: url('fonts/dmmono-500.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'DM Mono';
+  src: url('fonts/dmmono-300.woff2') format('woff2');
+  font-weight: 300;
+  font-style: normal;
+  font-display: swap;
 }
 
+/* ---------- Light theme: warm botanical ---------- */
+:root {
+  /* Greens - structural */
+  --moss: #1a3d2e;
+  --jade: #2d6e4e;
+  --leaf: #4a9b6e;
+  --chartreuse: #b8d94a;
+  --lime-glow: #d4ed5e;
+
+  /* Flower accents */
+  --bloom: #ff5a5f;
+  --bloom-deep: #d63842;
+  --apricot: #ff9a56;
+  --sun: #ffc847;
+  --orchid: #b85cc7;
+  --iris: #5b4ee0;
+  --sky: #5ec7d4;
+
+  /* Surfaces + ink */
+  --paper: #f7f4ec;
+  --cream: #fffdf7;
+  --ink: #0f1f17;
+  --ink-soft: #2a3a30;
+  --whisper: #6b7a6f;
+
+  --border-fine: rgba(26, 61, 46, 0.12);
+  --border-bold: rgba(26, 61, 46, 0.22);
+  --pass: #4a9b6e;
+  --fail: #d63842;
+
+  --shadow-leaf: 0 1px 2px rgba(15, 31, 23, 0.04), 0 8px 24px rgba(15, 31, 23, 0.06);
+  --shadow-deep: 0 24px 48px -16px rgba(15, 31, 23, 0.18), 0 8px 16px -8px rgba(15, 31, 23, 0.1);
+
+  --radius-soft: 14px;
+  --radius-medium: 20px;
+  --radius-bold: 32px;
+
+  --font-display: 'Fraunces', Georgia, 'Times New Roman', serif;
+  --font-body: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'DM Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+
+  /* Legacy aliases - mapped onto the palette, migrated per page in stage 4. */
+  --bg: var(--paper);
+  --fg: var(--ink);
+  --muted: var(--whisper);
+  --border: var(--border-fine);
+  --nav-bg: var(--cream);
+  --accent: var(--jade);
+  --badge-bg: var(--chartreuse);
+  --badge-fg: var(--moss);
+}
+
+/* ---------- Dark theme: bright, not midnight ----------
+   Lifted dusk-green ground; panels stay luminous, flower accents stay vivid. */
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #161816;
-    --fg: #e8e8e6;
-    --muted: #9a9a96;
-    --border: #333533;
-    --nav-bg: #1f221f;
-    --accent: #5cb860;
-    --badge-bg: #3a3d3a;
-    --badge-fg: #e8e8e6;
+    --moss: #6fc78f;
+    --jade: #4ea674;
+    --leaf: #7fd49e;
+    --chartreuse: #cde85f;
+    --lime-glow: #dcf06e;
+
+    --bloom: #ff7478;
+    --bloom-deep: #ff8b8f;
+    --apricot: #ffb072;
+    --sun: #ffd370;
+    --orchid: #d07fdc;
+    --iris: #8a7fee;
+    --sky: #79d6e1;
+
+    --paper: #1f2c24;
+    --cream: #283731;
+    --ink: #eef3ec;
+    --ink-soft: #c4d2c8;
+    --whisper: #93a597;
+
+    --border-fine: rgba(212, 237, 94, 0.12);
+    --border-bold: rgba(212, 237, 94, 0.22);
+    --pass: #7fd49e;
+    --fail: #ff8b8f;
+
+    --shadow-leaf: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.28);
+    --shadow-deep: 0 24px 48px -16px rgba(0, 0, 0, 0.5), 0 8px 16px -8px rgba(0, 0, 0, 0.35);
+
+    --badge-bg: var(--leaf);
+    --badge-fg: var(--moss);
   }
 }
 
@@ -29,80 +152,137 @@
 
 body {
   margin: 0;
-  background: var(--bg);
-  color: var(--fg);
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  line-height: 1.5;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.55;
+  letter-spacing: -0.005em;
+}
+
+h1, h2, h3 {
+  font-family: var(--font-display);
+  color: var(--moss);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+/* Emphasis without italic - a weight + colour shift instead of a slant. */
+em { font-style: normal; font-weight: 600; color: var(--jade); }
+
+/* Photo strip: a thin masthead band of the user's plant frames, above the
+   nav. Full brightness - no overlay - because the nav is a separate bar. */
+.photo-strip {
+  display: flex;
+  height: 4.5rem;
+  overflow: hidden;
+}
+.photo-strip img {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  object-fit: cover;
 }
 
 .topnav {
+  position: sticky;
+  top: 0;
+  z-index: 100;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem 1rem;
-  padding: 0.6rem 1rem;
-  background: var(--nav-bg);
-  border-bottom: 1px solid var(--border);
+  gap: 0.5rem 1.5rem;
+  padding: 0.85rem 2rem;
+  background: var(--cream);
+  border-bottom: 1px solid var(--border-fine);
 }
 
 .brand {
-  font-weight: 700;
-  font-size: 1.1rem;
-  color: var(--accent);
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1.5rem;
+  letter-spacing: -0.03em;
+  color: var(--moss);
   text-decoration: none;
 }
 
 .navlinks {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem 1rem;
+  align-items: center;
+  gap: 0.2rem;
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
 .navlinks a {
-  color: var(--fg);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.8rem;
+  border-radius: 100px;
+  color: var(--ink-soft);
+  font-size: 0.92rem;
+  font-weight: 500;
   text-decoration: none;
   white-space: nowrap;
+  transition: background 0.2s, color 0.2s;
 }
 
-.navlinks a:hover { color: var(--accent); }
+.navlinks a:hover { background: var(--border-fine); color: var(--moss); }
 
 .badge {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-width: 1.4em;
   padding: 0 0.4em;
-  border-radius: 0.7em;
-  background: var(--badge-bg);
-  color: var(--badge-fg);
-  font-size: 0.8em;
-  text-align: center;
+  border-radius: 100px;
+  background: var(--bloom);
+  color: #fff;
+  font-size: 0.75em;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .search { margin-left: auto; }
 
 .search input {
-  padding: 0.35rem 0.6rem;
-  border: 1px solid var(--border);
-  border-radius: 0.3rem;
-  background: var(--bg);
-  color: var(--fg);
-  min-width: 12rem;
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--border-fine);
+  border-radius: 100px;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 0.88rem;
+  min-width: 14rem;
+  transition: border-color 0.2s, box-shadow 0.2s;
 }
 
-main { padding: 1rem; max-width: 60rem; margin: 0 auto; }
+.search input:focus {
+  outline: none;
+  border-color: var(--leaf);
+  box-shadow: 0 0 0 4px rgba(74, 155, 110, 0.15);
+}
+
+main { padding: 1.75rem 2rem; max-width: 68rem; margin: 0 auto; }
 
 a.cta {
   display: inline-block;
-  padding: 0.5rem 1rem;
-  background: var(--accent);
+  padding: 0.55rem 1.2rem;
+  background: var(--jade);
   color: #fff;
-  border-radius: 0.3rem;
+  border-radius: 100px;
+  font-weight: 500;
   text-decoration: none;
 }
 
+a.cta:hover { background: var(--moss); }
+
 @media (max-width: 600px) {
+  .topnav { padding: 0.7rem 1rem; }
+  main { padding: 1rem; }
   .search { margin-left: 0; width: 100%; }
   .search input { width: 100%; }
 }
@@ -110,27 +290,36 @@ a.cta {
 /* Forms and buttons */
 
 button, input[type="submit"] {
-  padding: 0.5rem 1rem;
-  border: 1px solid var(--border);
-  border-radius: 0.3rem;
-  background: var(--accent);
+  padding: 0.5rem 1.1rem;
+  border: 1px solid transparent;
+  border-radius: 100px;
+  background: var(--jade);
   color: #fff;
-  font-size: 1rem;
+  font-family: inherit;
+  font-size: 0.95rem;
+  font-weight: 500;
   cursor: pointer;
 }
 
-button:hover { filter: brightness(1.1); }
+button:hover, input[type="submit"]:hover { background: var(--moss); }
 
-button.danger { background: var(--danger, #b3261e); }
+button.danger { background: var(--bloom-deep); }
+button.danger:hover { background: var(--fail); }
 
 /* Observation edit form (T-23) */
 .obs-edit { display: flex; flex-direction: column; gap: 0.6rem; max-width: 26rem; }
 .obs-edit label { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.9rem; }
 .obs-edit input, .obs-edit textarea {
-  padding: 0.4rem;
-  border: 1px solid var(--border);
-  border-radius: 0.3rem;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--border-fine);
+  border-radius: var(--radius-soft);
+  background: var(--paper);
+  color: var(--ink);
   font: inherit;
+}
+.obs-edit input:focus, .obs-edit textarea:focus {
+  outline: none;
+  border-color: var(--leaf);
 }
 .obs-delete { margin-top: 0.8rem; }
 .obs-edit-wrap { margin: 0.5rem 0 1rem; }
@@ -170,15 +359,19 @@ fieldset {
 
 /* Shown on every page while an ingest is running (REQ-020). */
 .ingest-banner {
-  margin-bottom: 1rem;
-  padding: 0.6rem 0.9rem;
-  border-radius: 0.3rem;
-  border: 1px solid #b8860b;
-  border-left-width: 4px;
-  background: #fff7e0;
-  color: #5a4500;
+  margin: -1.5rem -2rem 1.5rem;
+  padding: 0.7rem 2rem;
+  background: linear-gradient(90deg, var(--sun), var(--apricot) 60%, var(--bloom));
+  color: var(--ink);
+  font-size: 0.88rem;
+  font-weight: 500;
+  text-align: center;
 }
-.ingest-banner a { color: inherit; font-weight: 600; }
+.ingest-banner a { color: inherit; font-weight: 700; text-decoration: underline; }
+
+@media (max-width: 600px) {
+  .ingest-banner { margin: -1rem -1rem 1rem; padding: 0.7rem 1rem; }
+}
 
 @media (prefers-color-scheme: dark) {
   .ingest-banner {
@@ -250,110 +443,231 @@ progress { width: 100%; height: 1rem; }
 .counters a { color: var(--accent); text-decoration: none; }
 .attention .cta { margin-right: 0.5rem; }
 
-/* Dashboard */
+/* ============ Dashboard (T-53) ============ */
 
-.tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
-  gap: 0.75rem;
-  margin: 1rem 0 1.5rem;
-}
-
-.tile {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 1.1rem 0.75rem;
-  background: var(--nav-bg);
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
-}
-
-.tile-num {
-  font-size: 2.2rem;
-  font-weight: 700;
+/* Compact hero - one line of title + a stat sub-line. */
+.dash-hero { margin-bottom: 1rem; }
+.hero-title {
+  font-size: clamp(1.8rem, 3.5vw, 2.6rem);
+  font-weight: 500;
   line-height: 1.1;
-  color: var(--fg);
+  margin: 0 0 0.25rem;
+  color: var(--moss);
 }
-.tile-label {
-  font-size: 0.8rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--muted);
-  margin-top: 0.25rem;
+.hero-sub {
+  font-size: 1rem;
+  color: var(--ink-soft);
+  margin: 0;
+}
+
+.dash-empty {
+  padding: 2rem;
+  background: var(--cream);
+  border-radius: var(--radius-medium);
   text-align: center;
 }
 
-.filters {
+/* Actions - a single line of links, not a panel. */
+.actions-line {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 1rem;
-  margin: 1rem 0;
-  padding: 0.8rem;
-  border: 1px solid var(--border);
-  border-radius: 0.4rem;
+  align-items: baseline;
+  gap: 0.4rem 1.4rem;
+  margin: 0 0 1.5rem;
+  font-size: 0.92rem;
+}
+.actions-line a {
+  color: var(--ink-soft);
+  text-decoration: none;
+}
+.actions-line a:hover { color: var(--moss); }
+.actions-line a.urgent { color: var(--bloom-deep); font-weight: 600; }
+.actions-label {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--whisper);
 }
 
-table.zones {
-  border-collapse: collapse;
-  margin: 1rem 0;
+/* Section headers */
+/* ===== Header band: collection metrics | diversity scorecard ===== */
+.dash-head {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5rem;
+  align-items: start;
+  margin-bottom: 1.5rem;
 }
-table.zones th, table.zones td {
-  text-align: left;
-  padding: 0.7rem 1rem;
-  border-bottom: 1px solid var(--border);
+@media (max-width: 56rem) {
+  .dash-head { grid-template-columns: 1fr; }
 }
-/* Numeric columns: right-aligned, a fixed comfortable width each. */
-table.zones th ~ th, table.zones td ~ td {
-  text-align: right;
-  width: 6rem;
+/* Each header block - Collection, Scorecard - is an outlined panel. */
+.metrics-block {
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--border-fine);
+  border-radius: var(--radius-medium);
+  background: var(--cream);
 }
-/* The zone-name column carries the table's stretch. */
-table.zones th:first-child, table.zones td:first-child { min-width: 12rem; }
-table.zones thead th {
-  border-bottom: 2px solid var(--border);
-  font-weight: 700;
-  white-space: nowrap;
-}
-table.zones tbody tr:nth-child(even) { background: var(--nav-bg); }
-table.zones tbody tr:hover { background: var(--badge-bg); }
-table.zones a { color: var(--accent); text-decoration: none; font-weight: 600; }
+.block-head { font-size: 1rem; margin: 0 0 0.7rem; }
+.block-head a { color: var(--moss); text-decoration: none; }
+.block-head a:hover { color: var(--bloom); }
 
-.biodiversity-help {
-  margin: 0.75rem 0 1.25rem;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--border);
-  border-radius: 0.3rem;
+/* A clickable card/cell carries a persistent arrow cue so it reads as a link
+   at rest, not only on hover. */
+.is-link { position: relative; }
+.is-link::after {
+  content: '\2197';                 /* north-east arrow */
+  position: absolute;
+  top: 0.5rem;
+  right: 0.6rem;
+  font-size: 0.8rem;
+  color: var(--whisper);
+  transition: color 0.2s, transform 0.2s;
 }
-.biodiversity-help summary { font-weight: 600; }
-.biodiversity-help ul { margin: 0.5rem 0; padding-left: 1.2rem; }
-.biodiversity-help li { margin: 0.35rem 0; }
+.is-link:hover::after { color: var(--bloom); transform: translate(1px, -1px); }
 
-/* Collection scorecard */
-
-.scorecard-summary { margin-top: 1.5rem; }
-.scorecard-chips {
-  list-style: none;
-  padding: 0;
-  margin: 0.5rem 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem;
+/* Collection metrics - dense grid of small stat cells. */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
 }
-.scorecard-chips .chip {
+@media (max-width: 30rem) { .stat-grid { grid-template-columns: repeat(2, 1fr); } }
+.stat {
   display: flex;
   flex-direction: column;
-  padding: 0.4rem 0.8rem;
-  border: 1px solid var(--border);
-  border-left-width: 4px;
-  border-radius: 0.3rem;
+  padding: 0.7rem 0.9rem;
+  background: var(--paper);
+  border: 1px solid var(--border-fine);
+  border-radius: var(--radius-soft);
+  text-decoration: none;
 }
-.scorecard-chips .chip-met { border-left-color: var(--accent); }
-.scorecard-chips .chip-below { border-left-color: #c62828; }
-.chip-val { font-size: 1.2rem; font-weight: 700; }
-.chip-label { font-size: 0.8rem; color: var(--muted); }
+.stat-num {
+  font-family: var(--font-display);
+  font-size: 1.7rem;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--moss);
+  font-variant-numeric: tabular-nums;
+}
+.stat-label {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--whisper);
+  margin-top: 0.35rem;
+}
+a.stat:hover { border-color: var(--leaf); }
+
+/* The headline pair - Plants and Zones - inverse: dark filled cells. */
+.stat-key {
+  background: var(--moss);
+  border-color: var(--moss);
+}
+.stat-key .stat-num { color: var(--lime-glow); }
+.stat-key .stat-label { color: rgba(212, 237, 94, 0.7); }
+
+/* Scorecard cells - same shape, tinted by whether the benchmark is met. */
+.stat-pass {
+  background: rgba(74, 155, 110, 0.12);
+  border-color: rgba(74, 155, 110, 0.3);
+}
+.stat-fail {
+  background: rgba(214, 56, 66, 0.1);
+  border-color: rgba(214, 56, 66, 0.3);
+}
+.stat-fail .stat-num { color: var(--fail); }
+
+/* Zone-table header: title + the action links on one line. */
+.zones-head { margin-bottom: 0.6rem; }
+.zones-head .actions-line { margin-bottom: 0; }
+
+/* Zone table */
+.zones-wrap {
+  background: var(--cream);
+  border-radius: var(--radius-medium);
+  box-shadow: var(--shadow-leaf);
+  overflow-x: auto;
+}
+table.zones { border-collapse: collapse; width: 100%; }
+table.zones th, table.zones td {
+  padding: 0.9rem 1.1rem;
+  border-bottom: 1px solid var(--border-fine);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+table.zones th {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--whisper);
+  font-weight: 500;
+}
+table.zones th:first-child, table.zones td:first-child {
+  text-align: left;
+  width: 40%;
+}
+/* Number columns: fixed, so the table does not stretch on a wide screen. */
+table.zones th:not(:first-child), table.zones td:not(:first-child) {
+  width: 6rem;
+}
+table.zones tbody tr:last-child td { border-bottom: none; }
+table.zones tbody tr:hover td { background: rgba(184, 217, 74, 0.06); }
+table.zones td.plants-cell {
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 500;
+  color: var(--moss);
+}
+table.zones a {
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 500;
+  color: var(--moss);
+  text-decoration: none;
+}
+table.zones a:hover { color: var(--bloom); }
+
+/* Rename-zone form on the zone page. */
+.rename-zone { margin: 0.5rem 0 1.25rem; }
+.rename-zone summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--jade);
+}
+.rename-form {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+}
+.rename-form input {
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--border-fine);
+  border-radius: var(--radius-soft);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+
+/* Diversity drill-down pages */
+.diversity-group { margin: 1.5rem 0; }
+.diversity-group.is-missing { opacity: 0.5; }
+.diversity-group.is-missing h2 { font-weight: 400; }
+/* Each family/region is its own table - fix the Plant column so the
+   Common name column aligns down the whole page. */
+.diversity-group table.plants { table-layout: fixed; }
+.diversity-group table.plants th:first-child,
+.diversity-group table.plants td:first-child { width: 22rem; }
+.region-num {
+  display: inline-block;
+  width: 1.6rem;
+  color: var(--whisper);
+  font-variant-numeric: tabular-nums;
+}
+.diversity-group h2 { font-size: 1.25rem; margin-bottom: 0.5rem; }
 
 table.scorecard td { vertical-align: top; }
 .bench-note { font-size: 0.85rem; margin-top: 0.2rem; }
@@ -391,12 +705,23 @@ table.scorecard td { vertical-align: top; }
 table.plants { border-collapse: collapse; width: 100%; }
 table.plants th, table.plants td {
   text-align: left;
-  padding: 0.35rem 0.6rem;
-  border-bottom: 1px solid var(--border);
+  padding: 0.6rem 0.8rem;
+  border-bottom: 1px solid var(--border-fine);
 }
-table.plants a { color: var(--accent); text-decoration: none; }
-table.plants th a { color: inherit; }
-table.plants th a.sorted { text-decoration: underline; font-weight: 700; }
+table.plants th {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--whisper);
+  font-weight: 500;
+}
+table.plants tbody tr:last-child td { border-bottom: none; }
+table.plants tbody tr:hover td { background: rgba(184, 217, 74, 0.06); }
+table.plants a { color: var(--jade); text-decoration: none; font-weight: 500; }
+table.plants a:hover { color: var(--bloom); }
+table.plants th a { color: inherit; font-weight: inherit; }
+table.plants th a.sorted { color: var(--moss); font-weight: 700; }
 
 .presence {
   display: inline-block;

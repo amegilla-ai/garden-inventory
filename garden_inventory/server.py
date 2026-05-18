@@ -24,7 +24,7 @@ from fastapi.templating import Jinja2Templates
 
 from garden_inventory.config import get_settings
 from garden_inventory.db import connect
-from garden_inventory.nav import nav_counts
+from garden_inventory.nav import nav_counts, nav_strip_frames
 from garden_inventory.worker import worker_loop
 
 _PKG_DIR = Path(__file__).parent
@@ -68,14 +68,18 @@ def render(request: Request, template: str, **context) -> HTMLResponse:
     Every page needs `nav` for the top-nav badges; computing it here keeps
     route handlers from each re-querying the counters.
     """
-    conn = connect(get_settings().db_path)
+    settings = get_settings()
+    cache_root = Path(settings.output_dir).parent / "data" / "frames"
+    conn = connect(settings.db_path)
     try:
         nav = nav_counts(conn)
+        strip = nav_strip_frames(conn, cache_root)
     finally:
         conn.close()
     return _TEMPLATES.TemplateResponse(
         request, template,
-        {"nav": nav, "asset_version": _asset_version(), **context},
+        {"nav": nav, "nav_strip": strip,
+         "asset_version": _asset_version(), **context},
     )
 
 
@@ -91,6 +95,7 @@ def create_app() -> FastAPI:
     # Imported here, not at module top: the route modules import `render` from
     # this module, so importing them at top level would be circular.
     from garden_inventory.routes import dashboard as dashboard_routes
+    from garden_inventory.routes import diversity as diversity_routes
     from garden_inventory.routes import jobs as jobs_routes
     from garden_inventory.routes import locations_plants as locations_plants_routes
     from garden_inventory.routes import review as review_routes
@@ -99,6 +104,7 @@ def create_app() -> FastAPI:
 
     app.include_router(dashboard_routes.router)
     app.include_router(scorecard_routes.router)
+    app.include_router(diversity_routes.router)
     app.include_router(jobs_routes.router)
     app.include_router(locations_plants_routes.router)
     app.include_router(segments_routes.router)

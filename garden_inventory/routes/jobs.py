@@ -214,15 +214,36 @@ def _attention_counts(conn, run_id: int) -> dict[str, int]:
     }
 
 
+def _run_zones(conn, run_id: int | None) -> list[dict]:
+    """The named zones a run touched - id + name, for the job label (T-57).
+
+    Empty for a run with no resolved named segments (e.g. still in progress).
+    """
+    if run_id is None:
+        return []
+    return [
+        {"id": r["id"], "name": r["name"]}
+        for r in conn.execute(
+            "SELECT DISTINCT l.id, l.name FROM location_segments s "
+            "JOIN locations l ON l.id = s.location_id "
+            "WHERE s.run_id = ? ORDER BY l.name",
+            (run_id,),
+        ).fetchall()
+    ]
+
+
 @router.get("/jobs", response_class=HTMLResponse, name="job_list")
 def job_list(request: Request) -> HTMLResponse:
-    """All jobs, newest first, with status badges."""
+    """All jobs, newest first, with status badges and the zones each covered."""
     conn = connect(get_settings().db_path)
     try:
-        jobs = conn.execute(
-            "SELECT id, job_type, status, message, video_path, created_at "
-            "FROM jobs ORDER BY created_at DESC, id DESC"
+        rows = conn.execute(
+            "SELECT id, job_type, status, message, video_path, run_id, "
+            "created_at FROM jobs ORDER BY created_at DESC, id DESC"
         ).fetchall()
+        jobs = [
+            {**dict(r), "zones": _run_zones(conn, r["run_id"])} for r in rows
+        ]
     finally:
         conn.close()
     return render(request, "job_list.html", jobs=jobs)
@@ -244,11 +265,12 @@ def job_detail(request: Request, job_id: int) -> HTMLResponse:
         attention = None
         if job["job_type"] == "ingest" and job["status"] == "done" and job["run_id"]:
             attention = _attention_counts(conn, job["run_id"])
+        zones = _run_zones(conn, job["run_id"])
     finally:
         conn.close()
     return render(
         request, "job_detail.html",
-        job=job, attention=attention,
+        job=job, attention=attention, zones=zones,
         attention_total=sum(attention.values()) if attention else 0,
     )
 

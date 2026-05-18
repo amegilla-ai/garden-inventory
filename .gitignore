@@ -1,6 +1,7 @@
 videos/
 plant-labels/
 data/
+backups/
 .env
 .env.*
 !.env.example

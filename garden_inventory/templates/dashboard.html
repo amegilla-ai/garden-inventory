@@ -1,119 +1,119 @@
 {% extends "base.html" %}
 {% block title %}Dashboard - garden-inventory{% endblock %}
 {% block content %}
-<section class="tiles">
-  <div class="tile">
-    <span class="tile-num">{{ total_zones }}</span>
-    <span class="tile-label">zones</span>
-  </div>
-  <div class="tile">
-    <span class="tile-num">{{ total_genera }}</span>
-    <span class="tile-label">genera</span>
-  </div>
-  <div class="tile">
-    <span class="tile-num">{{ total_species }}</span>
-    <span class="tile-label">species</span>
-  </div>
-  {% if has_cultivars %}
-  <div class="tile">
-    <span class="tile-num">{{ total_cultivars }}</span>
-    <span class="tile-label">cultivars</span>
-  </div>
-  {% endif %}
-  <div class="tile">
-    <span class="tile-num">{{ total_plants }}</span>
-    <span class="tile-label">plants</span>
-  </div>
-  <div class="tile">
-    <span class="tile-num">{{ div.families }}</span>
-    <span class="tile-label">families</span>
-  </div>
-  <div class="tile">
-    <span class="tile-num">{{ div.genera }}</span>
-    <span class="tile-label">genera (breadth)</span>
-  </div>
-  <div class="tile">
-    <span class="tile-num">{{ div.regions }}</span>
-    <span class="tile-label">native regions</span>
-  </div>
-  <div class="tile">
-    {% if div.density_per_sqm is not none %}
-    <span class="tile-num">{{ '%.3f'|format(div.density_per_sqm) }}</span>
-    <span class="tile-label">species / m&sup2;</span>
-    {% else %}
-    <span class="tile-num">&ndash;</span>
-    <span class="tile-label">species / m&sup2; (set GARDEN_AREA_SQM)</span>
-    {% endif %}
-  </div>
-</section>
-
-<section class="scorecard-summary">
-  <h2>Collection Diversity Scorecard</h2>
-  <p class="muted">
-    {{ score.met_count }} of {{ score.benchmarks | length }} institutional
-    targets met. <a href="/scorecard">See the full scorecard &rarr;</a>
-  </p>
-  <ul class="scorecard-chips">
-    {% for b in score.benchmarks %}
-    <li class="chip
-      {%- if b.met is true %} chip-met{% elif b.met is false %} chip-below{% endif %}">
-      <span class="chip-val">{{ b.value }}</span>
-      <span class="chip-label">{{ b.label }}</span>
-    </li>
-    {% endfor %}
-  </ul>
-</section>
-
-<section class="attention">
-  <h2>Actions</h2>
-  <ul class="counters">
-    <li><a href="/segments">{{ attention.segments }} segments to name</a></li>
-    <li><a href="/review">{{ attention.review }} to review</a></li>
-    <li><a href="/unknown">{{ attention.unknown }} to identify</a></li>
-  </ul>
-</section>
-
-{% if active_jobs %}
-<section class="active-jobs">
-  <h2>Active jobs</h2>
-  <ul>
-    {% for j in active_jobs %}
-    <li>
-      <a href="/jobs/{{ j.id }}">#{{ j.id }} {{ j.job_type }}</a>
-      <span class="status status-{{ j.status }}">{{ j.status }}</span>
-      <span class="muted">{{ j.message or '' }}</span>
-    </li>
-    {% endfor %}
-  </ul>
-</section>
-{% endif %}
 
 {% if not zones %}
-<p>No inventory yet. <a href="/upload">Upload a video</a> to ingest one.</p>
+<div class="dash-hero">
+  <h1 class="hero-title">No inventory yet</h1>
+  <p class="hero-sub"><a href="/upload">Upload a video</a> to ingest one.</p>
+</div>
+{% if active_jobs %}
+<p class="actions-line">
+  {% for j in active_jobs %}
+  <a href="/jobs/{{ j.id }}">Job #{{ j.id }} &middot; {{ j.status }}</a>
+  {% endfor %}
+</p>
+{% endif %}
 {% else %}
-<table class="zones">
-  <thead>
-    <tr>
-      <th>Zone</th>
-      <th>Families</th>
-      <th>Genera</th>
-      <th>Species</th>
-      <th>Cultivars</th>
-      <th>Plants</th>
-    </tr>
-  </thead>
-  <tbody>
-    {% for zone in zones %}
-    <tr>
-      <td><a href="/locations/{{ zone.id }}">{{ zone.name }}</a></td>
-      <td>{{ zone.counts.families }}</td>
-      <td>{{ zone.counts.genera }}</td>
-      <td>{{ zone.counts.species }}</td>
-      <td>{{ zone.counts.cultivars }}</td>
-      <td>{{ zone.counts.plants }}</td>
-    </tr>
+
+{# ---------- Header band: collection metrics | diversity scorecard ----------
+   Both blocks use the same .stat cell - same shape, colour tells the group:
+   plain green = a count, pass/fail tint = a scored benchmark. #}
+<section class="dash-head">
+
+  {# 1. Collection metrics - plain counts. Plants + Zones are the dark pair. #}
+  <div class="metrics-block">
+    <h2 class="block-head">Collection</h2>
+    <div class="stat-grid">
+      <a class="stat is-link" href="/diversity/genera">
+        <span class="stat-num">{{ total_genera }}</span>
+        <span class="stat-label">Genera</span>
+      </a>
+      <a class="stat is-link" href="/diversity/species">
+        <span class="stat-num">{{ total_species }}</span>
+        <span class="stat-label">Species</span>
+      </a>
+      {% if has_cultivars %}
+      <a class="stat is-link" href="/diversity/cultivars">
+        <span class="stat-num">{{ total_cultivars }}</span>
+        <span class="stat-label">Cultivars</span>
+      </a>
+      {% endif %}
+      <span class="stat stat-key">
+        <span class="stat-num">{{ total_plants }}</span>
+        <span class="stat-label">Plants</span>
+      </span>
+      <span class="stat stat-key">
+        <span class="stat-num">{{ total_zones }}</span>
+        <span class="stat-label">Zones</span>
+      </span>
+    </div>
+  </div>
+
+  {# 2. Diversity scorecard - same cells, tinted by pass/fail. Geographical
+     span is a plain (untinted) measure cell. #}
+  <div class="metrics-block">
+    <h2 class="block-head">
+      <a href="/scorecard">Diversity scorecard &rarr;</a>
+    </h2>
+    <div class="stat-grid">
+      {% for b in score.benchmarks %}
+      {% set tint = 'stat-pass' if b.met is true else 'stat-fail' if b.met is false else '' %}
+      {% set drill = {'threatened': '/scorecard/threatened',
+                      'families': '/diversity/families'} %}
+      {% if b.key in drill %}
+      <a class="stat is-link {{ tint }}" href="{{ drill[b.key] }}">
+        <span class="stat-num">{{ b.value }}</span>
+        <span class="stat-label">{{ b.label }}</span>
+      </a>
+      {% else %}
+      <span class="stat {{ tint }}">
+        <span class="stat-num">{{ b.value }}</span>
+        <span class="stat-label">{{ b.label }}</span>
+      </span>
+      {% endif %}
+      {% endfor %}
+      <a class="stat is-link" href="/diversity/regions">
+        <span class="stat-num">{{ div.regions }}/9</span>
+        <span class="stat-label">Regions</span>
+      </a>
+    </div>
+  </div>
+</section>
+
+{# ---------- Zone table: its header is the action links ---------- #}
+<div class="zones-head">
+  <p class="actions-line">
+    <span class="actions-label">Actions:</span>
+    <a href="/unknown"{% if attention.unknown %} class="urgent"{% endif %}>{{ attention.unknown }} to identify</a>
+    <a href="/review"{% if attention.review %} class="urgent"{% endif %}>{{ attention.review }} to review</a>
+    <a href="/segments">{{ attention.segments }} segments to name</a>
+    {% for j in active_jobs %}
+    <a href="/jobs/{{ j.id }}" class="urgent">Job #{{ j.id }} &middot; {{ j.status }}</a>
     {% endfor %}
-  </tbody>
-</table>
+  </p>
+</div>
+<div class="zones-wrap">
+  <table class="zones">
+    <thead>
+      <tr>
+        <th>Zone</th><th>Families</th><th>Genera</th>
+        <th>Species</th><th>Cultivars</th><th>Plants</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for zone in zones %}
+      <tr>
+        <td><a href="/locations/{{ zone.id }}">{{ zone.name }}</a></td>
+        <td>{{ zone.counts.families }}</td>
+        <td>{{ zone.counts.genera }}</td>
+        <td>{{ zone.counts.species }}</td>
+        <td>{{ zone.counts.cultivars }}</td>
+        <td class="plants-cell">{{ zone.counts.plants }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
 {% endif %}
 {% endblock %}

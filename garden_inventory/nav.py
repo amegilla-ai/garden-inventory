@@ -10,6 +10,10 @@ from __future__ import annotations
 
 import datetime
 import sqlite3
+from pathlib import Path
+
+# How many frames the nav photo strip shows.
+_STRIP_FRAMES = 20
 
 # Job statuses that mean an ingest is in progress - while any job is in one of
 # these, editor writes are unsafe (a run rewrites mentions/candidates/
@@ -56,3 +60,46 @@ def nav_counts(conn: sqlite3.Connection) -> dict[str, int]:
             _ACTIVE_JOB_STATUSES,
         ),
     }
+
+
+def nav_strip_frames(conn: sqlite3.Connection, cache_root: Path) -> list[str]:
+    """`/frames/{run_id}/{ts_ms}` URLs for the nav photo strip (T-53).
+
+    Cached frames of confident (`auto_confirm`) observations - one per plant
+    (so no plant repeats) and round-robined across runs (so the strip spreads
+    over videos, not draining the newest). Only frames already extracted to
+    the cache are returned, so the strip never shows a broken image; it does
+    not extract on demand. Cheap enough for every page - one indexed query.
+    """
+    rows = conn.execute(
+        "SELECT run_id, timestamp_s, plant_id FROM plant_observations "
+        "WHERE status = 'auto_confirm' AND timestamp_s IS NOT NULL "
+        "ORDER BY run_id DESC, id DESC"
+    ).fetchall()
+
+    # One cached frame per plant; bucket the candidates by run.
+    seen_plants: set[int] = set()
+    by_run: dict[int, list[str]] = {}
+    for r in rows:
+        if r["plant_id"] in seen_plants:
+            continue
+        ts_ms = int(r["timestamp_s"] * 1000)
+        cached = cache_root / str(r["run_id"]) / "glance" / f"frame_{ts_ms:07d}.jpg"
+        if not cached.exists():
+            continue
+        seen_plants.add(r["plant_id"])
+        by_run.setdefault(r["run_id"], []).append(f"/frames/{r['run_id']}/{ts_ms}")
+
+    # Round-robin across runs so the strip is not all one video.
+    urls: list[str] = []
+    run_lists = list(by_run.values())
+    i = 0
+    while run_lists and len(urls) < _STRIP_FRAMES:
+        bucket = run_lists[i % len(run_lists)]
+        if bucket:
+            urls.append(bucket.pop(0))
+        else:
+            run_lists.remove(bucket)
+            continue
+        i += 1
+    return urls
