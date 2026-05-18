@@ -12,7 +12,9 @@
 
 {% for m in members %}
 <section class="diversity-group{% if m.missing %} is-missing{% endif %}">
-  <h2>{% if dimension == 'regions' %}<span class="region-num">{{ loop.index }}</span>{% endif %}{{ m.label|replace('_', ' ')|title }}
+  <h2>{% if dimension == 'regions' %}<span class="region-num">{{ loop.index }}</span>{% endif -%}
+    {%- set is_latin = dimension in ('families', 'genera', 'species') -%}
+    {% if is_latin %}<span class="sci-name">{{ m.label|replace('_', ' ')|title }}</span>{% else %}{{ m.label|replace('_', ' ')|title }}{% endif %}
     {% if m.missing %}<span class="muted">&middot; not represented</span>
     {% elif dimension == 'families' %}<span class="muted">&middot; {{ m.genera }} {{ 'genus' if m.genera == 1 else 'genera' }}, {{ m.species }} species</span>
     {% else %}<span class="muted">&middot; {{ m.plants|length }} plant{{ '' if m.plants|length == 1 else 's' }}</span>{% endif %}

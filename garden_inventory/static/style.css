@@ -690,6 +690,18 @@ table.zones a:hover { color: var(--bloom); }
 }
 .gallery-frame:hover img { transform: scale(1.05); }
 
+/* Bulk re-attribute form on the plant page - boxed below the table. */
+.bulk-reattribute {
+  margin-top: 1.25rem;
+  padding: 1rem 1.25rem;
+  background: var(--cream);
+  border: 1px solid var(--border-fine);
+  border-radius: var(--radius-medium);
+}
+.bulk-reattribute h3 { margin: 0 0 0.4rem; font-size: 1.05rem; }
+.bulk-reattribute label { display: block; margin: 0.6rem 0; }
+.bulk-reattribute select { margin-left: 0.4rem; }
+
 /* A "repeat sighting" marker on the plant detail observations table. */
 .repeat-tag {
   display: inline-block;
