@@ -45,14 +45,12 @@ _DIMENSIONS: dict[str, dict] = {
     },
     "families": {
         "title": "Families",
-        "blurb": "The botanical families the collection spans - its "
-                 "Taxonomic Breadth.",
+        "blurb": "Botanical families, and the plants in each.",
         "keys": lambda r: [r["family"]] if r["family"] else [],
     },
     "regions": {
         "title": "Native regions",
-        "blurb": "The native origin regions the collection draws from - its "
-                 "Geographical Span, across the nine botanical continents.",
+        "blurb": "Native regions, and the plants from each.",
         "keys": lambda r: r["native_regions"] or [],
     },
 }
