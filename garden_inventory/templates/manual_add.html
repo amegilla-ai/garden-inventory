@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}Add a plant - garden-inventory{% endblock %}
+{% block content %}
+<h1>Add a plant</h1>
+<p class="muted">
+  Record a plant the ingest missed. Upload a photo to identify it with
+  PlantNet, or just type the name.
+</p>
+
+{# Step 1 - upload a photo to identify. #}
+<section>
+  <h2>Identify from a photo</h2>
+  <form method="post" action="/manual-add/identify" class="obs-edit"
+        enctype="multipart/form-data">
+    <label>Photo
+      <input type="file" name="photo" accept="image/*" required>
+    </label>
+    <button type="submit">Identify with PlantNet</button>
+  </form>
+  {% if identify_error %}<p class="warning">{{ identify_error }}</p>{% endif %}
+  {% if candidates %}
+  <p class="muted">PlantNet's candidates - pick one to fill the name, or
+    type your own below.</p>
+  <ul class="manual-candidates">
+    {% for c in candidates %}
+    <li>
+      <button type="button" class="cand-pick"
+              data-genus="{{ c.scientific_name.split(' ')[0] }}"
+              data-species="{{ c.scientific_name.split(' ')[1] if ' ' in c.scientific_name else '' }}"
+              data-common="{{ c.common_name or '' }}">
+        <span class="sci-name">{{ c.scientific_name }}</span>
+        {% if c.common_name %}<span class="muted">({{ c.common_name }})</span>{% endif %}
+        <span class="cand-score">{{ '%.2f'|format(c.score) }}</span>
+      </button>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+
+{# Step 2 - confirm the identity and zone, create the observation. #}
+<section>
+  <h2>Add the plant</h2>
+  <form method="post" action="/manual-add" class="obs-edit" id="manual-form">
+    {% if photo_token %}
+    <input type="hidden" name="photo_token" value="{{ photo_token }}">
+    {% endif %}
+    <label>Zone
+      <select name="location_id" required>
+        <option value="" selected disabled>Choose a zone...</option>
+        {% for z in zones %}
+        <option value="{{ z.id }}">{{ z.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Genus
+      <input type="text" name="genus" id="f-genus" required>
+    </label>
+    <label>Species
+      <input type="text" name="species" id="f-species">
+    </label>
+    <label>Cultivar
+      <input type="text" name="cultivar">
+    </label>
+    <label>Common name
+      <input type="text" name="common_name" id="f-common">
+    </label>
+    <label>Count
+      <input type="number" name="count" min="1" value="1">
+    </label>
+    <button type="submit">Add plant</button>
+  </form>
+</section>
+
+<script>
+  // A PlantNet candidate button fills the name fields.
+  document.querySelectorAll(".cand-pick").forEach(function (b) {
+    b.addEventListener("click", function () {
+      document.getElementById("f-genus").value = b.dataset.genus || "";
+      document.getElementById("f-species").value = b.dataset.species || "";
+      document.getElementById("f-common").value = b.dataset.common || "";
+      document.getElementById("manual-form").scrollIntoView(
+        { behavior: "smooth" });
+    });
+  });
+</script>
+{% endblock %}

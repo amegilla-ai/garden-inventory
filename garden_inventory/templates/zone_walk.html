@@ -48,6 +48,18 @@
   </div>
 </article>
 
+<ul class="walk-list">
+  {% for w in walk %}
+  <li{% if w.index == index %} class="walk-list-current"{% endif %}>
+    <a href="/locations/{{ location.id }}/walk?i={{ w.index }}">
+      <span class="walk-list-num">{{ w.index + 1 }}</span>
+      <span class="sci-name">{{ w.display_name }}</span>
+      <span class="status status-{{ w.status }}">{{ w.status }}</span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+
 <p><a href="/locations/{{ location.id }}">Back to {{ location.name }}</a></p>
 
 <script>

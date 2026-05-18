@@ -307,6 +307,69 @@ async def mark_unknown(
     return RedirectResponse(url=url, status_code=303)
 
 
+@router.post("/observations/{obs_id}/pick-plantnet", name="pick_plantnet")
+async def pick_plantnet(
+    obs_id: int,
+    plantnet_id: int = Form(...),
+    from_queue: str | None = Form(default=None, alias="from"),
+) -> RedirectResponse:
+    """Confirm an observation's identity from a PlantNet candidate (T-27a).
+
+    After a bbox redraw, the fresh PlantNet results are the evidence the user
+    wants to act on. The resolver `candidates` table is not re-ranked (journal
+    2026-05-18), so this lets the user pick a PlantNet candidate directly: the
+    observation re-points at that identity (`auto_confirm`), the location
+    recomputes. Records a correction event so the resolver learns the mapping.
+    """
+    settings = get_settings()
+    conn = connect(settings.db_path)
+    try:
+        obs = conn.execute(
+            "SELECT id, mention_id, location_id FROM plant_observations "
+            "WHERE id = ?",
+            (obs_id,),
+        ).fetchone()
+        if obs is None:
+            raise HTTPException(status_code=404, detail=f"no observation {obs_id}")
+        pn = conn.execute(
+            "SELECT latin_name FROM plantnet_candidates WHERE id = ?",
+            (plantnet_id,),
+        ).fetchone()
+        if pn is None or not pn["latin_name"]:
+            raise HTTPException(
+                status_code=404, detail=f"no PlantNet candidate {plantnet_id}")
+
+        # PlantNet latin name -> genus/species. A one-token name is genus-only.
+        parts = pn["latin_name"].strip().split()
+        genus = parts[0]
+        species = parts[1] if len(parts) > 1 else None
+
+        plant_id = _get_or_create_enriched(conn, genus, species, None, None)
+        conn.execute(
+            "UPDATE plant_observations SET plant_id = ?, status = 'auto_confirm', "
+            "identification_confidence = 1.0 WHERE id = ?",
+            (plant_id, obs_id),
+        )
+        if obs["mention_id"] is not None:
+            m = conn.execute(
+                "SELECT forms FROM mentions WHERE id = ?", (obs["mention_id"],)
+            ).fetchone()
+            forms = json.loads(m["forms"]) if m and m["forms"] else {}
+            record_correction(conn, forms, genus, species, None)
+        if obs["location_id"] is not None:
+            recompute_inventory(
+                conn, [obs["location_id"]],
+                settings.not_visible_days, settings.possibly_gone_days,
+            )
+        conn.commit()
+    finally:
+        conn.close()
+    url = f"/mentions/{obs['mention_id']}" if obs["mention_id"] else "/"
+    if from_queue and obs["mention_id"]:
+        url += f"?from={from_queue}"
+    return RedirectResponse(url=url, status_code=303)
+
+
 def _next_after_pick(
     conn, from_queue: str | None, picked_mention_id: int,
     pre_pick_queue: list[int],
@@ -1043,8 +1106,9 @@ def mention_detail(
         # the latin name, best-effort).
         plantnet_raw = []
         for p in conn.execute(
-            "SELECT rank, latin_name, score, raw_response "
-            "FROM plantnet_candidates WHERE mention_id = ? ORDER BY rank",
+            "SELECT id, rank, latin_name, common_name, score, raw_response "
+            "FROM plantnet_candidates "
+            "WHERE mention_id = ? AND superseded_at IS NULL ORDER BY rank",
             (mention_id,),
         ).fetchall():
             gbif_id = None
@@ -1054,8 +1118,10 @@ def mention_detail(
                 except (json.JSONDecodeError, AttributeError):
                     gbif_id = None
             plantnet_raw.append({
+                "id": p["id"],
                 "rank": p["rank"],
                 "latin_name": p["latin_name"],
+                "common_name": p["common_name"],
                 "score": p["score"],
                 "raw_response": p["raw_response"],
                 "gbif_url": f"https://www.gbif.org/species/{gbif_id}"

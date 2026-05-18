@@ -171,8 +171,19 @@ def zone_walk(
     total = len(obs)
     if total == 0:
         return render(request, "zone_walk.html",
-                      location=loc, current=None, index=0, total=0)
+                      location=loc, current=None, index=0, total=0, walk=[])
     i = max(0, min(i, total - 1))
+
+    # The full walk list - one entry per observation, for the jump-to list
+    # below the card. `index` marks which is in the card.
+    walk = [
+        {
+            "index": n,
+            "display_name": _plant(o).display_name,
+            "status": o["status"],
+        }
+        for n, o in enumerate(obs)
+    ]
     r = obs[i]
     plant = _plant(r)
     current = {
@@ -190,7 +201,7 @@ def zone_walk(
     }
     return render(
         request, "zone_walk.html",
-        location=loc, current=current, index=i, total=total,
+        location=loc, current=current, index=i, total=total, walk=walk,
     )
 
 
