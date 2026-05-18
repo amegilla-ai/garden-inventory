@@ -2,58 +2,37 @@
 {% block title %}Dashboard - garden-inventory{% endblock %}
 {% block content %}
 
-{# ---------- Hero ---------- #}
-<section class="dash-hero">
-  <p class="hero-eyebrow">A living archive</p>
-  <h1 class="hero-title">
-    {{ total_plants }} plants across {{ total_zones }}
-    zone{{ '' if total_zones == 1 else 's' }}.
-  </h1>
-  <p class="hero-sub">
-    {{ total_species }} species in {{ div.genera }} genera and
-    {{ div.families }} families
-    {%- if attention.review or attention.unknown %} &mdash;
-      {% if attention.unknown %}{{ attention.unknown }} awaiting
-        identification{% endif %}
-      {%- if attention.review and attention.unknown %}, {% endif %}
-      {% if attention.review %}{{ attention.review }} awaiting
-        review{% endif %}
-    {%- endif %}.
-  </p>
-</section>
-
-{% if hero_frames %}
-<section class="hero-mosaic" aria-label="Frames from the collection">
-  {% for f in hero_frames %}
-  <a class="mosaic-tile" href="/plants/{{ f.plant_id }}" title="{{ f.name }}">
-    <img src="{{ f.url }}" alt="{{ f.name }}" loading="lazy">
-  </a>
-  {% endfor %}
-</section>
-{% endif %}
+{# ---------- Compact hero ---------- #}
+<div class="dash-hero">
+  <h1 class="hero-title">{{ total_plants }} plants across {{ total_zones }}
+    zone{{ '' if total_zones == 1 else 's' }}</h1>
+  <p class="hero-sub">{{ total_species }} species &middot;
+    {{ div.genera }} genera &middot; {{ div.families }} families</p>
+</div>
 
 {% if not zones %}
 <p class="dash-empty">No inventory yet.
   <a href="/upload">Upload a video</a> to ingest one.</p>
 {% if active_jobs %}
-<div class="panel">
-  <h3 class="panel-title">Active jobs</h3>
-  <p class="panel-sub">ingests in progress</p>
+<p class="actions-line">
   {% for j in active_jobs %}
-  <a class="action-item" href="/jobs/{{ j.id }}">
-    <span class="action-text">#{{ j.id }} {{ j.job_type }}
-      &middot; {{ j.status }}</span>
-  </a>
+  <a href="/jobs/{{ j.id }}">Job #{{ j.id }} &middot; {{ j.status }}</a>
   {% endfor %}
-</div>
+</p>
 {% endif %}
 {% else %}
 
-{# ---------- Inventory counts ---------- #}
-<div class="section-head">
-  <h2 class="section-title">Inventory</h2>
-  <span class="section-meta">what the collection holds</span>
-</div>
+{# ---------- Actions: one line ---------- #}
+<p class="actions-line">
+  <a href="/unknown"{% if attention.unknown %} class="urgent"{% endif %}>{{ attention.unknown }} to identify</a>
+  <a href="/review"{% if attention.review %} class="urgent"{% endif %}>{{ attention.review }} to review</a>
+  <a href="/segments">{{ attention.segments }} segments to name</a>
+  {% for j in active_jobs %}
+  <a href="/jobs/{{ j.id }}" class="urgent">Job #{{ j.id }} &middot; {{ j.status }}</a>
+  {% endfor %}
+</p>
+
+{# ---------- Counts ---------- #}
 <section class="ledger">
   <a class="ledger-item" href="/diversity/genera">
     <span class="ledger-value">{{ total_genera }}</span>
@@ -79,16 +58,46 @@
   </span>
 </section>
 
-{# ---------- Curatorial diversity ---------- #}
+{# ---------- Zone table (full width, above the fold) ---------- #}
 <div class="section-head">
-  <h2 class="section-title">Collection <em>diversity</em></h2>
-  <span class="section-meta">how broad a collection</span>
+  <h2 class="section-title">Zones</h2>
+  <span class="section-meta">{{ zones|length }}
+    zone{{ '' if zones|length == 1 else 's' }}</span>
 </div>
+<div class="zones-wrap">
+  <table class="zones">
+    <thead>
+      <tr>
+        <th>Zone</th><th>Families</th><th>Genera</th>
+        <th>Species</th><th>Cultivars</th><th>Plants</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for zone in zones %}
+      <tr>
+        <td><a href="/locations/{{ zone.id }}">{{ zone.name }}</a></td>
+        <td>{{ zone.counts.families }}</td>
+        <td>{{ zone.counts.genera }}</td>
+        <td>{{ zone.counts.species }}</td>
+        <td>{{ zone.counts.cultivars }}</td>
+        <td class="plants-cell">{{ zone.counts.plants }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{# ---------- Collection diversity: metrics + scorecard, one section ---------- #}
+<div class="section-head">
+  <h2 class="section-title">Collection diversity</h2>
+  <a class="section-meta-link" href="/scorecard">Full scorecard &rarr;</a>
+</div>
+
 <section class="curatorial">
   <a class="curate-card breadth" href="/diversity/families">
     <div>
       <div class="curate-icon">
-        <svg width="30" height="30" viewBox="0 0 24 24" fill="none"
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none"
              stroke="currentColor" stroke-width="1.5" stroke-linecap="round"
              stroke-linejoin="round">
           <path d="M12 2v20"/><path d="M12 6c-3 0-5 2-5 5"/>
@@ -109,7 +118,7 @@
   <a class="curate-card span" href="/diversity/regions">
     <div>
       <div class="curate-icon">
-        <svg width="30" height="30" viewBox="0 0 24 24" fill="none"
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none"
              stroke="currentColor" stroke-width="1.5" stroke-linecap="round"
              stroke-linejoin="round">
           <circle cx="12" cy="12" r="10"/><path d="M2 12h20"/>
@@ -127,7 +136,7 @@
   <div class="curate-card density">
     <div>
       <div class="curate-icon">
-        <svg width="30" height="30" viewBox="0 0 24 24" fill="none"
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none"
              stroke="currentColor" stroke-width="1.5" stroke-linecap="round"
              stroke-linejoin="round">
           <rect x="3" y="3" width="7" height="7" rx="1"/>
@@ -153,92 +162,20 @@
   </div>
 </section>
 
-{# ---------- Main grid: zones + sidebar ---------- #}
-<div class="main-grid">
-  <section>
-    <div class="section-head">
-      <h2 class="section-title">The <em>zone</em> ledger</h2>
-      <span class="section-meta">{{ zones|length }}
-        zone{{ '' if zones|length == 1 else 's' }}</span>
+{# Scorecard benchmarks, part of the same diversity section #}
+<div class="scorecard-row">
+  <p class="scorecard-summary">{{ score.met_count }} of
+    {{ score.benchmarks|length }} institutional targets met</p>
+  <div class="targets">
+    {% for b in score.benchmarks %}
+    <div class="target {% if b.met is true %}pass{% elif b.met is false %}fail{% endif %}">
+      <span class="target-name"><strong>{{ b.value }}</strong>{{ b.label }}</span>
+      {% if b.met is true %}<span class="target-status pass">Met</span>
+      {% elif b.met is false %}<span class="target-status fail">Below</span>
+      {% endif %}
     </div>
-    <div class="zones-wrap">
-      <table class="zones">
-        <thead>
-          <tr>
-            <th>Zone</th><th>Families</th><th>Genera</th>
-            <th>Species</th><th>Cultivars</th><th>Plants</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for zone in zones %}
-          <tr>
-            <td><a href="/locations/{{ zone.id }}">{{ zone.name }}</a></td>
-            <td>{{ zone.counts.families }}</td>
-            <td>{{ zone.counts.genera }}</td>
-            <td>{{ zone.counts.species }}</td>
-            <td>{{ zone.counts.cultivars }}</td>
-            <td class="plants-cell">{{ zone.counts.plants }}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-  </section>
-
-  <aside class="sidebar">
-    {# Actions #}
-    <div class="panel">
-      <h3 class="panel-title">Actions</h3>
-      <p class="panel-sub">tasks awaiting attention</p>
-      <a class="action-item{% if attention.unknown %} urgent{% endif %}"
-         href="/unknown">
-        <span class="action-count">{{ attention.unknown }}</span>
-        <span class="action-text">to identify</span>
-      </a>
-      <a class="action-item{% if attention.review %} urgent{% endif %}"
-         href="/review">
-        <span class="action-count">{{ attention.review }}</span>
-        <span class="action-text">to review</span>
-      </a>
-      <a class="action-item" href="/segments">
-        <span class="action-count">{{ attention.segments }}</span>
-        <span class="action-text">segments to name</span>
-      </a>
-    </div>
-
-    {# Scorecard #}
-    <div class="panel">
-      <h3 class="panel-title">Collection Diversity Scorecard</h3>
-      <p class="panel-sub">institutional benchmarks</p>
-      <div class="score-summary">
-        <span class="score-big">{{ score.met_count }}<em>/{{ score.benchmarks|length }}</em></span>
-        <span class="score-summary-text">targets met</span>
-      </div>
-      {% for b in score.benchmarks %}
-      <div class="target {% if b.met is true %}pass{% elif b.met is false %}fail{% endif %}">
-        <span class="target-name"><strong>{{ b.value }}</strong>{{ b.label }}</span>
-        {% if b.met is true %}<span class="target-status pass">Met</span>
-        {% elif b.met is false %}<span class="target-status fail">Below</span>
-        {% endif %}
-      </div>
-      {% endfor %}
-      <a class="scorecard-link" href="/scorecard">See the full scorecard &rarr;</a>
-    </div>
-
-    {# Active jobs #}
-    {% if active_jobs %}
-    <div class="panel">
-      <h3 class="panel-title">Active jobs</h3>
-      <p class="panel-sub">ingests in progress</p>
-      {% for j in active_jobs %}
-      <a class="action-item" href="/jobs/{{ j.id }}">
-        <span class="action-text">#{{ j.id }} {{ j.job_type }}
-          &middot; {{ j.status }}</span>
-      </a>
-      {% endfor %}
-    </div>
-    {% endif %}
-  </aside>
+    {% endfor %}
+  </div>
 </div>
 {% endif %}
 {% endblock %}

@@ -167,17 +167,44 @@ h1, h2, h3 {
   letter-spacing: -0.02em;
 }
 
-.topnav {
+/* Top bar: nav links over a thin band of the user's plant photos. The photo
+   layer sits behind; a dark overlay on .topnav keeps the links legible. */
+.topbar {
   position: sticky;
   top: 0;
   z-index: 100;
+  border-bottom: 1px solid var(--border-fine);
+}
+.topbar-photos {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  overflow: hidden;
+}
+.topbar-photos img {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  object-fit: cover;
+}
+
+.topnav {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem 1.5rem;
   padding: 0.85rem 2rem;
   background: var(--cream);
-  border-bottom: 1px solid var(--border-fine);
+}
+/* With a photo strip behind, the nav becomes a translucent dark scrim so the
+   links read against any frame. */
+.topbar.has-strip .topnav {
+  background: linear-gradient(180deg,
+    rgba(15, 31, 23, 0.74), rgba(15, 31, 23, 0.62));
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
 }
 
 .brand {
@@ -188,6 +215,7 @@ h1, h2, h3 {
   color: var(--moss);
   text-decoration: none;
 }
+.topbar.has-strip .brand { color: #fff; }
 
 .navlinks {
   display: flex;
@@ -214,6 +242,17 @@ h1, h2, h3 {
 }
 
 .navlinks a:hover { background: var(--border-fine); color: var(--moss); }
+
+/* Over the photo scrim: light links, translucent hover. */
+.topbar.has-strip .navlinks a { color: rgba(255, 255, 255, 0.92); }
+.topbar.has-strip .navlinks a:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+.topbar.has-strip .search input {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: transparent;
+}
 
 .badge {
   display: inline-flex;
@@ -419,28 +458,18 @@ progress { width: 100%; height: 1rem; }
 
 /* ============ Dashboard (T-53) ============ */
 
-/* Hero */
-.dash-hero { margin-bottom: 2rem; }
-.hero-eyebrow {
-  font-family: var(--font-mono);
-  font-size: 0.78rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--jade);
-  margin: 0 0 0.7rem;
-}
+/* Compact hero - one line of title + a stat sub-line. */
+.dash-hero { margin-bottom: 1rem; }
 .hero-title {
-  font-size: clamp(2.6rem, 5vw, 4rem);
-  font-weight: 400;
-  line-height: 1.04;
-  margin: 0 0 0.8rem;
-  max-width: 20ch;
+  font-size: clamp(1.8rem, 3.5vw, 2.6rem);
+  font-weight: 500;
+  line-height: 1.1;
+  margin: 0 0 0.25rem;
   color: var(--moss);
 }
 .hero-sub {
-  font-size: 1.15rem;
+  font-size: 1rem;
   color: var(--ink-soft);
-  max-width: 56ch;
   margin: 0;
 }
 
@@ -451,39 +480,20 @@ progress { width: 100%; height: 1rem; }
   text-align: center;
 }
 
-/* Photo hero: a mosaic of cached observation frames. A fixed 12-column grid
-   so the block is always a clean full rectangle - the route serves a whole
-   multiple of 12 frames. Tiles are small so the mixed quality of video
-   frames reads fine; the mass is the effect. */
-.hero-mosaic {
-  display: grid;
-  grid-template-columns: repeat(12, 1fr);
-  gap: 0.35rem;
-  margin-bottom: 2.5rem;
-  border-radius: var(--radius-medium);
-  overflow: hidden;
+/* Actions - a single line of links, not a panel. */
+.actions-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.4rem;
+  margin: 0 0 1.5rem;
+  font-size: 0.92rem;
 }
-.mosaic-tile {
-  display: block;
-  aspect-ratio: 1;
-  overflow: hidden;
-  background: var(--border-fine);
+.actions-line a {
+  color: var(--ink-soft);
+  text-decoration: none;
 }
-.mosaic-tile img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-  transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1), filter 0.3s;
-}
-.mosaic-tile:hover img { transform: scale(1.06); filter: brightness(1.05); }
-
-@media (max-width: 48rem) {
-  .hero-mosaic { grid-template-columns: repeat(8, 1fr); }
-}
-@media (max-width: 30rem) {
-  .hero-mosaic { grid-template-columns: repeat(6, 1fr); }
-}
+.actions-line a:hover { color: var(--moss); }
+.actions-line a.urgent { color: var(--bloom-deep); font-weight: 600; }
 
 /* Section headers */
 .section-head {
@@ -608,17 +618,6 @@ a.curate-card:hover {
   font-size: 0.85em;
 }
 
-/* Main grid: zone table + sidebar */
-.main-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 7fr) minmax(0, 3fr);
-  gap: 2rem;
-  margin-top: 1rem;
-}
-@media (max-width: 60rem) {
-  .main-grid { grid-template-columns: 1fr; }
-}
-
 /* Zone table */
 .zones-wrap {
   background: var(--cream);
@@ -662,76 +661,27 @@ table.zones a {
 }
 table.zones a:hover { color: var(--bloom); }
 
-/* Sidebar panels */
-.sidebar { display: flex; flex-direction: column; gap: 1.5rem; }
-.panel {
-  background: var(--cream);
-  border-radius: var(--radius-medium);
-  padding: 1.6rem;
-  box-shadow: var(--shadow-leaf);
-}
-.panel-title { font-size: 1.2rem; margin: 0 0 0.15rem; }
-.panel-sub {
+/* Scorecard row - benchmarks within the Collection diversity section. */
+.scorecard-row { margin-top: 1.25rem; }
+.scorecard-summary {
   font-family: var(--font-mono);
-  font-size: 0.7rem;
-  letter-spacing: 0.08em;
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--whisper);
-  margin: 0 0 1.1rem;
+  margin: 0 0 0.75rem;
 }
-.action-item {
-  display: flex;
-  align-items: center;
-  gap: 0.85rem;
-  padding: 0.8rem 0.9rem;
-  margin-bottom: 0.5rem;
-  background: var(--paper);
-  border-radius: var(--radius-soft);
-  text-decoration: none;
-  color: var(--ink-soft);
-  transition: transform 0.2s, background 0.2s;
-}
-.action-item:hover { transform: translateX(3px); background: var(--border-fine); }
-.action-count {
-  font-family: var(--font-display);
-  font-size: 1.5rem;
-  font-weight: 500;
-  color: var(--moss);
-  font-variant-numeric: tabular-nums;
-  min-width: 1.6rem;
-}
-.action-item.urgent .action-count { color: var(--bloom); }
-.action-text { font-size: 0.92rem; }
-
-/* Scorecard panel */
-.score-summary {
-  display: flex;
-  align-items: baseline;
-  gap: 0.7rem;
-  margin-bottom: 1.1rem;
-  padding-bottom: 1rem;
-  border-bottom: 1px dashed var(--border-bold);
-}
-.score-big {
-  font-family: var(--font-display);
-  font-size: 2.4rem;
-  font-weight: 500;
-  color: var(--moss);
-  line-height: 1;
-}
-.score-big em { color: var(--whisper); font-weight: 400; }
-.score-summary-text {
-  font-family: var(--font-display);
-  font-size: 0.9rem;
-  color: var(--whisper);
+.targets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: 0.75rem;
 }
 .target {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.85rem;
-  padding: 0.7rem 0.9rem;
-  margin-bottom: 0.5rem;
+  padding: 0.8rem 1rem;
   border-radius: var(--radius-soft);
   border: 1px solid transparent;
 }
@@ -764,15 +714,16 @@ table.zones a:hover { color: var(--bloom); }
 }
 .target-status.pass { background: var(--leaf); }
 .target-status.fail { background: var(--bloom); }
-.scorecard-link {
-  display: inline-block;
-  margin-top: 0.9rem;
+/* A section-header meta slot that is a link (e.g. "Full scorecard ->"). */
+.section-meta-link {
   font-family: var(--font-mono);
-  font-size: 0.78rem;
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: var(--jade);
   text-decoration: none;
 }
-.scorecard-link:hover { color: var(--bloom); }
+.section-meta-link:hover { color: var(--bloom); }
 
 /* Diversity drill-down pages */
 .diversity-group { margin: 1.5rem 0; }
