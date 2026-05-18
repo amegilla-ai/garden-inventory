@@ -36,8 +36,10 @@ _ACTIVE_JOB_STATUSES = (
     "locating", "writing",
 )
 
-# Most frames the photo-hero mosaic will show.
+# Photo-hero mosaic: a whole multiple of 12 frames so the grid (12 / 8 / 6
+# columns - 24 divides all three) is always a clean full rectangle.
 _HERO_MAX = 24
+_HERO_ROW = 12
 
 
 def _hero_frames(conn, settings) -> list[dict]:
@@ -79,7 +81,8 @@ def _hero_frames(conn, settings) -> list[dict]:
         })
         if len(frames) >= _HERO_MAX:
             break
-    return frames
+    # Trim to a whole multiple of a row so the mosaic is a full rectangle.
+    return frames[: len(frames) // _HERO_ROW * _HERO_ROW]
 
 
 def _inventory_rows(conn, *, visible_only: bool, min_conf: float) -> list[dict]:

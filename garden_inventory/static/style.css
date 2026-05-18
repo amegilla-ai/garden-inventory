@@ -183,7 +183,6 @@ h1, h2, h3 {
 .brand {
   font-family: var(--font-display);
   font-weight: 600;
-  font-style: italic;
   font-size: 1.5rem;
   letter-spacing: -0.03em;
   color: var(--moss);
@@ -452,12 +451,14 @@ progress { width: 100%; height: 1rem; }
   text-align: center;
 }
 
-/* Photo hero: a mosaic of cached observation frames. Tiles are small so the
-   mixed quality of video frames reads fine - the mass is the effect. */
+/* Photo hero: a mosaic of cached observation frames. A fixed 12-column grid
+   so the block is always a clean full rectangle - the route serves a whole
+   multiple of 12 frames. Tiles are small so the mixed quality of video
+   frames reads fine; the mass is the effect. */
 .hero-mosaic {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
-  gap: 0.4rem;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 0.35rem;
   margin-bottom: 2.5rem;
   border-radius: var(--radius-medium);
   overflow: hidden;
@@ -477,8 +478,11 @@ progress { width: 100%; height: 1rem; }
 }
 .mosaic-tile:hover img { transform: scale(1.06); filter: brightness(1.05); }
 
-@media (max-width: 40rem) {
-  .hero-mosaic { grid-template-columns: repeat(auto-fill, minmax(5rem, 1fr)); }
+@media (max-width: 48rem) {
+  .hero-mosaic { grid-template-columns: repeat(8, 1fr); }
+}
+@media (max-width: 30rem) {
+  .hero-mosaic { grid-template-columns: repeat(6, 1fr); }
 }
 
 /* Section headers */
@@ -491,7 +495,7 @@ progress { width: 100%; height: 1rem; }
   margin: 2.5rem 0 1rem;
 }
 .section-title { font-size: 1.6rem; margin: 0; }
-.section-title em { font-style: italic; font-weight: 400; color: var(--leaf); }
+.section-title em { font-style: normal; font-weight: 400; color: var(--leaf); }
 .section-meta {
   font-family: var(--font-mono);
   font-size: 0.75rem;
@@ -715,10 +719,9 @@ table.zones a:hover { color: var(--bloom); }
   color: var(--moss);
   line-height: 1;
 }
-.score-big em { font-style: italic; color: var(--whisper); font-weight: 400; }
+.score-big em { color: var(--whisper); font-weight: 400; }
 .score-summary-text {
   font-family: var(--font-display);
-  font-style: italic;
   font-size: 0.9rem;
   color: var(--whisper);
 }
