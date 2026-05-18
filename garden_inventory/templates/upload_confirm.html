@@ -12,6 +12,14 @@
   <dt>PlantNet budget left today</dt><dd>{{ quota_remaining }}</dd>
 </dl>
 
+{% if already_run %}
+<p class="warning">
+  This exact video has already been ingested -
+  <a href="/jobs">run {{ already_run }}</a>. Ingesting it again
+  <strong>double-counts</strong> its plants (an add-or-update run sums).
+  Only continue if you mean to.
+</p>
+{% endif %}
 {% if over_budget %}
 <p class="warning">
   The estimate ({{ estimated_calls }}) exceeds today's remaining PlantNet

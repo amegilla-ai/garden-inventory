@@ -148,6 +148,14 @@ async def upload_submit(
     conn = connect(settings.db_path)
     try:
         remaining = quota_remaining(conn, settings.plantnet_daily_limit)
+        # Has this exact video already been ingested? Re-ingesting the same
+        # file double-counts its plants - warn before a second ingest.
+        prior = conn.execute(
+            "SELECT r.id FROM runs r JOIN videos v ON v.id = r.video_id "
+            "WHERE v.sha256 = ? AND r.status = 'live' ORDER BY r.id LIMIT 1",
+            (sha,),
+        ).fetchone()
+        already_run = prior["id"] if prior else None
     finally:
         conn.close()
 
@@ -159,6 +167,7 @@ async def upload_submit(
         estimated_calls=estimated_calls,
         quota_remaining=remaining,
         over_budget=estimated_calls > remaining,
+        already_run=already_run,
     )
 
 
