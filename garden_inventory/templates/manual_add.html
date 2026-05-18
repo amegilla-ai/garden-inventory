@@ -68,7 +68,7 @@
     <label>Count
       <input type="number" name="count" min="1" value="1">
     </label>
-    <button type="submit">Add plant</button>
+    <button type="submit" id="manual-submit">Add plant</button>
   </form>
 </section>
 
@@ -82,6 +82,14 @@
       document.getElementById("manual-form").scrollIntoView(
         { behavior: "smooth" });
     });
+  });
+
+  // Disable the submit on first click - a double-click would otherwise
+  // create two observations for the one plant.
+  document.getElementById("manual-form").addEventListener("submit", function () {
+    var b = document.getElementById("manual-submit");
+    b.disabled = true;
+    b.textContent = "Adding...";
   });
 </script>
 {% endblock %}

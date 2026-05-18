@@ -160,6 +160,29 @@ async def manual_add(
             (run_id, plant_id, location_id, count),
         )
         obs_id = cur.lastrowid
+
+        # If a photo was uploaded, make it the observation's frame: give the
+        # observation a synthetic timestamp (the obs id, so it is unique on
+        # the sentinel run) and save the photo where GET /frames/{run}/{ts_ms}
+        # serves from. Every thumbnail then resolves to the photo - no
+        # template change, and no video extraction is attempted (the file is
+        # already there).
+        staged = _uploads_dir() / f"staged_{photo_token}" if photo_token else None
+        if staged is not None and staged.is_file():
+            ts_ms = obs_id * 1000
+            conn.execute(
+                "UPDATE plant_observations SET timestamp_s = ? WHERE id = ?",
+                (ts_ms / 1000.0, obs_id),
+            )
+            frame_dir = (Path(settings.output_dir).parent / "data" / "frames"
+                         / str(run_id) / "glance")
+            frame_dir.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(staged),
+                        str(frame_dir / f"frame_{ts_ms:07d}.jpg"))
+            # Keep a copy under uploads/ keyed on the observation too.
+            shutil.copyfile(str(frame_dir / f"frame_{ts_ms:07d}.jpg"),
+                            str(_uploads_dir() / f"obs_{obs_id}.jpg"))
+
         recompute_inventory(
             conn, [location_id],
             settings.not_visible_days, settings.possibly_gone_days,
@@ -167,11 +190,5 @@ async def manual_add(
         conn.commit()
     finally:
         conn.close()
-
-    # Move the staged photo to its permanent name keyed on the observation.
-    if photo_token:
-        staged = _uploads_dir() / f"staged_{photo_token}"
-        if staged.is_file():
-            staged.rename(_uploads_dir() / f"obs_{obs_id}{staged.suffix}")
 
     return RedirectResponse(f"/plants/{plant_id}", status_code=303)

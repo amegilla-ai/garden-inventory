@@ -36,8 +36,6 @@
     <dl class="walk-facts">
       <dt>Count</dt>
       <dd>{{ current.count if current.count is not none else '-' }}</dd>
-      <dt>Status</dt>
-      <dd><span class="status status-{{ current.status }}">{{ current.status }}</span></dd>
     </dl>
     <p class="walk-links">
       <a href="/plants/{{ current.plant_id }}">Plant page</a>
@@ -54,7 +52,6 @@
     <a href="/locations/{{ location.id }}/walk?i={{ w.index }}">
       <span class="walk-list-num">{{ w.index + 1 }}</span>
       <span class="sci-name">{{ w.display_name }}</span>
-      <span class="status status-{{ w.status }}">{{ w.status }}</span>
     </a>
   </li>
   {% endfor %}
