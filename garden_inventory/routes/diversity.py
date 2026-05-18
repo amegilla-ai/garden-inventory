@@ -97,4 +97,5 @@ def diversity_detail(request: Request, dimension: str) -> HTMLResponse:
     return render(
         request, "diversity_detail.html",
         title=dim["title"], blurb=dim["blurb"], members=members,
+        dimension=dimension,
     )

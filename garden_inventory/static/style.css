@@ -661,6 +661,12 @@ table.zones a:hover { color: var(--bloom); }
 .diversity-group table.plants { table-layout: fixed; }
 .diversity-group table.plants th:first-child,
 .diversity-group table.plants td:first-child { width: 22rem; }
+.region-num {
+  display: inline-block;
+  width: 1.6rem;
+  color: var(--whisper);
+  font-variant-numeric: tabular-nums;
+}
 .diversity-group h2 { font-size: 1.25rem; margin-bottom: 0.5rem; }
 
 table.scorecard td { vertical-align: top; }

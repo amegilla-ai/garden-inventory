@@ -12,7 +12,7 @@
 
 {% for m in members %}
 <section class="diversity-group{% if m.missing %} is-missing{% endif %}">
-  <h2>{{ m.label|replace('_', ' ')|title }}
+  <h2>{% if dimension == 'regions' %}<span class="region-num">{{ loop.index }}</span>{% endif %}{{ m.label|replace('_', ' ')|title }}
     {% if m.missing %}<span class="muted">&middot; not represented</span>
     {% else %}<span class="muted">&middot; {{ m.plants|length }} plant{{ '' if m.plants|length == 1 else 's' }}</span>{% endif %}
   </h2>
