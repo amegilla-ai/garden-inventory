@@ -169,6 +169,34 @@ To correct a run's effect after the fact:
 - A manual count override in the editor (REQ-013) sets the final number directly and survives recompute (`inventory_state.manual_override = 1`).
 - Historical note: runs ingested before commit `e346bbc` (2026-05-17 19:33) ran the old "latest run wins" logic - `add_or_update` *replaced* instead of summing. The live DB was corrected by a one-off `recompute_inventory` afterwards. If you see counts that look like a replace on an `add_or_update` run, confirm the running `garden serve` post-dates that commit.
 
+### A zone's counts roughly doubled - the same video was ingested twice
+
+- An `add_or_update` ingest *sums*. Ingesting the **same video** a second
+  time therefore double-counts every plant in it. The upload-confirm screen
+  now warns when a video's content hash matches an already-ingested run -
+  but a pre-warning duplicate, or ignoring the warning, lands two runs of one
+  video.
+- Find duplicates: two `runs` rows whose `video_id` is the same -
+  `SELECT r.id, v.filename FROM runs r JOIN videos v ON v.id=r.video_id ORDER BY v.id, r.id`.
+- Fix: delete the duplicate run entirely (a one-off data fix - back up
+  `data/garden.db` first). Delete in FK order - `candidates`,
+  `plantnet_candidates`, `plantnet_queue`, `placements` (mention-keyed), then
+  `plant_observations`, `mentions`, then `recompute_inventory` for the
+  affected zones, then null `inventory_state.source_run_id` /
+  `plant_presence.last_seen_run_id` that still point at the run, then
+  `location_events`, `location_segments`, `discourse_clusters`, `jobs`, and
+  the `runs` row. Recompute **before** deleting the run row, or the FK fails.
+
+### A manual-add created two observations of one plant
+
+- A double-click / re-submit of the `/manual-add` form created two
+  observations. The form now disables its button on submit, so this should
+  not recur.
+- Fix an existing pair: the two rows have the same `plant_id`, `location_id`,
+  and `created_at`. Delete the duplicate `plant_observations` row (manual-add
+  rows have no mentions/candidates, so no FK children) and
+  `recompute_inventory` the zone.
+
 ### Plant archived but a new ingest still flags it for review
 
 - This is expected. When an archived (plant, location) gets a new positive observation, the worker does NOT auto-unarchive (REQ-041, T-23b). It creates an un-archive prompt in the attention panel.
@@ -188,18 +216,42 @@ To correct a run's effect after the fact:
 
 ## Editor + frames
 
-### Sample frame for mention detail / bbox redraw is missing or wrong
+### Sample frame for the mention page / bbox redraw is missing or wrong
 
-- Frames are extracted on demand from the source mp4 and cached at `data/frames/<run_id>/<video_ts_ms>.jpg`. They are not stored in the DB.
-- If the source video file is missing (moved, deleted), extraction fails and the editor falls back to a placeholder image. Restore the file in `videos/` to fix.
-- To force re-extraction of a single frame: `rm data/frames/<run_id>/<video_ts_ms>.jpg`. Next page load re-extracts.
-- To purge the whole frame cache: `rm -rf data/frames/`. Safe; cache rebuilds on demand.
+- Frames are extracted on demand from the source mp4 and cached at
+  `data/frames/<run_id>/glance/frame_<ts_ms>.jpg`. They are not stored in the DB.
+- If the source video file is missing (moved, deleted), extraction fails and
+  the editor shows a placeholder. Restore the file in `videos/` to fix.
+- To force re-extraction of one frame: delete its cached
+  `frame_<ts_ms>.jpg`; next page load re-extracts.
+- To purge the cache: `rm -rf data/frames/`. Mostly safe - it rebuilds on
+  demand - **but** manual-add photos also live there
+  (`data/frames/<sentinel_run>/glance/`); a purge deletes them and a
+  manual-added plant loses its thumbnail. The photo copy under
+  `data/uploads/obs_<id>.jpg` survives a frames-cache purge.
 
-### Redraw bbox saved but PlantNet candidates didn't change
+### Redraw bbox: nothing seems to change on the mention page
 
-- Check `plantnet_queue` - the re-run may be queued behind quota
-- Check `plantnet_candidates` for the observation: there should be a new row set with `bbox_source='manual_redraw'` and the prior set with `superseded_at` populated
-- If neither: the resolver may have decided the new candidates didn't improve the score and kept the old top. Inspect `candidates.channel_evidence` for the mention; the redraw's PlantNet result is in there as the `plantnet` channel score.
+- The redraw re-runs PlantNet on the new crop and writes fresh
+  `plantnet_candidates` (`bbox_source='manual_redraw'`, the prior set stamped
+  `superseded_at`). It does **not** re-run the resolver - the top "Candidates"
+  list (resolver output) is unchanged by design.
+- The fresh results appear in the **"PlantNet candidates"** section, which
+  jumps **above** the resolver Candidates after a redraw. Pick one there
+  ("Use this identity"). If you only looked at the top Candidates list, that
+  is why it looked inert.
+- If the PlantNet candidates section is empty: the call may have failed (no
+  key, network) or been refused on quota - check `jobs`/logs and the quota
+  banner.
+
+### A manual-added plant has no photo / thumbnail
+
+- A manual-add (`/manual-add`) with a photo stores it as the observation's
+  frame: a synthetic `timestamp_s` (the observation id) and the photo at
+  `data/frames/<sentinel_run>/glance/`. A manual-add with no photo has no
+  thumbnail - expected.
+- A manual observation lives on the shared "Manual additions" run (the video
+  row has sha256 `__manual__`).
 
 ## Logs
 

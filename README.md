@@ -107,6 +107,12 @@ garden init-db
 garden serve --port 8077
 ```
 
+`garden init-db` only applies pending schema migrations - it is idempotent
+and never drops or recreates an existing database, so it is safe to run
+against a populated `data/garden.db`. Which database it (and every other
+command) touches is set by `DB_PATH`; for a throwaway development database,
+point `DB_PATH` at a different file before running these commands.
+
 `scripts/dev-restart.sh` restarts the running server cleanly during
 development.
 
