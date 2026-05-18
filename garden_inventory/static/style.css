@@ -548,7 +548,7 @@ progress { width: 100%; height: 1rem; }
   text-decoration: none;
 }
 .stat-num {
-  font-family: var(--font-display);
+  font-family: var(--font-mono);
   font-size: 1.7rem;
   font-weight: 500;
   line-height: 1;

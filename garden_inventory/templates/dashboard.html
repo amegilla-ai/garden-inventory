@@ -25,27 +25,31 @@
   <div class="metrics-block">
     <h2 class="block-head">Collection</h2>
     <div class="stat-grid">
+      {# Top row: family - genera - species. #}
+      <a class="stat is-link" href="/plants?sort=family">
+        <span class="stat-num">{{ div.families }}</span>
+        <span class="stat-label"># Families</span>
+      </a>
       <a class="stat is-link" href="/plants?sort=name">
         <span class="stat-num">{{ total_genera }}</span>
-        <span class="stat-label">Genera</span>
+        <span class="stat-label"># Genera</span>
       </a>
       <a class="stat is-link" href="/plants?sort=name">
         <span class="stat-num">{{ total_species }}</span>
-        <span class="stat-label">Species</span>
+        <span class="stat-label"># Species</span>
       </a>
-      {% if has_cultivars %}
+      {# Bottom row: cultivars - plants - zones. #}
       <a class="stat is-link" href="/plants?sort=name">
         <span class="stat-num">{{ total_cultivars }}</span>
-        <span class="stat-label">Cultivars</span>
+        <span class="stat-label"># Cultivars</span>
       </a>
-      {% endif %}
       <a class="stat stat-key is-link" href="/plants">
         <span class="stat-num">{{ total_plants }}</span>
-        <span class="stat-label">Plants</span>
+        <span class="stat-label"># Plants</span>
       </a>
       <span class="stat stat-key">
         <span class="stat-num">{{ total_zones }}</span>
-        <span class="stat-label">Zones</span>
+        <span class="stat-label"># Zones</span>
       </span>
     </div>
   </div>

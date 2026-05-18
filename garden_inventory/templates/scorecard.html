@@ -17,10 +17,13 @@
   depends on it.
 </p>
 
+{% set drill = {'threatened': '/scorecard/threatened',
+                'families': '/plants?sort=family'} %}
 <table class="plants scorecard">
   <thead>
     <tr>
       <th>Benchmark</th>
+      <th>Status</th>
       <th>Your collection</th>
       <th>Your target</th>
       <th>World-class</th>
@@ -30,21 +33,17 @@
     {% for b in score.benchmarks %}
     <tr>
       <td>
-        <strong>{{ b.label }}</strong>
+        {% if b.key in drill %}
+        <a href="{{ drill[b.key] }}"><strong>{{ b.label }}</strong></a>
+        {% else %}<strong>{{ b.label }}</strong>{% endif %}
         <div class="muted bench-note">{{ b.note }}</div>
       </td>
-      <td class="bench-value">
-        {% if b.key == 'threatened' %}
-          <a href="/scorecard/threatened">{{ b.value }}</a>
-        {% else %}
-          {{ b.value }}
-        {% endif %}
-        {% if b.met is true %}
-          <span class="bench-status met">target met</span>
-        {% elif b.met is false %}
-          <span class="bench-status below">below target</span>
-        {% endif %}
+      <td>
+        {% if b.met is true %}<span class="bench-status met">Met</span>
+        {% elif b.met is false %}<span class="bench-status below">Below</span>
+        {% else %}<span class="muted">&ndash;</span>{% endif %}
       </td>
+      <td class="bench-value">{{ b.value }}</td>
       <td>{{ b.target }}</td>
       <td class="muted">{{ b.institutional }}</td>
     </tr>
