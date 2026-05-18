@@ -59,8 +59,10 @@
     <div class="stat-grid">
       {% for b in score.benchmarks %}
       {% set tint = 'stat-pass' if b.met is true else 'stat-fail' if b.met is false else '' %}
-      {% if b.key == 'threatened' %}
-      <a class="stat is-link {{ tint }}" href="/scorecard/threatened">
+      {% set drill = {'threatened': '/scorecard/threatened',
+                      'families': '/diversity/families'} %}
+      {% if b.key in drill %}
+      <a class="stat is-link {{ tint }}" href="{{ drill[b.key] }}">
         <span class="stat-num">{{ b.value }}</span>
         <span class="stat-label">{{ b.label }}</span>
       </a>
