@@ -347,15 +347,15 @@ fieldset {
 
 .error {
   padding: 0.6rem 0.9rem;
-  border-radius: 0.3rem;
-  background: #c62828;
+  border-radius: var(--radius-soft);
+  background: var(--bloom);
   color: #fff;
 }
 
 .warning {
   padding: 0.6rem 0.9rem;
-  border-radius: 0.3rem;
-  border: 1px solid var(--accent);
+  border-radius: var(--radius-soft);
+  border: 1px solid var(--leaf);
   background: transparent;
 }
 
