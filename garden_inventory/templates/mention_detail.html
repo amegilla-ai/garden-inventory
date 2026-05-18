@@ -45,6 +45,31 @@
   {% endif %}
 </section>
 
+{% if plantnet_raw and obs_id %}
+<section>
+  <h2>PlantNet candidates</h2>
+  <p class="muted">PlantNet's identification of the frame crop. Pick one to
+    set this observation's identity directly.</p>
+  {% for p in plantnet_raw %}
+  <div class="candidate">
+    <div class="candidate-head">
+      <strong>#{{ p.rank }} <span class="sci-name">{{ p.latin_name }}</span></strong>
+      {% if p.common_name %}<span class="muted">({{ p.common_name }})</span>{% endif %}
+      <span class="cand-score">{{ '%.2f'|format(p.score) }}</span>
+      {% if p.gbif_url %}<a href="{{ p.gbif_url }}" target="_blank" rel="noopener">GBIF</a>{% endif %}
+      {% if p.wiki_url %}<a href="{{ p.wiki_url }}" target="_blank" rel="noopener">Wikipedia</a>{% endif %}
+    </div>
+    <form method="post" action="/observations/{{ obs_id }}/pick-plantnet"
+          class="cand-action">
+      <input type="hidden" name="plantnet_id" value="{{ p.id }}">
+      {% if from_queue %}<input type="hidden" name="from" value="{{ from_queue }}">{% endif %}
+      <button type="submit">Use this identity</button>
+    </form>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+
 <section>
   <h2>Candidates</h2>
   {% if not candidates %}
@@ -101,31 +126,6 @@
   </form>
   {% endif %}
 </section>
-
-{% if plantnet_raw and obs_id %}
-<section>
-  <h2>PlantNet candidates</h2>
-  <p class="muted">PlantNet's identification of the frame crop. Pick one to
-    set this observation's identity directly.</p>
-  {% for p in plantnet_raw %}
-  <div class="candidate">
-    <div class="candidate-head">
-      <strong>#{{ p.rank }} <span class="sci-name">{{ p.latin_name }}</span></strong>
-      {% if p.common_name %}<span class="muted">({{ p.common_name }})</span>{% endif %}
-      <span class="cand-score">{{ '%.2f'|format(p.score) }}</span>
-      {% if p.gbif_url %}<a href="{{ p.gbif_url }}" target="_blank" rel="noopener">GBIF</a>{% endif %}
-      {% if p.wiki_url %}<a href="{{ p.wiki_url }}" target="_blank" rel="noopener">Wikipedia</a>{% endif %}
-    </div>
-    <form method="post" action="/observations/{{ obs_id }}/pick-plantnet"
-          class="cand-action">
-      <input type="hidden" name="plantnet_id" value="{{ p.id }}">
-      {% if from_queue %}<input type="hidden" name="from" value="{{ from_queue }}">{% endif %}
-      <button type="submit">Use this identity</button>
-    </form>
-  </div>
-  {% endfor %}
-</section>
-{% endif %}
 
 <section>
   <h2>Parse output</h2>
