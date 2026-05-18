@@ -656,6 +656,11 @@ table.zones a:hover { color: var(--bloom); }
 .diversity-group { margin: 1.5rem 0; }
 .diversity-group.is-missing { opacity: 0.5; }
 .diversity-group.is-missing h2 { font-weight: 400; }
+/* Each family/region is its own table - fix the Plant column so the
+   Common name column aligns down the whole page. */
+.diversity-group table.plants { table-layout: fixed; }
+.diversity-group table.plants th:first-child,
+.diversity-group table.plants td:first-child { width: 22rem; }
 .diversity-group h2 { font-size: 1.25rem; margin-bottom: 0.5rem; }
 
 table.scorecard td { vertical-align: top; }
