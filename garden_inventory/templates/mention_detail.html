@@ -45,7 +45,9 @@
   {% endif %}
 </section>
 
-{% if plantnet_raw and obs_id %}
+{# Candidates and PlantNet candidates as macros so their order can
+   depend on whether a redraw just produced fresh PlantNet results. #}
+{% macro plantnet_section() %}
 <section>
   <h2>PlantNet candidates</h2>
   <p class="muted">PlantNet's identification of the frame crop. Pick one to
@@ -68,8 +70,8 @@
   </div>
   {% endfor %}
 </section>
-{% endif %}
-
+{% endmacro %}
+{% macro candidates_section() %}
 <section>
   <h2>Candidates</h2>
   {% if not candidates %}
@@ -126,6 +128,17 @@
   </form>
   {% endif %}
 </section>
+{% endmacro %}
+
+{# After a bbox redraw the fresh PlantNet results lead; otherwise the
+   resolver's candidates are the primary list. #}
+{% if plantnet_redrawn and plantnet_raw and obs_id %}
+{{ plantnet_section() }}
+{{ candidates_section() }}
+{% else %}
+{{ candidates_section() }}
+{% if plantnet_raw and obs_id %}{{ plantnet_section() }}{% endif %}
+{% endif %}
 
 <section>
   <h2>Parse output</h2>

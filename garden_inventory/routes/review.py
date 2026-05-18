@@ -1105,12 +1105,16 @@ def mention_detail(
         # gbif.id PlantNet returns in raw_response) and Wikipedia (article by
         # the latin name, best-effort).
         plantnet_raw = []
+        plantnet_redrawn = False  # any current candidate from a manual redraw?
         for p in conn.execute(
-            "SELECT id, rank, latin_name, common_name, score, raw_response "
+            "SELECT id, rank, latin_name, common_name, score, raw_response, "
+            "bbox_source "
             "FROM plantnet_candidates "
             "WHERE mention_id = ? AND superseded_at IS NULL ORDER BY rank",
             (mention_id,),
         ).fetchall():
+            if p["bbox_source"] == "manual_redraw":
+                plantnet_redrawn = True
             gbif_id = None
             if p["raw_response"]:
                 try:
@@ -1216,6 +1220,7 @@ def mention_detail(
         segment=segment,
         cluster=cluster,
         plantnet_raw=plantnet_raw,
+        plantnet_redrawn=plantnet_redrawn,
         from_queue=from_queue,
         prev_id=prev_id, next_id=next_id, position=position,
     )
