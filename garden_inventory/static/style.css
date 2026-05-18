@@ -734,6 +734,35 @@ table.zones a:hover { color: var(--bloom); }
   text-transform: uppercase;
 }
 
+/* Redraw-bounding-box page (T-27a). */
+.redraw-stage {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  margin: 0.5rem 0 1rem;
+  cursor: crosshair;
+  touch-action: none;
+}
+.redraw-stage img {
+  display: block;
+  max-width: 100%;
+  border-radius: var(--radius-soft);
+  user-select: none;
+}
+#redraw-box {
+  position: absolute;
+  display: none;
+  border: 2px solid var(--lime-glow);
+  background: rgba(212, 237, 94, 0.15);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+.redraw-form {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
 /* Diversity drill-down pages */
 .diversity-group { margin: 1.5rem 0; }
 .diversity-group.is-missing { opacity: 0.5; }

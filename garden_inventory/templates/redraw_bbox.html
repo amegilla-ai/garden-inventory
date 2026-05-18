@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}Redraw bounding box - garden-inventory{% endblock %}
+{% block content %}
+<h1>Redraw the bounding box</h1>
+<p class="muted">
+  Drag a box around the plant, then re-run PlantNet on that crop. A tighter
+  box gives PlantNet a cleaner image to identify. Re-running uses one
+  PlantNet request from today's quota.
+</p>
+
+<div class="redraw-stage" id="stage">
+  <img id="redraw-frame" src="/frames/{{ run_id }}/{{ ts_ms }}"
+       alt="frame to draw a box on" draggable="false">
+  <div id="redraw-box"
+       {% if bbox %}data-x="{{ bbox[0] }}" data-y="{{ bbox[1] }}"
+       data-w="{{ bbox[2] }}" data-h="{{ bbox[3] }}"{% endif %}></div>
+</div>
+
+<form method="post" action="/observations/{{ obs_id }}/redraw-bbox"
+      id="redraw-form" class="redraw-form">
+  <input type="hidden" name="bbox_x" id="f-x">
+  <input type="hidden" name="bbox_y" id="f-y">
+  <input type="hidden" name="bbox_w" id="f-w">
+  <input type="hidden" name="bbox_h" id="f-h">
+  <button type="submit" id="redraw-submit" disabled>
+    Re-run PlantNet on this crop
+  </button>
+  <a href="/mentions/{{ mention_id }}">Cancel</a>
+</form>
+
+<script>
+(function () {
+  var stage = document.getElementById("stage");
+  var box = document.getElementById("redraw-box");
+  var submit = document.getElementById("redraw-submit");
+  var drag = null;  // {startX, startY}
+
+  // Restore an existing box (normalised 0..1 -> percent).
+  if (box.dataset.x !== undefined) {
+    box.style.left = (box.dataset.x * 100) + "%";
+    box.style.top = (box.dataset.y * 100) + "%";
+    box.style.width = (box.dataset.w * 100) + "%";
+    box.style.height = (box.dataset.h * 100) + "%";
+    box.style.display = "block";
+    sync();
+  }
+
+  function rel(e) {
+    var r = stage.getBoundingClientRect();
+    return {
+      x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)),
+      y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)),
+    };
+  }
+
+  function sync() {
+    // Write the box's normalised geometry into the form fields.
+    var x = parseFloat(box.style.left) / 100;
+    var y = parseFloat(box.style.top) / 100;
+    var w = parseFloat(box.style.width) / 100;
+    var h = parseFloat(box.style.height) / 100;
+    document.getElementById("f-x").value = x.toFixed(4);
+    document.getElementById("f-y").value = y.toFixed(4);
+    document.getElementById("f-w").value = w.toFixed(4);
+    document.getElementById("f-h").value = h.toFixed(4);
+    submit.disabled = !(w > 0.01 && h > 0.01);
+  }
+
+  stage.addEventListener("pointerdown", function (e) {
+    var p = rel(e);
+    drag = { startX: p.x, startY: p.y };
+    box.style.display = "block";
+    box.style.left = (p.x * 100) + "%";
+    box.style.top = (p.y * 100) + "%";
+    box.style.width = "0%";
+    box.style.height = "0%";
+    stage.setPointerCapture(e.pointerId);
+  });
+
+  stage.addEventListener("pointermove", function (e) {
+    if (!drag) return;
+    var p = rel(e);
+    var x = Math.min(drag.startX, p.x), y = Math.min(drag.startY, p.y);
+    box.style.left = (x * 100) + "%";
+    box.style.top = (y * 100) + "%";
+    box.style.width = (Math.abs(p.x - drag.startX) * 100) + "%";
+    box.style.height = (Math.abs(p.y - drag.startY) * 100) + "%";
+  });
+
+  stage.addEventListener("pointerup", function () {
+    if (drag) { drag = null; sync(); }
+  });
+})();
+</script>
+{% endblock %}

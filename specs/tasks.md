@@ -488,16 +488,11 @@ needs an httpx client + dir paths) and a click `main()`. This task adds a pure
 - Returns the next mention in the same queue context (T-22d auto-advance)
 - **Acceptance:** picking candidate 2 on a `needs_review` mention swaps ordinals, updates observation, status flips to `auto_confirm`, inventory reflects new plant_id; `known_corrections` row inserted/incremented; response includes next-mention link
 
-### T-27a - Redraw bbox + PlantNet re-run [REQ-005, REQ-013, REQ-030, REQ-037]
-- `GET /observations/{id}/placement` - sample frame from source video at `mentions.video_ts_s` (extracted on-demand via ffmpeg, cached at `data/frames/<run_id>/<video_ts_ms>.jpg`), bbox overlay drawn
-- `POST /observations/{id}/redraw-bbox` - body: new bbox normalised 0..1 (or null to revert to fallback)
-  - Updates the `placements` row with `source='manual'`, new bbox
-  - Stamps existing `plantnet_candidates` rows for this mention with `superseded_at`
-  - Enqueues a PlantNet job using the new crop (counts against quota)
-  - On PlantNet response, inserts new `plantnet_candidates` rows with `bbox_source='manual_redraw'`
-  - Re-runs `pipeline.resolve` for the single mention; updates `candidates` rows and observation status
-  - If the user then accepts a candidate that was not the original top, records a correction event via T-27 (REQ-040)
-- **Acceptance:** redraw bbox on a `Geranium` observation where PlantNet originally returned `Pelargonium` (image-text disagreement); new PlantNet call returns text-agreeing identity; observation transitions to `auto_confirm`; historical `render_labels` rows are untouched
+### T-27a - Redraw bbox + PlantNet re-run [REQ-005, REQ-013, REQ-030, REQ-037] [x] 2026-05-18
+- `GET /observations/{id}/placement` - the redraw page: the observation's cached frame with its current bbox; drag a new box (a small pointer-events script, normalised 0..1).
+- `POST /observations/{id}/redraw-bbox` - updates `placements` (`source='manual'`, new bbox), supersedes the mention's `plantnet_candidates`, crops the frame to the new box, calls PlantNet, inserts the fresh candidates (`bbox_source='manual_redraw'`). Reuses the validate stage's `crop_to_bbox` / `identify` / `_persist_candidates` / quota helpers. Checks today's quota first.
+- **No automatic resolver re-run.** The redraw lands the user back on `/mentions/{id}` with the fresh PlantNet candidates; the user picks one via the existing T-27 pick-candidate flow (which records the correction event and flips the status). See journal Decisions 2026-05-18 - simpler and the user is already there to choose.
+- "Redraw box & re-run PlantNet" link added to the mention detail page (replaces the disabled T-27a placeholder).
 
 ### T-27b - Mark still unknown [REQ-013, REQ-030, REQ-037]
 - `POST /observations/{id}/mark-unknown` - sets `status='needs_id'`, clears `plant_id` (or sets a sentinel "unknown" plant)

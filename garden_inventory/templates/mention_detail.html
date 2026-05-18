@@ -36,11 +36,13 @@
   {% else %}
   <p class="muted">No timestamp - no frame for this mention.</p>
   {% endif %}
+  {% if obs_id and ts_ms is not none %}
   <p>
-    <button type="button" disabled title="Bbox redraw lands in T-27a">
-      Redraw + re-identify
-    </button>
+    <a class="cta" href="/observations/{{ obs_id }}/placement">
+      Redraw box &amp; re-run PlantNet
+    </a>
   </p>
+  {% endif %}
 </section>
 
 <section>

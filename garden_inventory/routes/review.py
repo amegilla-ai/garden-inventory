@@ -703,6 +703,144 @@ def frame(run_id: int, ts_ms: int) -> FileResponse:
     return FileResponse(out, media_type="image/jpeg")
 
 
+# --- T-27a: redraw bounding box + re-run PlantNet (REQ-005/013/030/037) ---
+
+
+def _observation_placement(conn, obs_id: int) -> dict | None:
+    """The observation, its mention, run, frame timestamp, and current bbox -
+    everything the redraw page and handler need. None if the observation or
+    its placement is missing."""
+    row = conn.execute(
+        "SELECT o.id, o.mention_id, o.run_id, "
+        "pl.timestamp_s, pl.bbox_x, pl.bbox_y, pl.bbox_w, pl.bbox_h, "
+        "m.video_ts_s "
+        "FROM plant_observations o "
+        "LEFT JOIN placements pl ON pl.mention_id = o.mention_id "
+        "LEFT JOIN mentions m ON m.id = o.mention_id "
+        "WHERE o.id = ?",
+        (obs_id,),
+    ).fetchone()
+    if row is None or row["mention_id"] is None:
+        return None
+    ts = row["timestamp_s"] if row["timestamp_s"] is not None else row["video_ts_s"]
+    if ts is None:
+        return None
+    has_box = all(row[c] is not None
+                  for c in ("bbox_x", "bbox_y", "bbox_w", "bbox_h"))
+    return {
+        "obs_id": row["id"],
+        "mention_id": row["mention_id"],
+        "run_id": row["run_id"],
+        "timestamp_s": ts,
+        "bbox": (row["bbox_x"], row["bbox_y"], row["bbox_w"], row["bbox_h"])
+                if has_box else None,
+    }
+
+
+@router.get("/observations/{obs_id}/placement", response_class=HTMLResponse,
+            name="redraw_placement")
+def redraw_placement(request: Request, obs_id: int) -> HTMLResponse:
+    """The redraw page: the observation's frame with its current bounding box,
+    for the user to drag a new box (T-27a)."""
+    conn = connect(get_settings().db_path)
+    try:
+        pl = _observation_placement(conn, obs_id)
+    finally:
+        conn.close()
+    if pl is None:
+        raise HTTPException(
+            status_code=404,
+            detail="observation has no frame to redraw a box on",
+        )
+    return render(
+        request, "redraw_bbox.html",
+        obs_id=obs_id, mention_id=pl["mention_id"], run_id=pl["run_id"],
+        ts_ms=int(round(pl["timestamp_s"] * 1000)), bbox=pl["bbox"],
+    )
+
+
+@router.post("/observations/{obs_id}/redraw-bbox", name="redraw_bbox")
+async def redraw_bbox(
+    obs_id: int,
+    bbox_x: float = Form(...),
+    bbox_y: float = Form(...),
+    bbox_w: float = Form(...),
+    bbox_h: float = Form(...),
+) -> RedirectResponse:
+    """Save a hand-drawn bounding box and re-run PlantNet on the new crop.
+
+    Updates the `placements` row (`source='manual'`), supersedes the mention's
+    existing `plantnet_candidates`, crops the frame to the new box, calls
+    PlantNet, and inserts the fresh candidates (`bbox_source='manual_redraw'`).
+    The user then picks one on the mention page (the T-27 pick flow) - the
+    redraw does not re-run the resolver (see journal 2026-05-18).
+    """
+    from garden_inventory.stages.validate import (
+        _persist_candidates,
+        _record_quota_use,
+        crop_to_bbox,
+        quota_remaining,
+    )
+    from pipeline.plantnet.run import extract_frame_at, identify
+
+    box = (bbox_x, bbox_y, bbox_w, bbox_h)
+    if not all(0.0 <= v <= 1.0 for v in box) or bbox_w <= 0 or bbox_h <= 0:
+        raise HTTPException(status_code=422, detail="bbox must be normalised 0..1")
+
+    settings = get_settings()
+    conn = connect(settings.db_path)
+    try:
+        pl = _observation_placement(conn, obs_id)
+        if pl is None:
+            raise HTTPException(status_code=404, detail=f"no observation {obs_id}")
+        if quota_remaining(conn, settings.plantnet_daily_limit) < 1:
+            raise HTTPException(
+                status_code=409,
+                detail="PlantNet daily quota is used up - try again tomorrow.",
+            )
+        video = _video_path_for_run(conn, pl["run_id"])
+        if video is None or not video.exists():
+            raise HTTPException(status_code=404, detail="video not available")
+
+        # Update the placement to the hand-drawn box.
+        conn.execute(
+            "UPDATE placements SET bbox_x = ?, bbox_y = ?, bbox_w = ?, "
+            "bbox_h = ?, source = 'manual', updated_at = datetime('now') "
+            "WHERE mention_id = ?",
+            (*box, pl["mention_id"]),
+        )
+        # Crop the frame to the new box and re-identify.
+        cache = (Path(settings.output_dir).parent / "data" / "frames"
+                 / str(pl["run_id"]) / "glance")
+        ts_ms = int(round(pl["timestamp_s"] * 1000))
+        frame = cache / f"frame_{ts_ms:07d}.jpg"
+        if not frame.exists():
+            extract_frame_at(video, pl["timestamp_s"], frame)
+        crop = cache / f"redraw_{obs_id}_{ts_ms:07d}.jpg"
+        crop_to_bbox(frame, box, crop)
+        response, _elapsed, _remaining = identify(crop, settings.plantnet_api_key,
+                                                  organs="auto")
+        _record_quota_use(conn, 1)
+
+        # Supersede the mention's old candidates, write the fresh ones.
+        conn.execute(
+            "UPDATE plantnet_candidates SET superseded_at = datetime('now') "
+            "WHERE mention_id = ? AND superseded_at IS NULL",
+            (pl["mention_id"],),
+        )
+        _persist_candidates(conn, pl["mention_id"], response)
+        conn.execute(
+            "UPDATE plantnet_candidates SET bbox_source = 'manual_redraw' "
+            "WHERE mention_id = ? AND superseded_at IS NULL",
+            (pl["mention_id"],),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    # Back to the mention page - the new PlantNet candidates are there to pick.
+    return RedirectResponse(f"/mentions/{pl['mention_id']}", status_code=303)
+
+
 # --- T-22c: mention detail page (REQ-037, REQ-005, REQ-013) ---
 
 # Which observation statuses each queue context holds, for prev/next nav.
