@@ -20,19 +20,13 @@ Phone --upload--> +-------------------------+
                   |  garden serve           |       +-----------------+
                   |  (FastAPI + worker)     |       | jobs worker     |
    editor POSTs ->|                         |------>|  - ingest       |
-   (sync writes,  |  - upload + queue       |       |  - render       |
-    recompute)    |  - dashboard / editor   |       |  - compile      |
-                  |  - SSE progress         |       +--------+--------+
-                  +------------+------------+                |
-                               |                             v
-                               v                  data/garden.db (SQLite)
-                        videos/                              ^
-                                                             |
-                                  plant-labels/<stem>-<render-id>.mp4
-                                  plant-labels/<name>-compilation.mp4
-                                                             ^
-                                                             |
-                              garden ingest / render / compile / worker (CLI)
+   (sync writes,  |  - upload + queue       |       +--------+--------+
+    recompute)    |  - dashboard / editor   |                |
+                  |  - SSE progress         |                v
+                  +------------+------------+     data/garden.db (SQLite)
+                               |                             ^
+                               v                             |
+                        videos/      garden ingest / worker (CLI)
 
 External services:
   - PlantNet API (HTTPS)
@@ -40,7 +34,7 @@ External services:
   - Local VLM via OpenAI-compatible HTTP (VLM_BASE_URL, may equal LLM)
 ```
 
-The web app is the primary interface (REQ-001, REQ-012, REQ-013, REQ-020, REQ-029, REQ-030, REQ-031). It serves the UI and runs a background worker that consumes the unified job queue. The CLI (`garden ingest`, `garden render`, `garden compile`, `garden worker`) is the scripting/debug path. Both share one Python package and one SQLite database.
+The web app is the primary interface (REQ-001, REQ-012, REQ-013, REQ-020). It serves the UI and runs a background worker that consumes the job queue. The CLI (`garden ingest`, `garden worker`) is the scripting/debug path. Both share one Python package and one SQLite database. Ingest is the only job type; render and compile were dropped.
 
 ---
 
@@ -382,7 +376,14 @@ Rebuilt by `recompute_inventory(location_ids)` whenever:
 
 This is the single source of truth the dashboard reads from. The DB is normalised; this is a denormalised cache.
 
-### count_conflicts (REQ-011 add_or_update, REQ-013)
+### count_conflicts (REQ-011 add_or_update, REQ-013)  [table retained, never written]
+
+The table exists in migration 0001 but no code path writes it. The original
+add-or-update design raised a conflict row when a re-ingest reported a
+different count for the same plant. That was superseded: `add_or_update` now
+*sums* counts and `full_survey` *replaces* them, so a differing count is an
+expected outcome, not a conflict to resolve. The `/conflicts/{id}/resolve`
+route was dropped with it.
 ```
 id              INTEGER PK
 location_id     INTEGER FK
@@ -488,6 +489,12 @@ started_at      TEXT NULL
 completed_at    TEXT NULL
 ```
 Index: (status, created_at), (run_id), (job_type, status).
+
+Render/compile were dropped (2026-05-17). Migration 0006 removed the
+render-only *tables* but left this table's render-era columns and CHECK
+values in place - `render`/`compile` in `job_type`, `render_opts`,
+`compile_opts`, and the `rendering`/`compiling` statuses are dead schema. In
+practice every job is `job_type='ingest'`.
 
 ### compilations (REQ-031)  [DROPPED - table removed in migration 0006]
 ```
@@ -771,7 +778,12 @@ LLM and VLM when launched with `--mmproj` (the default `VLM_BASE_URL` /
 `VLM_MODEL` fall back to the LLM values). User can later override bbox in the
 editor (`source='manual'`).
 
-### 5.7 render (REQ-008, REQ-019, REQ-029) - pipeline 2
+### 5.7 render (REQ-008, REQ-019, REQ-029) - pipeline 2  [DROPPED 2026-05-17 - retained for history]
+
+The render stage and the `pipeline/render.py` filter-graph code were dropped
+with pipeline 2 (see section 1). The description below is kept for history;
+no render job type exists and the `renders` / `render_labels` tables were
+removed in migration 0006.
 
 Runs as a render job, triggered by the user. Reads:
 - Source video by `runs.video_id` -> `videos.sha256` -> file in `VIDEOS_DIR`
@@ -850,64 +862,73 @@ FastAPI + Jinja2 templates + a small amount of vanilla JS (no SPA, no build step
 
 ### Routes
 
+The live route set, grouped by area. Render/compile routes were dropped with
+those pipelines (2026-05-17). Routes named in earlier drafts but not built -
+`/known-genera`, `/known-corrections`, `/conflicts/{id}/resolve`,
+`/plants/{id}/archive*`, `/merge`, `/runs`, `/quota`, `/healthz` - are not
+listed; the garden-context memory and run history are still backlog (T-23b,
+T-34). PlantNet quota is surfaced as a nav banner, not a page.
+
 Ingest + jobs (REQ-001, REQ-020):
 ```
-GET  /upload                    upload form (drag/drop + file picker + existing-files list)
-POST /upload                    multipart upload OR pick-from-videos-dir; pre-flight check returned
-POST /jobs                      create ingest job (after pre-flight confirm)
+GET  /upload                    upload form (device tab + videos-folder tab)
+POST /upload                    accept the file / folder pick, return the pre-flight confirm page
+POST /jobs                      create the ingest job (after the confirm page)
 GET  /jobs                      job list with status, stage, progress
 GET  /jobs/{id}                 job detail page
 GET  /jobs/{id}/events          SSE stream of progress updates
-POST /jobs/{id}/retry           retry failed job (reuses prior stage outputs)
-POST /jobs/{id}/cancel          cancel queued job
+POST /jobs/{id}/retry           retry a failed job (reuses prior stage outputs)
+POST /jobs/{id}/cancel          cancel a queued job
+GET  /runs/{id}/transcript      the run's transcript view
 ```
 
-Dashboard + editor (REQ-012, REQ-013):
+Browse (REQ-012):
 ```
-GET  /                          dashboard summary
-GET  /scorecard                 collection scorecard vs institutional benchmarks
-GET  /locations                 list with per-location plant + species counts
-GET  /locations/{id}            plant table for one location
-GET  /plants/{id}               plant detail across locations
-POST /plants/{id}/edit          edit species/common/confidence
-POST /observations/{id}/edit    edit count/timestamp/confidence/delete
-POST /observations/{id}/pick-candidate    pick one of the resolver's candidates
-POST /observations/{id}/reattribute       re-point to a different plant identity (free-text or pick existing)
-POST /observations/{id}/redraw-bbox       save new bbox + enqueue PlantNet re-run (REQ-005)
-POST /observations/{id}/mark-unknown      status -> needs_id
-POST /plants/{id}/archive                 archive across all locations; body: removed_on date
-POST /plants/{id}/archive/{location_id}   archive at one location only; body: removed_on date
-POST /plants/{id}/unarchive               clear archived state; presence recomputes
+GET  /                          dashboard - count tiles, scorecard, zone table
+GET  /scorecard                 collection scored vs institutional benchmarks
+GET  /scorecard/threatened      the threatened plants in the collection
+GET  /diversity/regions         the 9 TDWG botanical continents drill-down
+GET  /plants                    sortable master plant table
+GET  /plants/{id}               plant detail across zones, with a photo gallery
+GET  /locations                 zones, with per-zone plant + species counts
+GET  /locations/{id}            one zone's plant table
+GET  /locations/{id}/walk       step through one zone's observations one at a time
+GET  /search                    find plants by name or note
+GET  /frames/{run_id}/{ts_ms}   sample frame from the source video at a timestamp
+```
+
+Review queues + editor (REQ-013, REQ-037):
+```
+GET  /glance                    auto_confirm observations, skim view
+GET  /review                    needs_review queue
+GET  /unknown                   needs_id queue
+GET  /mentions/{id}             the mention page - candidates, evidence, edit tools
+GET  /observations/{id}/placement   the bbox-redraw tool for one observation
 GET  /segments                  unnamed location_segments; name each one (REQ-007)
-POST /segments/{id}/name         name a segment; cascades + recompute (REQ-007)
-GET  /glance                    auto_confirm observations, skim view (REQ-037)
-GET  /review                    needs_review queue: top-3 candidates + per-channel evidence (REQ-037)
-GET  /unknown                   needs_id queue: identify or mark "still unknown" (REQ-037)
-GET  /known-genera              read-only list of genera in the live inventory (REQ-039)
-GET  /known-corrections         list of cross-run corrections + counts; remove-correction buttons (REQ-040)
-POST /known-corrections/{id}/delete   prune a recorded correction
-POST /conflicts/{id}/resolve    accept_new | keep_existing | custom
-GET  /runs                      run history per video
-POST /runs/{id}/delete          delete superseded run
-POST /runs/{id}/render          trigger render with overlay options (creates render job)
-GET  /compilations              list compilations
-GET  /compilations/new          compile form (pick renders + order)
-POST /compilations              create compile job
-POST /compilations/{id}/delete  remove compilation file + rows
-POST /locations/{id}/rename     cascades + recompute
-POST /merge                     merge two plants into one
-POST /manual-add                manual plant observation (REQ-013)
-GET  /quota                     PlantNet daily usage + queue
-GET  /healthz
+POST /segments/{id}/name        name a segment; cascades + recompute (REQ-007)
+POST /plants/{id}/edit          edit identity (genus/species/cultivar/common/family/notes)
+POST /observations/{id}/edit    edit count / timestamp / confidence
+POST /observations/{id}/delete  delete an observation
+POST /observations/{id}/looks-wrong   demote auto_confirm -> needs_review
+POST /observations/{id}/mark-unknown  status -> needs_id
+POST /observations/{id}/pick-candidate    pick one of the resolver's candidates
+POST /observations/{id}/pick-plantnet     pick one of the PlantNet candidates (after a redraw)
+POST /observations/{id}/redraw-bbox       save a new bbox, re-run PlantNet on the crop (REQ-005)
+POST /observations/{id}/reattribute       re-point to a different plant identity
+POST /observations/bulk-reattribute       re-point several observations at once
+POST /observations/{id}/move-zone         move an observation to a different zone
+POST /locations/{id}/rename     rename a zone; cascades + recompute
+GET  /manual-add                manual-add form (REQ-013)
+POST /manual-add/identify       PlantNet-identify the uploaded photo, re-render the form
+POST /manual-add                create the manual observation
 ```
 
 ### Upload + ingest flow
 
-1. `/upload` shows two tabs: "Upload from device" (drag/drop, file picker - phone-friendly) and "From videos folder" (lists files in `VIDEOS_DIR` not yet ingested)
-2. Form fields: ingest mode (radio: Add or Update / Full Survey), overlay stats (checkboxes + position dropdown)
-3. Submit -> server hashes the file (or computes the hash for files already in place), runs the heuristic PlantNet pre-flight estimate, shows a confirmation page with estimated cost and mode impact
-4. Confirm -> a `jobs` row is created (`status=queued`), user is redirected to the job detail page
-5. Job detail page shows progress live until `done` or `failed`. After `done`, the dashboard shows any unnamed segments and low-confidence observations as non-blocking counters.
+1. `/upload` shows two tabs: "Upload from device" (file picker - phone-friendly) and "From videos folder" (lists files in `VIDEOS_DIR`, badging any already ingested)
+2. Submit -> the server hashes the file (or computes the hash for a file already in place), runs the heuristic PlantNet pre-flight estimate, and shows the confirm page: estimated cost, today's quota, a duplicate-video warning if the hash matches an existing run, and the ingest-mode radio (Add or Update / Full Survey)
+3. Confirm -> a `jobs` row is created (`status=queued`), the user is redirected to the job list
+4. The job detail page shows progress until `done` or `failed`. After `done`, the new observations are in the three review queues.
 
 ### Dashboard
 
@@ -923,15 +944,34 @@ GET  /healthz
 
 ### Editor
 
-Inline edit forms per row, optimistic updates via small JS handlers. All edits go through validated POST routes. Locked fields (REQ-013) are read-only on render (no input element).
+All edits go through validated POST routes; a synchronous edit runs
+`recompute_inventory` inline so counts stay correct. Locked fields (REQ-013)
+render read-only (no input element).
 
-The editor's three-tier review surface (REQ-037) is reached via `/glance`, `/review`, `/unknown`. The dashboard's attention panel (REQ-020) deep-links into these views with the appropriate filter. Each row in the review and unknown queues shows the top-3 candidates, a thumbnail of the frame from the user's own video at the mention timestamp (served by `GET /frames/...`), the per-channel evidence breakdown (LLM, GBIF, Wikipedia tile, PlantNet candidate list, discourse anchor link, known-genera badge, known-corrections badge), and the bbox-redraw + PlantNet re-run affordance.
+The three-tier review surface (REQ-037) is `/glance`, `/review`, `/unknown` -
+`auto_confirm`, `needs_review`, `needs_id` respectively. `/glance` is a skim
+with a "Looks wrong" button that demotes a row into `/review`. The review and
+unknown cards link to the **mention page** (`/mentions/{id}`), which is the
+main editing surface: the sample frame, the resolver's ranked candidates with
+per-channel evidence (text / image / garden context), and the edit tools -
+pick a candidate, redraw the bbox and re-run PlantNet, pick a PlantNet
+candidate, mark unknown, re-attribute, edit identity.
 
-Two read-mostly pages expose the cross-run garden-context memory (REQ-039, REQ-040): `/known-genera` is a derived list of genera in the live inventory; `/known-corrections` lists the user's recorded corrections with counts and a "remove" affordance for pruning mistaken patterns.
+The redraw tool (`/observations/{id}/placement` + `POST .../redraw-bbox`)
+re-runs PlantNet on the new crop and writes fresh `plantnet_candidates`; it
+does not re-run the resolver. The fresh results show in a pickable "PlantNet
+candidates" section on the mention page, which sorts above the resolver's
+Candidates list after a redraw.
 
-### Re-render
+Manual add (`/manual-add`, REQ-013) records a plant the ingest missed: an
+optional photo PlantNet-identifies, then a confirmed identity and zone. The
+observation lands on a shared "Manual additions" sentinel run (one sentinel
+video, sha256 `__manual__`); an uploaded photo becomes the observation's
+frame.
 
-Triggered from the run detail page or after edits. Runs the render stage only (no LLM, no PlantNet) using the latest inventory state. Status shown via SSE or simple polling.
+The cross-run garden-context memory (REQ-039, REQ-040) has no editor pages
+yet - `/known-genera` and `/known-corrections` are backlog. The memory is
+computed and used during ingest; it is just not yet browsable.
 
 ---
 
@@ -1024,29 +1064,26 @@ inventory/
 │   ├── taxonomy.py            # GBIF family/IUCN + POWO native-region enrichment
 │   ├── server.py              # FastAPI app factory, starts worker task
 │   ├── routes/
-│   │   ├── dashboard.py
-│   │   ├── editor.py          # /glance, /review, /unknown, candidate-pick, bbox-redraw
-│   │   ├── jobs.py            # upload, queue, progress, SSE
-│   │   └── api.py
-│   └── templates/
-│       ├── base.html
-│       ├── upload.html
-│       ├── job_detail.html
-│       ├── review.html
-│       └── ...
+│   │   ├── dashboard.py        # /, /search, /frames
+│   │   ├── scorecard.py        # /scorecard, /scorecard/threatened
+│   │   ├── diversity.py        # /diversity/regions
+│   │   ├── locations_plants.py # /plants, /locations, zone walk, plant edit
+│   │   ├── review.py           # /glance, /review, /unknown, /mentions, edit tools
+│   │   ├── manual_add.py       # /manual-add (+ PlantNet identify)
+│   │   ├── segments.py         # /segments
+│   │   └── jobs.py             # upload, queue, progress, SSE, transcript
+│   └── templates/              # one .html per page + base.html, shared macros
 ├── tests/
-│   ├── conftest.py            # fixture DB, fixture video
-│   ├── test_parse.py
-│   ├── test_resolve_scoring.py
-│   ├── test_discourse.py
-│   ├── test_forward_cursor.py
-│   ├── test_inventory_merge.py
-│   ├── test_render_filter.py
-│   ├── test_routes.py
+│   ├── conftest.py             # fixture DB, fixture video
+│   ├── test_parse_stage.py / test_parse_alignment.py
+│   ├── test_resolve_stage.py / test_resolve_run.py
+│   ├── test_garden_context.py  # discourse, known-genera, known-corrections
+│   ├── test_inventory.py       # recompute, add/full-survey, presence
+│   ├── one route test per page (test_glance.py, test_review_queues.py, ...)
 │   └── fixtures/
-│       └── tiny.mp4           # 5 s test video, public-domain content
+│       └── tiny.mp4            # short test video, public-domain content
 └── scripts/
-    └── launch-llm.sh
+    └── launch-llm.sh / dev-restart.sh
 ```
 
 The `pipeline/` directory holds the production parse + resolve code (REQ-038), promoted from E-12. The `garden_inventory/stages/` layer is a thin app-side wrapper that calls into `pipeline/` rather than reimplementing it - keeps the resolver iterable in isolation via `pipeline/test.py` while the FastAPI app handles persistence, jobs, and HTTP.
@@ -1055,7 +1092,7 @@ The `pipeline/` directory holds the production parse + resolve code (REQ-038), p
 
 ## 9. Testing strategy
 
-- **Unit** - each stage tested with hand-built inputs. LLM and PlantNet are mocked at the HTTP boundary. ffmpeg invocations tested by asserting the generated command/filter string.
+- **Unit** - each stage tested with hand-built inputs. LLM and PlantNet are mocked at the HTTP boundary.
 - **Resolver scoring** - `pipeline/resolve.py` candidate scoring is unit-tested under each slot combination: text-only solo, text-only multi-channel, image-only, text+image agreeing, text+image disagreeing (must always demote to `needs_review`), all-three-slots, etc.
 - **Discourse** - anchor strength transitions (`tentative` -> `supported` -> `stable` -> `canonical`); deictic mention inherits identity from the most recent stable anchor; relaxed-supported rule (single member at >= 0.7) holds.
 - **Forward-cursor alignment** - deterministic given a fixed transcript + LLM output; cursor does not rewind; mentions whose spoken text is not found forward of the cursor land with `segment_id = NULL`.
@@ -1068,14 +1105,20 @@ The `pipeline/` directory holds the production parse + resolve code (REQ-038), p
 
 ## 10. Open design questions
 
-1. **VLM availability on Spark** - no multimodal llama-server is running today. First-cut implementation can ship with the fallback bottom-third placement only, then enable VLM positional labels in a follow-up task when an endpoint is live. Task-ordering decision, not a spec change.
-2. **`drawtext` for non-ASCII names** - Latin names are fine, common names occasionally aren't (e.g. accents). Requires `fontfile=` pointing to a Unicode font (DejaVu Sans is fine). Resolved in render stage.
-3. **Render performance** - per-mention `drawtext` filters can balloon. If a video has 100 mentions, ffmpeg handles it but it's slow. Acceptable for v1.
-4. **Manual-add photo upload** - upload to where? Decision: store in `data/uploads/<observation_id>.jpg`. Excluded from git by virtue of `data/` being gitignored.
-5. **Channel weights inside the text slot** - currently uniform. Tune empirically once we have a larger ground-truth corpus; track per-channel hit rate in `pipeline/eval/eval.py` output.
-6. **Editor PlantNet re-run scope** - when the user redraws a bbox and triggers PlantNet, do we re-run reconsider or only re-score the existing candidate list? Tentative answer: re-run reconsider (one extra LLM call per redraw) so mode escalation paths can fire on the new image evidence. Revisit if redraws become heavy.
-7. **`pipeline/` vs `garden_inventory/stages/` boundary** - the design pins the import direction (app -> pipeline). Whether the pipeline modules eventually move under `garden_inventory/` once the resolver stabilises is an open call; do not break the import direction in the meantime.
+Resolved questions from earlier drafts are not kept here - see `journal.md`
+for the decision history. Three were render-stage questions made moot when
+render was dropped (`drawtext` Unicode handling, render performance, VLM
+availability for label placement). The VLM is now live and drives the
+`locate_in_frame` stage. The redraw-PlantNet scope is settled: a redraw
+re-runs PlantNet on the new crop only and does not re-run the resolver
+(section 6, Editor).
 
----
+Still open:
 
-Approve, request changes, or ask for clarification. Once approved I'll draft `specs/tasks.md`.
+1. **Channel weights inside the text slot** - currently uniform. Tune
+   empirically once there is a larger ground-truth corpus; track per-channel
+   hit rate in `pipeline/eval/eval.py` output.
+2. **`pipeline/` vs `garden_inventory/stages/` boundary** - the design pins
+   the import direction (app -> pipeline). Whether the pipeline modules
+   eventually move under `garden_inventory/` once the resolver stabilises is
+   an open call; do not break the import direction in the meantime.
