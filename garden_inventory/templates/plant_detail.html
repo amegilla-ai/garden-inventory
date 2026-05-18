@@ -6,7 +6,7 @@
 <nav class="plant-nav">
   {% if prev_id %}<a id="prev-plant" href="/plants/{{ prev_id }}{{ locq }}">&larr; Prev</a>{% endif %}
   {% if location_name %}
-  <span class="muted">walking {{ location_name }}</span>
+  <span class="muted">Walking {{ location_name }}</span>
   {% endif %}
   {% if next_id %}<a id="next-plant" href="/plants/{{ next_id }}{{ locq }}">Next &rarr;</a>{% endif %}
 </nav>
@@ -16,43 +16,60 @@
   {% if plant.common_name %}<span class="muted">({{ plant.common_name }})</span>{% endif %}
 </h1>
 
-<section>
-  <h2>Identity</h2>
-  <details class="obs-edit-wrap">
-    <summary>Edit identity &amp; notes</summary>
-    <form class="obs-edit" method="post" action="/plants/{{ plant.id }}/edit">
-      <label>Genus
-        <input type="text" name="genus" value="{{ plant.genus }}" required>
-      </label>
-      <label>Species
-        <input type="text" name="species" value="{{ plant.species or '' }}">
-      </label>
-      <label>Cultivar
-        <input type="text" name="cultivar" value="{{ plant.cultivar or '' }}">
-      </label>
-      <label>Common name
-        <input type="text" name="common_name"
-               value="{{ plant.common_name or '' }}">
-      </label>
-      <label>Family
-        <input type="text" name="family" value="{{ plant.family or '' }}"
-               placeholder="Botanical family">
-      </label>
-      <label>Notes
-        <textarea name="notes" rows="3"
-                  placeholder="Condition, history, where it came from...">{{ plant.notes or '' }}</textarea>
-      </label>
-      <button type="submit">Save identity</button>
-    </form>
-  </details>
-  <dl class="taxonomy">
-    <dt>Genus</dt><dd>{{ plant.genus }}</dd>
-    <dt>Species</dt><dd>{{ plant.species or '-' }}</dd>
-    <dt>Cultivar</dt><dd>{{ plant.cultivar or '-' }}</dd>
-    <dt>Common name</dt><dd>{{ plant.common_name or '-' }}</dd>
-    {% if plant.family %}<dt>Family</dt><dd>{{ plant.family }}</dd>{% endif %}
-    {% if plant.notes %}<dt>Notes</dt><dd>{{ plant.notes }}</dd>{% endif %}
-  </dl>
+{% set framed = observations | selectattr('timestamp_s', 'ne', None) | list %}
+<section class="identity-row">
+  <div class="identity-main">
+    <h2>Identity</h2>
+    <details class="obs-edit-wrap">
+      <summary>Edit identity &amp; notes</summary>
+      <form class="obs-edit" method="post" action="/plants/{{ plant.id }}/edit">
+        <label>Genus
+          <input type="text" name="genus" value="{{ plant.genus }}" required>
+        </label>
+        <label>Species
+          <input type="text" name="species" value="{{ plant.species or '' }}">
+        </label>
+        <label>Cultivar
+          <input type="text" name="cultivar" value="{{ plant.cultivar or '' }}">
+        </label>
+        <label>Common name
+          <input type="text" name="common_name"
+                 value="{{ plant.common_name or '' }}">
+        </label>
+        <label>Family
+          <input type="text" name="family" value="{{ plant.family or '' }}"
+                 placeholder="Botanical family">
+        </label>
+        <label>Notes
+          <textarea name="notes" rows="3"
+                    placeholder="Condition, history, where it came from...">{{ plant.notes or '' }}</textarea>
+        </label>
+        <button type="submit">Save identity</button>
+      </form>
+    </details>
+    <dl class="taxonomy">
+      <dt>Genus</dt><dd>{{ plant.genus }}</dd>
+      <dt>Species</dt><dd>{{ plant.species or '-' }}</dd>
+      <dt>Cultivar</dt><dd>{{ plant.cultivar or '-' }}</dd>
+      <dt>Common name</dt><dd>{{ plant.common_name or '-' }}</dd>
+      {% if plant.family %}<dt>Family</dt><dd>{{ plant.family }}</dd>{% endif %}
+      {% if plant.notes %}<dt>Notes</dt><dd>{{ plant.notes }}</dd>{% endif %}
+    </dl>
+  </div>
+
+  {# Photo gallery sits in the whitespace beside the identity block. #}
+  {% if framed %}
+  <div class="plant-gallery">
+    {% for o in framed %}
+    {% set ts_ms = (o.timestamp_s * 1000)|round|int %}
+    <a class="gallery-frame"
+       href="{% if o.mention_id is not none %}/mentions/{{ o.mention_id }}{% else %}/frames/{{ o.run_id }}/{{ ts_ms }}{% endif %}">
+      <img src="/frames/{{ o.run_id }}/{{ ts_ms }}" loading="lazy"
+           alt="{{ display_name }} at {{ '%.1f'|format(o.timestamp_s) }}s">
+    </a>
+    {% endfor %}
+  </div>
+  {% endif %}
 </section>
 
 <section>
@@ -82,10 +99,19 @@
   <p>No observations.</p>
   {% else %}
   <p class="muted">Each row is one time this plant was named in a video.
-    Click <em>evidence</em> to see its frame and the identification behind it.
-    Use the row controls to move an observation to another zone or delete it;
-    to move several observations onto a different plant at once, tick them and
-    use the re-attribute form below the table.</p>
+    A row marked <span class="repeat-tag">repeat</span> is from a later video
+    that re-recorded the plant in a zone it was already in - a re-sighting,
+    not a new plant. Click "evidence" for the frame behind a row. Tick rows
+    and use the form below the table to move several observations onto a
+    different plant at once.</p>
+  {#- First run to record each (plant, zone) pair; later runs are repeats. -#}
+  {% set first_run = {} %}
+  {% for o in observations %}
+  {% set key = o.location_id %}
+  {% if first_run.get(key) is none %}
+  {% if first_run.update({key: o.run_id}) %}{% endif %}
+  {% endif %}
+  {% endfor %}
   <table class="plants">
     <thead>
       <tr><th>Pick</th><th>Frame</th><th>When</th><th>Location</th><th>Count</th>
@@ -93,6 +119,7 @@
     </thead>
     <tbody>
       {% for o in observations %}
+      {% set is_repeat = o.run_id != first_run.get(o.location_id) %}
       <tr>
         <td>
           <input type="checkbox" name="obs_ids" value="{{ o.id }}"
@@ -100,16 +127,18 @@
         </td>
         <td>
           {% if o.timestamp_s is not none %}
-          {% set href = '/mentions/' ~ o.mention_id if o.mention_id is not none else None %}
-          {% set img %}<img class="thumb" loading="lazy"
-               src="/frames/{{ o.run_id }}/{{ (o.timestamp_s * 1000)|round|int }}"
-               alt="frame at {{ '%.1f'|format(o.timestamp_s) }}s">{% endset %}
-          {% if href %}<a href="{{ href }}">{{ img }}</a>{% else %}{{ img }}{% endif %}
+          {% set ts_ms = (o.timestamp_s * 1000)|round|int %}
+          {% set href = '/mentions/' ~ o.mention_id if o.mention_id is not none else '/frames/' ~ o.run_id ~ '/' ~ ts_ms %}
+          <a href="{{ href }}"><img class="thumb" loading="lazy"
+             src="/frames/{{ o.run_id }}/{{ ts_ms }}"
+             alt="frame at {{ '%.1f'|format(o.timestamp_s) }}s"></a>
           {% else %}
           <span class="thumb thumb-none">no frame</span>
           {% endif %}
         </td>
-        <td class="muted">{{ o.created_at or '-' }}</td>
+        <td class="muted">{{ o.created_at or '-' }}
+          {% if is_repeat %}<span class="repeat-tag">repeat</span>{% endif %}
+        </td>
         <td>
           {% if all_locations %}
           <form method="post" action="/observations/{{ o.id }}/move-zone"
@@ -155,12 +184,12 @@
   <form id="bulk-reattribute" method="post"
         action="/observations/bulk-reattribute" class="bulk-reattribute">
     <input type="hidden" name="redirect_to" value="/plants/{{ plant.id }}">
-    <h3>Re-attribute ticked observations</h3>
-    <p class="muted">Pick the plant the ticked observations should belong to.
-      They are re-pointed to that plant; this plant is left with the
-      observations you did not tick.</p>
+    <h3>Move ticked observations to another plant</h3>
+    <p class="muted">The ticked rows were recorded as this plant but are
+      really another - move them to the correct plant. Untouched rows stay
+      here.</p>
     {% if other_plants %}
-    <label>Re-attribute to
+    <label>Move to
       <select name="plant_id" required>
         <option value="" selected disabled>Choose a plant...</option>
         {% for p in other_plants %}
@@ -168,9 +197,9 @@
         {% endfor %}
       </select>
     </label>
-    <button type="submit">Re-attribute ticked</button>
+    <button type="submit">Move ticked observations</button>
     {% else %}
-    <p class="muted">No other plants to re-attribute to.</p>
+    <p class="muted">No other plants to move them to.</p>
     {% endif %}
   </form>
   {% endif %}
