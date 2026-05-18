@@ -22,6 +22,16 @@
   </p>
 </section>
 
+{% if hero_frames %}
+<section class="hero-mosaic" aria-label="Frames from the collection">
+  {% for f in hero_frames %}
+  <a class="mosaic-tile" href="/plants/{{ f.plant_id }}" title="{{ f.name }}">
+    <img src="{{ f.url }}" alt="{{ f.name }}" loading="lazy">
+  </a>
+  {% endfor %}
+</section>
+{% endif %}
+
 {% if not zones %}
 <p class="dash-empty">No inventory yet.
   <a href="/upload">Upload a video</a> to ingest one.</p>

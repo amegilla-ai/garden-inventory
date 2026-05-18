@@ -17,6 +17,7 @@ the presence chip. Filters arrive as query params and re-run the same query.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
@@ -34,6 +35,51 @@ _ACTIVE_JOB_STATUSES = (
     "queued", "transcribing", "parsing", "validating", "resolving",
     "locating", "writing",
 )
+
+# Most frames the photo-hero mosaic will show.
+_HERO_MAX = 24
+
+
+def _hero_frames(conn, settings) -> list[dict]:
+    """Cached observation frames for the dashboard photo mosaic (T-53).
+
+    Confident (`auto_confirm`) observations, newest run first - the resolver
+    being sure loosely correlates with a clear plant in frame. Only frames
+    already extracted to the cache are returned, so the mosaic never shows a
+    broken image; it does not extract on demand. Returns dicts with the
+    `/frames/{run_id}/{ts_ms}` URL and the plant id + name for a link/alt.
+    """
+    cache_root = Path(settings.output_dir).parent / "data" / "frames"
+    rows = conn.execute(
+        "SELECT o.run_id, o.timestamp_s, o.plant_id, p.genus, p.species, "
+        "p.cultivar, p.common_name "
+        "FROM plant_observations o JOIN plants p ON p.id = o.plant_id "
+        "WHERE o.status = 'auto_confirm' AND o.timestamp_s IS NOT NULL "
+        "ORDER BY o.run_id DESC, o.id DESC"
+    ).fetchall()
+
+    frames: list[dict] = []
+    seen: set[tuple[int, int]] = set()
+    for r in rows:
+        ts_ms = int(r["timestamp_s"] * 1000)
+        key = (r["run_id"], ts_ms)
+        if key in seen:
+            continue
+        cached = (cache_root / str(r["run_id"]) / "glance"
+                  / f"frame_{ts_ms:07d}.jpg")
+        if not cached.exists():
+            continue
+        seen.add(key)
+        plant = Plant(genus=r["genus"], species=r["species"],
+                      cultivar=r["cultivar"], common_name=r["common_name"])
+        frames.append({
+            "url": f"/frames/{r['run_id']}/{ts_ms}",
+            "plant_id": r["plant_id"],
+            "name": plant.display_name,
+        })
+        if len(frames) >= _HERO_MAX:
+            break
+    return frames
 
 
 def _inventory_rows(conn, *, visible_only: bool, min_conf: float) -> list[dict]:
@@ -124,6 +170,7 @@ def dashboard(
             "ORDER BY created_at DESC",
             _ACTIVE_JOB_STATUSES,
         ).fetchall()
+        hero_frames = _hero_frames(conn, settings)
     finally:
         conn.close()
 
@@ -163,6 +210,7 @@ def dashboard(
         has_cultivars=has_cultivars,
         total_plants=total_plants,
         total_zones=len(zone_list),
+        hero_frames=hero_frames,
         div=div,
         score=score,
         zones=zone_list,
