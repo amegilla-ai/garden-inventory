@@ -218,6 +218,8 @@ _PLANT_LIST_SORTS: dict[str, callable] = {
     "name": lambda p: p["display_name"].lower(),
     "common": lambda p: (p["common_name"] or "").lower(),
     "family": lambda p: (p["family"] or "").lower(),
+    "genus": lambda p: (p["genus"] or "").lower(),
+    "species": lambda p: (p["species"] or "").lower(),
     "count": lambda p: p["inv_count"],
     "obs": lambda p: p["obs_count"],
 }
@@ -252,6 +254,8 @@ def plant_list(request: Request, sort: str = "name") -> HTMLResponse:
             plants.append({
                 "id": r["id"],
                 "display_name": _plant(r).display_name,
+                "genus": r["genus"],
+                "species": r["species"],
                 "common_name": r["common_name"],
                 "family": r["family"],
                 "obs_count": r["obs_count"],
