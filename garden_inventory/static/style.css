@@ -765,6 +765,55 @@ table.zones a:hover { color: var(--bloom); }
 
 .mark-unknown-form { margin-top: 0.75rem; }
 
+/* Zone walkthrough (T-59). */
+.walk-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+.walk-nav a { color: var(--jade); text-decoration: none; }
+.walk-pos {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  color: var(--whisper);
+}
+.walk-card {
+  display: flex;
+  gap: 1.5rem;
+  flex-wrap: wrap;
+  background: var(--cream);
+  border: 1px solid var(--border-fine);
+  border-radius: var(--radius-medium);
+  padding: 1.25rem;
+}
+.walk-frame {
+  width: 22rem;
+  max-width: 100%;
+  border-radius: var(--radius-soft);
+}
+.walk-frame-none {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 14rem;
+  background: var(--badge-bg);
+  color: var(--whisper);
+}
+.walk-detail { flex: 1; min-width: 12rem; }
+.walk-detail h2 { margin: 0 0 0.2rem; }
+.walk-facts { margin: 1rem 0; }
+.walk-facts dt {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--whisper);
+}
+.walk-facts dd { margin: 0 0 0.6rem; }
+.walk-links a { color: var(--jade); text-decoration: none; }
+
 /* Mention page identity section - the current identity, then collapsible
    edit forms. */
 .identity-now {
