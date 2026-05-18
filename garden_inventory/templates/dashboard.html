@@ -25,24 +25,24 @@
   <div class="metrics-block">
     <h2 class="block-head">Collection</h2>
     <div class="stat-grid">
-      <a class="stat is-link" href="/diversity/genera">
+      <a class="stat is-link" href="/plants?sort=name">
         <span class="stat-num">{{ total_genera }}</span>
         <span class="stat-label">Genera</span>
       </a>
-      <a class="stat is-link" href="/diversity/species">
+      <a class="stat is-link" href="/plants?sort=name">
         <span class="stat-num">{{ total_species }}</span>
         <span class="stat-label">Species</span>
       </a>
       {% if has_cultivars %}
-      <a class="stat is-link" href="/diversity/cultivars">
+      <a class="stat is-link" href="/plants?sort=name">
         <span class="stat-num">{{ total_cultivars }}</span>
         <span class="stat-label">Cultivars</span>
       </a>
       {% endif %}
-      <span class="stat stat-key">
+      <a class="stat stat-key is-link" href="/plants">
         <span class="stat-num">{{ total_plants }}</span>
         <span class="stat-label">Plants</span>
-      </span>
+      </a>
       <span class="stat stat-key">
         <span class="stat-num">{{ total_zones }}</span>
         <span class="stat-label">Zones</span>
@@ -60,7 +60,7 @@
       {% for b in score.benchmarks %}
       {% set tint = 'stat-pass' if b.met is true else 'stat-fail' if b.met is false else '' %}
       {% set drill = {'threatened': '/scorecard/threatened',
-                      'families': '/diversity/families'} %}
+                      'families': '/plants?sort=family'} %}
       {% if b.key in drill %}
       <a class="stat is-link {{ tint }}" href="{{ drill[b.key] }}">
         <span class="stat-num">{{ b.value }}</span>

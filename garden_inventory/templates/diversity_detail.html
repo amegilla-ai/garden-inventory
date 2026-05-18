@@ -2,20 +2,12 @@
 {% block title %}{{ title }} - garden-inventory{% endblock %}
 {% block content %}
 {% set held = members|rejectattr('missing')|list %}
-<h1>{{ title }} <span class="muted">({{ held|length }})</span></h1>
-<p class="muted">{{ blurb }}</p>
-
-{% if not members %}
-<p>Nothing recorded for this yet.</p>
-{% else %}
+<h1>{{ title }} <span class="muted">({{ held|length }} of 9)</span></h1>
 
 {% for m in members %}
 <section class="diversity-group{% if m.missing %} is-missing{% endif %}">
-  <h2>{% if dimension == 'regions' %}<span class="region-num">{{ loop.index }}</span>{% endif -%}
-    {%- set is_latin = dimension in ('families', 'genera', 'species') -%}
-    {% if is_latin %}<span class="sci-name">{{ m.label|replace('_', ' ')|title }}</span>{% else %}{{ m.label|replace('_', ' ')|title }}{% endif %}
+  <h2><span class="region-num">{{ loop.index }}</span>{{ m.label|replace('_', ' ')|title }}
     {% if m.missing %}<span class="muted">&middot; not represented</span>
-    {% elif dimension == 'families' %}<span class="muted">&middot; {{ m.genera }} {{ 'genus' if m.genera == 1 else 'genera' }}, {{ m.species }} species</span>
     {% else %}<span class="muted">&middot; {{ m.plants|length }} plant{{ '' if m.plants|length == 1 else 's' }}</span>{% endif %}
   </h2>
   {% if not m.missing %}
@@ -35,7 +27,6 @@
   {% endif %}
 </section>
 {% endfor %}
-{% endif %}
 
 <p><a href="/">&larr; Back to dashboard</a></p>
 {% endblock %}
