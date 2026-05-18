@@ -556,17 +556,21 @@ needs an httpx client + dir paths) and a click `main()`. This task adds a pure
 - Entries are short (3-6 lines); long discussions belong in PR descriptions or commit bodies
 - This is a continuous task, not a single-shot deliverable - no acceptance test
 
-### T-37 - README and docs [REQ-015]
-- Setup, env vars, workflow (record -> upload -> review/refine -> render), screenshots, license note
-- Document the three-tier review workflow (glance / review / unknown) and bbox redraw flow
+### T-37 - README and docs [REQ-015] [x] done 2026-05-18
+- Setup, env vars, workflow (record -> upload -> review/refine), license note
+- Document the three-tier review workflow (glance / review / unknown) and the bbox redraw flow
 - Document the spoken-cue workflow and ingest modes
-- **Acceptance:** a new user can install, configure, ingest, and render a fixture from the README alone
+- **Acceptance:** a new user can install, configure, and ingest from the README alone
+- Done 2026-05-18: README/LICENSE/STATUS/glossary/runbook/design.md all
+  refreshed against the built system; the render pipeline was dropped, so the
+  workflow no longer ends in a render step. Screenshots not added (deferred).
 
-### T-50 - End-user guide [REQ-015] [ ] not built
+### T-50 - End-user guide [REQ-015] [x] done 2026-05-18
 - Added 2026-05-18. `docs/user-guide.md` - a guide for the gardener using the app, distinct from the developer-facing README (T-37) and the operational runbook.
 - Concepts section: what a mention / observation / zone / plant is, why there are three review tiers (glance / review / unknown), what the curatorial diversity metrics and the scorecard mean.
 - Task walkthroughs: record a good walkthrough video, upload and choose an ingest mode, work the three review queues, edit a plant's identity, name unnamed segments, read the dashboard and scorecard.
 - **Acceptance:** a gardener with no prior context can record, upload, review, and correct a garden inventory using `docs/user-guide.md` alone.
+- Built in commit `3ae2356`: concepts plus 11 task walkthroughs, matched to the live routes/templates.
 
 ### T-38 - Sample fixture and seed data [REQ-015]
 - `tests/fixtures/tiny.mp4` - 5 s public-domain garden video

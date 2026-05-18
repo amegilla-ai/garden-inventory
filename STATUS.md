@@ -82,15 +82,22 @@ and family.
 `github.com/amegilla-ai/garden-inventory`. Licensed PolyForm Noncommercial
 1.0.0 (source-available - see `LICENSE.md`).
 
+**Docs** - all current as of 2026-05-18: `README.md`, `LICENSE.md`,
+`STATUS.md`, `docs/user-guide.md` (new - concepts + task walkthroughs for the
+gardener), `docs/runbook.md`, `docs/glossary.md`, and `specs/design.md` were
+refreshed together against the built system (the dropped render pipeline
+removed, editor tools and new pages added).
+
 ---
 
 ## What is next
 
-See `specs/tasks.md`. The notable open items:
+**Pick up here:** the documentation refresh (T-37, T-50) is finished and
+committed - nothing is mid-flight. Start the next session by picking one
+backlog item below from `specs/tasks.md`; specs before code, as usual.
 
-- **Documentation refresh in progress** - README and LICENSE done; STATUS
-  (this file), glossary, runbook, the new user guide, and design.md still to
-  refresh.
+The notable open items:
+
 - **T-29 manual-add** - the photo+PlantNet slice is built; the spec's
   video-position picker and dashboard entry point remain.
 - Editor: **T-27c** frame nudge, **T-26** edit segment boundaries, **T-23b**
@@ -98,8 +105,7 @@ See `specs/tasks.md`. The notable open items:
 - **T-54** zone page lists the family names (small).
 - **T-45/46** scorecard recommendations + a publishable report card.
 - **T-34** run history + delete.
-- Release prep: **T-37** docs, **T-38** fixtures, **T-40** CI, **T-41**
-  resolver eval in CI.
+- Release prep: **T-38** fixtures, **T-40** CI, **T-41** resolver eval in CI.
 
 ---
 
