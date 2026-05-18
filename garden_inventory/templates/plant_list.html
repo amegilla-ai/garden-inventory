@@ -12,24 +12,29 @@
 {% if not plants %}
 <p>No plants yet.</p>
 {% else %}
-{% set qbase = '/plants?sort=' %}
+{#- col(): a sortable header. Re-clicking the active column flips direction;
+    a new column starts at its default (counts descending, names ascending). -#}
+{% macro col(key, label) %}
+  {%- set desc_default = key in ('count', 'obs') -%}
+  {%- if sort == key -%}
+    {%- set nextdir = 'asc' if dir == 'desc' else 'desc' -%}
+  {%- else -%}
+    {%- set nextdir = 'desc' if desc_default else 'asc' -%}
+  {%- endif -%}
+  <th><a href="/plants?sort={{ key }}&dir={{ nextdir }}"
+        {% if sort == key %}class="sorted"{% endif %}>{{ label }}{%
+        if sort == key %} {{ '▲' if dir == 'asc' else '▼' }}{% endif %}</a></th>
+{% endmacro %}
 <table class="plants">
   <thead>
     <tr>
-      <th><a href="{{ qbase }}family"
-            {% if sort == 'family' %}class="sorted"{% endif %}>Family</a></th>
-      <th><a href="{{ qbase }}genus"
-            {% if sort == 'genus' %}class="sorted"{% endif %}>Genus</a></th>
-      <th><a href="{{ qbase }}species"
-            {% if sort == 'species' %}class="sorted"{% endif %}>Species</a></th>
-      <th><a href="{{ qbase }}common"
-            {% if sort == 'common' %}class="sorted"{% endif %}>Common name</a></th>
-      <th><a href="{{ qbase }}name"
-            {% if sort == 'name' %}class="sorted"{% endif %}>Plant</a></th>
-      <th><a href="{{ qbase }}count"
-            {% if sort == 'count' %}class="sorted"{% endif %}>Count</a></th>
-      <th><a href="{{ qbase }}obs"
-            {% if sort == 'obs' %}class="sorted"{% endif %}>Observations</a></th>
+      {{ col('family', 'Family') }}
+      {{ col('genus', 'Genus') }}
+      {{ col('species', 'Species') }}
+      {{ col('common', 'Common name') }}
+      {{ col('name', 'Plant') }}
+      {{ col('count', 'Count') }}
+      {{ col('obs', 'Observations') }}
     </tr>
   </thead>
   <tbody>

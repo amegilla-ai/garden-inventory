@@ -225,16 +225,25 @@ _PLANT_LIST_SORTS: dict[str, callable] = {
 }
 
 
+# A column's natural first direction - counts lead with the biggest.
+_PLANT_LIST_DEFAULT_DESC = {"count", "obs"}
+
+
 @router.get("/plants", response_class=HTMLResponse, name="plant_list")
-def plant_list(request: Request, sort: str = "name") -> HTMLResponse:
+def plant_list(
+    request: Request, sort: str = "name", dir: str = ""
+) -> HTMLResponse:
     """Every plant with at least one observation: inventory + observation count.
 
     `inv_count` is the summed `inventory_state` count (individuals across all
     zones); `obs_count` is how many live observations recorded it. Plants with
-    no live observations are excluded (T-56). Sortable on every column (T-58).
+    no live observations are excluded (T-56). Sortable on every column, each
+    column reversible (T-58); `dir` is `asc`/`desc`, default per column.
     """
     if sort not in _PLANT_LIST_SORTS:
         sort = "name"
+    if dir not in ("asc", "desc"):
+        dir = "desc" if sort in _PLANT_LIST_DEFAULT_DESC else "asc"
     conn = connect(get_settings().db_path)
     try:
         plants = []
@@ -263,8 +272,8 @@ def plant_list(request: Request, sort: str = "name") -> HTMLResponse:
             })
     finally:
         conn.close()
-    plants.sort(key=_PLANT_LIST_SORTS[sort], reverse=(sort in ("count", "obs")))
-    return render(request, "plant_list.html", plants=plants, sort=sort)
+    plants.sort(key=_PLANT_LIST_SORTS[sort], reverse=(dir == "desc"))
+    return render(request, "plant_list.html", plants=plants, sort=sort, dir=dir)
 
 
 @router.get("/plants/{plant_id}", response_class=HTMLResponse, name="plant_detail")
