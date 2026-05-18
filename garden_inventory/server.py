@@ -98,6 +98,7 @@ def create_app() -> FastAPI:
     from garden_inventory.routes import diversity as diversity_routes
     from garden_inventory.routes import jobs as jobs_routes
     from garden_inventory.routes import locations_plants as locations_plants_routes
+    from garden_inventory.routes import manual_add as manual_add_routes
     from garden_inventory.routes import review as review_routes
     from garden_inventory.routes import scorecard as scorecard_routes
     from garden_inventory.routes import segments as segments_routes
@@ -109,6 +110,7 @@ def create_app() -> FastAPI:
     app.include_router(locations_plants_routes.router)
     app.include_router(segments_routes.router)
     app.include_router(review_routes.router)
+    app.include_router(manual_add_routes.router)
 
     @app.get("/healthz")
     def healthz() -> dict:

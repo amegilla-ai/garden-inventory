@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Walk {{ location.name }} - garden-inventory{% endblock %}
+{% block content %}
+<h1>Walking {{ location.name }}</h1>
+
+{% if total == 0 %}
+<p>No observations in this zone yet.</p>
+<p><a href="/locations/{{ location.id }}">Back to {{ location.name }}</a></p>
+{% else %}
+
+<nav class="walk-nav">
+  {% if index > 0 %}
+  <a id="walk-prev" href="/locations/{{ location.id }}/walk?i={{ index - 1 }}">
+    &larr; Prev</a>
+  {% else %}<span class="muted">&larr; Prev</span>{% endif %}
+  <span class="walk-pos">{{ index + 1 }} of {{ total }}</span>
+  {% if index < total - 1 %}
+  <a id="walk-next" href="/locations/{{ location.id }}/walk?i={{ index + 1 }}">
+    Next &rarr;</a>
+  {% else %}<span class="muted">Next &rarr;</span>{% endif %}
+</nav>
+
+<article class="walk-card">
+  {% if current.ts_ms is not none %}
+  <img class="walk-frame" loading="lazy"
+       src="/frames/{{ current.run_id }}/{{ current.ts_ms }}"
+       alt="frame at {{ '%.1f'|format(current.timestamp_s) }}s">
+  {% else %}
+  <div class="walk-frame walk-frame-none">no frame</div>
+  {% endif %}
+
+  <div class="walk-detail">
+    <h2 class="sci-name">{{ current.display_name }}</h2>
+    {% if current.common_name %}
+    <p class="muted">{{ current.common_name }}</p>{% endif %}
+    <dl class="walk-facts">
+      <dt>Count</dt>
+      <dd>{{ current.count if current.count is not none else '-' }}</dd>
+      <dt>Status</dt>
+      <dd><span class="status status-{{ current.status }}">{{ current.status }}</span></dd>
+    </dl>
+    <p class="walk-links">
+      <a href="/plants/{{ current.plant_id }}">Plant page</a>
+      {% if current.mention_id is not none %}
+      &middot; <a href="/mentions/{{ current.mention_id }}">Edit / evidence</a>
+      {% endif %}
+    </p>
+  </div>
+</article>
+
+<ul class="walk-list">
+  {% for w in walk %}
+  <li{% if w.index == index %} class="walk-list-current"{% endif %}>
+    <a href="/locations/{{ location.id }}/walk?i={{ w.index }}">
+      <span class="walk-list-num">{{ w.index + 1 }}</span>
+      <span class="sci-name">{{ w.display_name }}</span>
+      <span class="status status-{{ w.status }}">{{ w.status }}</span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+
+<p><a href="/locations/{{ location.id }}">Back to {{ location.name }}</a></p>
+
+<script>
+  // [ / ] step through the zone like the plant page.
+  document.addEventListener("keydown", function (e) {
+    if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+    if (e.key === "[") {
+      var p = document.getElementById("walk-prev");
+      if (p) location.href = p.href;
+    } else if (e.key === "]") {
+      var n = document.getElementById("walk-next");
+      if (n) location.href = n.href;
+    }
+  });
+</script>
+{% endif %}
+{% endblock %}

@@ -29,6 +29,7 @@ Quick lookup for what's in this journal. Search the section heading + entry titl
 
 ### Decisions
 
+- 2026-05-18 - T-29 manual-add: photo-upload + PlantNet, not video-scrubbing
 - 2026-05-18 - T-27a redraw: user picks from the new PlantNet candidates, no resolver re-run
 - 2026-05-18 - Full visual redesign (T-53): green-forward design system, app-wide
 - 2026-05-18 - Parse: a deictic with no count is a new plant, not a count-fold
@@ -166,6 +167,33 @@ Quick lookup for what's in this journal. Search the section heading + entry titl
 ---
 
 ## 1. Decisions
+
+### 2026-05-18 - T-29 manual-add: photo-upload + PlantNet, not video-scrubbing
+
+T-29 (add a plant the parser missed) was specced around an *optional video
+position* - scrub a run's video to a timestamp, pin the observation there.
+Built instead around a **photo upload**: the user uploads a photo of the
+missed plant, PlantNet identifies it, the user confirms an identity (a
+PlantNet candidate or typed), the observation is created.
+
+Reasoning: the realistic recovery workflow is "I noticed a plant the app
+missed - here is a photo of it", not "scrub back through the video to find
+the second it appeared". The photo is also better evidence than a video
+frame for a plant the parser dropped (the frame at the missed moment may not
+even show it). Video-scrub position-pinning can still be added later for the
+case of recovering a plant from within an existing run.
+
+Two schema realities shaped it:
+- `plant_observations.run_id` is NOT NULL. A no-video manual observation has
+  no run, so a single **"Manual additions" sentinel run** is created on
+  demand; every manual-add observation attaches to it.
+- The uploaded photo is stored under `data/uploads/` and PlantNet-identified
+  via the existing validate-stage `identify` helper, before the observation
+  is created (no half-made observation).
+
+First slice: the photo-upload + PlantNet-identify + confirm + create flow.
+The spec's other entry points (dashboard / mention-list) and the video
+position picker remain to be added.
 
 ### 2026-05-18 - T-27a redraw: user picks from the new PlantNet candidates, no resolver re-run
 

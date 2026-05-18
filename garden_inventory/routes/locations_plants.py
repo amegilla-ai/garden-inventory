@@ -135,6 +135,76 @@ def location_detail(
     )
 
 
+@router.get("/locations/{location_id}/walk", response_class=HTMLResponse,
+            name="zone_walk")
+def zone_walk(
+    request: Request, location_id: int, i: int = 0
+) -> HTMLResponse:
+    """Step through a zone's observations one at a time (T-59).
+
+    A review flip-through, in video-time order, of every live observation in
+    the zone - confirmed, needs-review, unknown alike. `i` is the 0-based
+    index; the card links to `/mentions/{id}` for actual editing.
+    """
+    conn = connect(get_settings().db_path)
+    try:
+        loc = conn.execute(
+            "SELECT id, name FROM locations WHERE id = ?", (location_id,)
+        ).fetchone()
+        if loc is None:
+            raise HTTPException(status_code=404, detail=f"no location {location_id}")
+        obs = conn.execute(
+            """
+            SELECT o.id, o.mention_id, o.run_id, o.timestamp_s, o.count,
+                   o.status, p.id AS plant_id, p.genus, p.species, p.cultivar,
+                   p.common_name
+            FROM plant_observations o
+            JOIN plants p ON p.id = o.plant_id
+            WHERE o.location_id = ? AND o.status != 'superseded'
+            ORDER BY o.timestamp_s IS NULL, o.timestamp_s, o.id
+            """,
+            (location_id,),
+        ).fetchall()
+    finally:
+        conn.close()
+
+    total = len(obs)
+    if total == 0:
+        return render(request, "zone_walk.html",
+                      location=loc, current=None, index=0, total=0, walk=[])
+    i = max(0, min(i, total - 1))
+
+    # The full walk list - one entry per observation, for the jump-to list
+    # below the card. `index` marks which is in the card.
+    walk = [
+        {
+            "index": n,
+            "display_name": _plant(o).display_name,
+            "status": o["status"],
+        }
+        for n, o in enumerate(obs)
+    ]
+    r = obs[i]
+    plant = _plant(r)
+    current = {
+        "obs_id": r["id"],
+        "mention_id": r["mention_id"],
+        "run_id": r["run_id"],
+        "timestamp_s": r["timestamp_s"],
+        "ts_ms": int(round(r["timestamp_s"] * 1000))
+                 if r["timestamp_s"] is not None else None,
+        "count": r["count"],
+        "status": r["status"],
+        "plant_id": r["plant_id"],
+        "display_name": plant.display_name,
+        "common_name": r["common_name"],
+    }
+    return render(
+        request, "zone_walk.html",
+        location=loc, current=current, index=i, total=total, walk=walk,
+    )
+
+
 @router.post("/locations/{location_id}/rename", name="location_rename")
 async def location_rename(
     location_id: int, name: str = Form(...)

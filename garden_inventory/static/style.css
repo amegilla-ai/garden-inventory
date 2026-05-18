@@ -765,6 +765,105 @@ table.zones a:hover { color: var(--bloom); }
 
 .mark-unknown-form { margin-top: 0.75rem; }
 
+/* Manual-add PlantNet candidate picker (T-29). */
+.manual-candidates { list-style: none; padding: 0; margin: 0.5rem 0; }
+.manual-candidates li { margin: 0.35rem 0; }
+.cand-pick {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  text-align: left;
+  padding: 0.5rem 0.8rem;
+  background: var(--cream);
+  border: 1px solid var(--border-fine);
+  border-radius: var(--radius-soft);
+  color: var(--ink);
+  cursor: pointer;
+}
+.cand-pick:hover { border-color: var(--leaf); background: var(--paper); }
+.cand-pick .cand-score { margin-left: auto; }
+
+/* Zone walkthrough (T-59). */
+.walk-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+.walk-nav a { color: var(--jade); text-decoration: none; }
+.walk-pos {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  color: var(--whisper);
+}
+.walk-card {
+  display: flex;
+  gap: 1.5rem;
+  flex-wrap: wrap;
+  background: var(--cream);
+  border: 1px solid var(--border-fine);
+  border-radius: var(--radius-medium);
+  padding: 1.25rem;
+}
+.walk-frame {
+  width: 22rem;
+  max-width: 100%;
+  border-radius: var(--radius-soft);
+}
+.walk-frame-none {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 14rem;
+  background: var(--badge-bg);
+  color: var(--whisper);
+}
+.walk-detail { flex: 1; min-width: 12rem; }
+.walk-detail h2 { margin: 0 0 0.2rem; }
+.walk-facts { margin: 1rem 0; }
+.walk-facts dt {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--whisper);
+}
+.walk-facts dd { margin: 0 0 0.6rem; }
+.walk-links a { color: var(--jade); text-decoration: none; }
+
+/* The jump-to list below the walk card - multi-column so a long list
+   stays visible without scrolling the card away. */
+.walk-list {
+  margin: 1.25rem 0;
+  padding: 0;
+  list-style: none;
+  columns: 3 16rem;
+  column-gap: 1.5rem;
+}
+.walk-list li {
+  margin: 0.2rem 0;
+  break-inside: avoid;
+  list-style-position: inside;
+}
+.walk-list a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: var(--ink-soft);
+  text-decoration: none;
+}
+.walk-list a:hover { color: var(--moss); }
+.walk-list-current { font-weight: 700; }
+.walk-list-current a { color: var(--moss); }
+.walk-list-num {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--whisper);
+  min-width: 1.5rem;
+}
+
 /* Mention page identity section - the current identity, then collapsible
    edit forms. */
 .identity-now {

@@ -475,6 +475,9 @@ needs an httpx client + dir paths) and a click `main()`. This task adds a pure
 ### T-58 - /plants table sortable on every column [REQ-012] [x] 2026-05-18
 - The all-plants table sorts by plant name, common name, inventory count, or observation count via clickable headers (`sort` query param + `_PLANT_LIST_SORTS`). count/obs descending, names ascending.
 
+### T-59 - Zone walkthrough [REQ-013, REQ-037] [x] 2026-05-18
+- `GET /locations/{id}/walk?i=N` - steps through the zone's live observations in video-time order; one card per observation (frame, plant identity, count, status) with Prev/Next and `[`/`]` keys. The card links to `/plants/{id}` and `/mentions/{id}` - the walk is a review flip-through, not a second editor.
+- "Walk this zone" link on the zone page.
 ### T-26 - Edit segment boundaries [REQ-013, REQ-030]
 - `POST /segments/{id}/edit` - adjust `start_s` / `end_s`; recomputes mention -> segment alignment for affected mentions
 - **Acceptance:** shifting a segment boundary re-attributes mentions that cross it; inventory recomputes for both affected locations
