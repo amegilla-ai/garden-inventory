@@ -7,32 +7,30 @@
   <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}?v={{ asset_version }}">
 </head>
 <body>
-  <header class="topbar{% if nav_strip %} has-strip{% endif %}">
-    {% if nav_strip %}
-    <div class="topbar-photos" aria-hidden="true">
-      {% for src in nav_strip %}<img src="{{ src }}" alt="" loading="lazy">{% endfor %}
-    </div>
-    {% endif %}
-    <nav class="topnav">
-      <a class="brand" href="{{ url_for('dashboard') }}">garden</a>
-      <ul class="navlinks">
-        <li><a href="{{ url_for('dashboard') }}">Dashboard</a></li>
-        <li><a href="/plants">Plants</a></li>
-        <li><a href="/scorecard">Scorecard</a></li>
-        <li><a href="/upload">Upload</a></li>
-        <li><a href="/jobs">Jobs</a></li>
-        <li><a href="/review">Review <span class="badge">{{ nav.review }}</span></a></li>
-        <li><a href="/unknown">Unknown <span class="badge">{{ nav.unknown }}</span></a></li>
-        <li><a href="/segments">Segments <span class="badge">{{ nav.segments }}</span></a></li>
-        {# Renders nav item removed until the render pipeline (Phase 3) is built. #}
-        <li><a href="/quota">Quota <span class="badge">{{ nav.quota }}</span></a></li>
-      </ul>
-      <form class="search" action="/search" method="get">
-        <input type="search" name="q" placeholder="Search plants, notes..."
-               aria-label="Search">
-      </form>
-    </nav>
-  </header>
+  {% if nav_strip %}
+  <div class="photo-strip" aria-hidden="true">
+    {% for src in nav_strip %}<img src="{{ src }}" alt="" loading="lazy">{% endfor %}
+  </div>
+  {% endif %}
+  <nav class="topnav">
+    <a class="brand" href="{{ url_for('dashboard') }}">garden</a>
+    <ul class="navlinks">
+      <li><a href="{{ url_for('dashboard') }}">Dashboard</a></li>
+      <li><a href="/plants">Plants</a></li>
+      <li><a href="/scorecard">Scorecard</a></li>
+      <li><a href="/upload">Upload</a></li>
+      <li><a href="/jobs">Jobs</a></li>
+      <li><a href="/review">Review <span class="badge">{{ nav.review }}</span></a></li>
+      <li><a href="/unknown">Unknown <span class="badge">{{ nav.unknown }}</span></a></li>
+      <li><a href="/segments">Segments <span class="badge">{{ nav.segments }}</span></a></li>
+      {# Renders nav item removed until the render pipeline (Phase 3) is built. #}
+      <li><a href="/quota">Quota <span class="badge">{{ nav.quota }}</span></a></li>
+    </ul>
+    <form class="search" action="/search" method="get">
+      <input type="search" name="q" placeholder="Search plants, notes..."
+             aria-label="Search">
+    </form>
+  </nav>
   <main>
     {% if nav.ingest_active %}
     <div class="ingest-banner" role="status">
