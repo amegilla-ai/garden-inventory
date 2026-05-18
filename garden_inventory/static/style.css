@@ -41,23 +41,26 @@
   font-style: italic;
   font-display: swap;
 }
+/* DM Mono files are mislabelled the same way (see note above): the
+   `dmmono-N.woff2` file is the Italic master, `dmmono-N-italic.woff2` is the
+   Roman. src URLs match each file's real style. */
 @font-face {
   font-family: 'DM Mono';
-  src: url('fonts/dmmono-400.woff2') format('woff2');
+  src: url('fonts/dmmono-400-italic.woff2') format('woff2');
   font-weight: 400;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: 'DM Mono';
-  src: url('fonts/dmmono-500.woff2') format('woff2');
+  src: url('fonts/dmmono-500-italic.woff2') format('woff2');
   font-weight: 500;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: 'DM Mono';
-  src: url('fonts/dmmono-300.woff2') format('woff2');
+  src: url('fonts/dmmono-300-italic.woff2') format('woff2');
   font-weight: 300;
   font-style: normal;
   font-display: swap;
