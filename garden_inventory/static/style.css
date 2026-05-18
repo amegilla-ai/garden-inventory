@@ -287,27 +287,36 @@ a.cta:hover { background: var(--moss); }
 /* Forms and buttons */
 
 button, input[type="submit"] {
-  padding: 0.5rem 1rem;
-  border: 1px solid var(--border);
-  border-radius: 0.3rem;
-  background: var(--accent);
+  padding: 0.5rem 1.1rem;
+  border: 1px solid transparent;
+  border-radius: 100px;
+  background: var(--jade);
   color: #fff;
-  font-size: 1rem;
+  font-family: inherit;
+  font-size: 0.95rem;
+  font-weight: 500;
   cursor: pointer;
 }
 
-button:hover { filter: brightness(1.1); }
+button:hover, input[type="submit"]:hover { background: var(--moss); }
 
-button.danger { background: var(--danger, #b3261e); }
+button.danger { background: var(--bloom-deep); }
+button.danger:hover { background: var(--fail); }
 
 /* Observation edit form (T-23) */
 .obs-edit { display: flex; flex-direction: column; gap: 0.6rem; max-width: 26rem; }
 .obs-edit label { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.9rem; }
 .obs-edit input, .obs-edit textarea {
-  padding: 0.4rem;
-  border: 1px solid var(--border);
-  border-radius: 0.3rem;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--border-fine);
+  border-radius: var(--radius-soft);
+  background: var(--paper);
+  color: var(--ink);
   font: inherit;
+}
+.obs-edit input:focus, .obs-edit textarea:focus {
+  outline: none;
+  border-color: var(--leaf);
 }
 .obs-delete { margin-top: 0.8rem; }
 .obs-edit-wrap { margin: 0.5rem 0 1rem; }
@@ -661,12 +670,23 @@ table.scorecard td { vertical-align: top; }
 table.plants { border-collapse: collapse; width: 100%; }
 table.plants th, table.plants td {
   text-align: left;
-  padding: 0.35rem 0.6rem;
-  border-bottom: 1px solid var(--border);
+  padding: 0.6rem 0.8rem;
+  border-bottom: 1px solid var(--border-fine);
 }
-table.plants a { color: var(--accent); text-decoration: none; }
-table.plants th a { color: inherit; }
-table.plants th a.sorted { text-decoration: underline; font-weight: 700; }
+table.plants th {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--whisper);
+  font-weight: 500;
+}
+table.plants tbody tr:last-child td { border-bottom: none; }
+table.plants tbody tr:hover td { background: rgba(184, 217, 74, 0.06); }
+table.plants a { color: var(--jade); text-decoration: none; font-weight: 500; }
+table.plants a:hover { color: var(--bloom); }
+table.plants th a { color: inherit; font-weight: inherit; }
+table.plants th a.sorted { color: var(--moss); font-weight: 700; }
 
 .presence {
   display: inline-block;
