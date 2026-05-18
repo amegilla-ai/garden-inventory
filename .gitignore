@@ -33,4 +33,5 @@ plant_list.txt
 .claude/
 
 # Stray screenshots dropped in the repo root (design refs belong in specs/)
-/image.png
+# Stray screenshots dropped in the repo root (design refs belong in specs/)
+/image*.png
