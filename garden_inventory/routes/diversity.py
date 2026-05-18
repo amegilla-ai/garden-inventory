@@ -17,6 +17,7 @@ from garden_inventory.config import get_settings
 from garden_inventory.db import connect
 from garden_inventory.routes.dashboard import _inventory_rows
 from garden_inventory.server import render
+from garden_inventory.taxonomy import _TDWG_LEVEL1
 
 router = APIRouter()
 
@@ -82,9 +83,18 @@ def diversity_detail(request: Request, dimension: str) -> HTMLResponse:
         {
             "label": label,
             "plants": sorted(plants.values(), key=lambda p: p["display_name"]),
+            "missing": False,
         }
         for label, plants in sorted(groups.items())
     ]
+
+    # Regions has a fixed set of 9 botanical continents - fold in the ones the
+    # collection does not reach as empty "not represented" members.
+    if dimension == "regions":
+        held = set(groups)
+        for code in sorted(_TDWG_LEVEL1):
+            if code not in held:
+                members.append({"label": code, "plants": [], "missing": True})
 
     return render(
         request, "diversity_detail.html",

@@ -29,10 +29,11 @@ from garden_inventory.stages.inventory import recompute_inventory
 router = APIRouter()
 
 # Sort keys for the zone-page plant table, exposed as clickable column headers.
-# `count` sorts descending, `name`/`common` ascending.
+# `count` sorts descending, the rest ascending.
 _PLANT_SORTS: dict[str, callable] = {
     "name": lambda r: r["display_name"].lower(),
     "common": lambda r: (r["common_name"] or "").lower(),
+    "family": lambda r: (r.get("family") or "").lower(),
     "count": lambda r: (r["count"] if r["count"] is not None else -1),
 }
 

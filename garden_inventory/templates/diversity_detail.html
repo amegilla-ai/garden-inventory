@@ -7,11 +7,16 @@
 {% if not members %}
 <p>Nothing recorded for this yet.</p>
 {% else %}
-<p class="muted">{{ members|length }} in the collection.</p>
+{% set held = members|rejectattr('missing')|list %}
+<p class="muted">{{ held|length }} represented in the collection.</p>
 
 {% for m in members %}
-<section class="diversity-group">
-  <h2>{{ m.label|replace('_', ' ')|title }} <span class="muted">&middot; {{ m.plants|length }} plant{{ '' if m.plants|length == 1 else 's' }}</span></h2>
+<section class="diversity-group{% if m.missing %} is-missing{% endif %}">
+  <h2>{{ m.label|replace('_', ' ')|title }}
+    {% if m.missing %}<span class="muted">&middot; not represented</span>
+    {% else %}<span class="muted">&middot; {{ m.plants|length }} plant{{ '' if m.plants|length == 1 else 's' }}</span>{% endif %}
+  </h2>
+  {% if not m.missing %}
   <table class="plants">
     <thead>
       <tr><th>Plant</th><th>Common name</th></tr>
@@ -25,6 +30,7 @@
       {% endfor %}
     </tbody>
   </table>
+  {% endif %}
 </section>
 {% endfor %}
 {% endif %}

@@ -18,9 +18,10 @@
     <tr>
       <th><a href="{{ qbase }}name"
             {% if sort == 'name' %}class="sorted"{% endif %}>Plant</a></th>
+      <th><a href="{{ qbase }}family"
+            {% if sort == 'family' %}class="sorted"{% endif %}>Family</a></th>
       <th><a href="{{ qbase }}count"
             {% if sort == 'count' %}class="sorted"{% endif %}>Count</a></th>
-      <th>Presence</th>
       <th>Notes</th>
     </tr>
   </thead>
@@ -31,8 +32,8 @@
         <a href="/plants/{{ row.plant_id }}?location={{ location.id }}">{{ row.display_name }}</a>
         {% if row.common_name %}<span class="muted">({{ row.common_name }})</span>{% endif %}
       </td>
+      <td class="muted">{{ row.family or '-' }}</td>
       <td>{{ row.count if row.count is not none else '-' }}</td>
-      <td><span class="presence presence-{{ row.presence }}">{{ row.presence }}</span></td>
       <td class="notes">
         {% if row.notes %}
         <span title="{{ row.notes }}">{{ row.notes|truncate(80, true) }}</span>

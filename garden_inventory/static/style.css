@@ -560,27 +560,6 @@ a.stat:hover { border-color: var(--leaf); }
 }
 .stat-fail .stat-num { color: var(--fail); }
 
-/* Colour key for the scorecard tints. */
-.stat-key-legend {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem 1.2rem;
-  flex-wrap: wrap;
-  margin: 0.7rem 0 0;
-  font-size: 0.75rem;
-  color: var(--whisper);
-}
-.dot {
-  display: inline-block;
-  width: 0.6rem;
-  height: 0.6rem;
-  border-radius: 50%;
-  margin-right: 0.25rem;
-  vertical-align: -1px;
-}
-.dot-pass { background: var(--leaf); }
-.dot-fail { background: var(--bloom); }
-
 /* Zone-table header: title + the action links on one line. */
 .zones-head {
   display: flex;
@@ -641,6 +620,8 @@ table.zones a:hover { color: var(--bloom); }
 
 /* Diversity drill-down pages */
 .diversity-group { margin: 1.5rem 0; }
+.diversity-group.is-missing { opacity: 0.5; }
+.diversity-group.is-missing h2 { font-weight: 400; }
 .diversity-group h2 { font-size: 1.25rem; margin-bottom: 0.5rem; }
 
 table.scorecard td { vertical-align: top; }
