@@ -93,6 +93,13 @@
   </div>
   {% endfor %}
   {% endif %}
+  {% if obs_id and obs_status != 'needs_id' %}
+  <form method="post" action="/observations/{{ obs_id }}/mark-unknown"
+        class="mark-unknown-form">
+    {% if from_queue %}<input type="hidden" name="from" value="{{ from_queue }}">{% endif %}
+    <button type="submit">None of these - mark still unknown</button>
+  </form>
+  {% endif %}
 </section>
 
 <section>

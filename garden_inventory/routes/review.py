@@ -252,6 +252,61 @@ async def pick_candidate(
     return RedirectResponse(url=url, status_code=303)
 
 
+@router.post("/observations/{obs_id}/mark-unknown", name="mark_unknown")
+async def mark_unknown(
+    obs_id: int,
+    from_queue: str | None = Form(default=None, alias="from"),
+) -> RedirectResponse:
+    """Mark an observation as genuinely unidentified (T-27b, REQ-037).
+
+    Re-points the observation at the `Unidentified` sentinel plant and sets
+    `status='needs_id'` - the honest state when no candidate is right and a
+    redraw did not help. Recomputes the location's inventory (the sentinel is
+    excluded from the curatorial metrics but still counts as an individual)
+    and auto-advances to the next mention in the queue.
+    """
+    settings = get_settings()
+    conn = connect(settings.db_path)
+    try:
+        obs = conn.execute(
+            "SELECT id, mention_id, location_id FROM plant_observations "
+            "WHERE id = ?",
+            (obs_id,),
+        ).fetchone()
+        if obs is None:
+            raise HTTPException(status_code=404, detail=f"no observation {obs_id}")
+
+        pre_queue = _queue_mention_ids(conn, from_queue) if from_queue else []
+
+        # The Unidentified sentinel plant - a genus-only row shared by every
+        # unidentified observation (resolver's UNIDENTIFIED_GENUS).
+        unknown_id = get_or_create_plant(conn, "Unidentified", None, None)
+        conn.execute(
+            "UPDATE plant_observations SET plant_id = ?, status = 'needs_id', "
+            "identification_confidence = 0.0 WHERE id = ?",
+            (unknown_id, obs_id),
+        )
+        if obs["location_id"] is not None:
+            recompute_inventory(
+                conn, [obs["location_id"]],
+                settings.not_visible_days, settings.possibly_gone_days,
+            )
+        conn.commit()
+        next_id = _next_after_pick(
+            conn, from_queue, obs["mention_id"], pre_queue
+        )
+    finally:
+        conn.close()
+
+    if next_id is not None:
+        url = f"/mentions/{next_id}"
+        if from_queue:
+            url += f"?from={from_queue}"
+    else:
+        url = f"/{from_queue}" if from_queue in _QUEUE_STATUS else "/unknown"
+    return RedirectResponse(url=url, status_code=303)
+
+
 def _next_after_pick(
     conn, from_queue: str | None, picked_mention_id: int,
     pre_pick_queue: list[int],

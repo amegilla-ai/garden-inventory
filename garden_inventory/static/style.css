@@ -763,6 +763,8 @@ table.zones a:hover { color: var(--bloom); }
   gap: 1rem;
 }
 
+.mark-unknown-form { margin-top: 0.75rem; }
+
 /* Mention page identity section - the current identity, then collapsible
    edit forms. */
 .identity-now {

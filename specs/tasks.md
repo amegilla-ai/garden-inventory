@@ -494,10 +494,9 @@ needs an httpx client + dir paths) and a click `main()`. This task adds a pure
 - **No automatic resolver re-run.** The redraw lands the user back on `/mentions/{id}` with the fresh PlantNet candidates; the user picks one via the existing T-27 pick-candidate flow (which records the correction event and flips the status). See journal Decisions 2026-05-18 - simpler and the user is already there to choose.
 - "Redraw box & re-run PlantNet" link added to the mention detail page (replaces the disabled T-27a placeholder).
 
-### T-27b - Mark still unknown [REQ-013, REQ-030, REQ-037]
-- `POST /observations/{id}/mark-unknown` - sets `status='needs_id'`, clears `plant_id` (or sets a sentinel "unknown" plant)
-- Auto-advances to next in queue context
-- **Acceptance:** observation moves from review to unknown queue; next-mention link returned in response
+### T-27b - Mark still unknown [REQ-013, REQ-030, REQ-037] [x] 2026-05-18
+- `POST /observations/{id}/mark-unknown` - re-points the observation at the `Unidentified` sentinel plant (resolver's UNIDENTIFIED_GENUS, a real shared genus-only row - not a null plant_id, which would break joins) and sets `status='needs_id'`. Recomputes the location and auto-advances via `_next_after_pick`.
+- "None of these - mark still unknown" button below the candidates on the mention page, shown unless the observation is already `needs_id`.
 
 ### T-27c - Nudge a mention's frame [REQ-013, REQ-030, REQ-037]
 > Added 2026-05-16 after E-14. whisper-timestamped puts 11/12 mention frames on the right plant; the remaining miss class is "speaker named the plant before the camera reached it" (the grapevine case - word timed correctly at 305.5s, camera arrives ~307s). The timestamp is not wrong, so a re-transcribe cannot fix it - the user corrects the frame by hand. This is distinct from T-27a (redraw bbox = wrong box on the right frame); T-27c = wrong frame.
