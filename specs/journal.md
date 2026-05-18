@@ -29,6 +29,7 @@ Quick lookup for what's in this journal. Search the section heading + entry titl
 
 ### Decisions
 
+- 2026-05-18 - T-27a redraw: user picks from the new PlantNet candidates, no resolver re-run
 - 2026-05-18 - Full visual redesign (T-53): green-forward design system, app-wide
 - 2026-05-18 - Parse: a deictic with no count is a new plant, not a count-fold
 - 2026-05-18 - Dashboard zones become one summary table, not stacked panels
@@ -165,6 +166,26 @@ Quick lookup for what's in this journal. Search the section heading + entry titl
 ---
 
 ## 1. Decisions
+
+### 2026-05-18 - T-27a redraw: user picks from the new PlantNet candidates, no resolver re-run
+
+T-27a (redraw a bbox, re-run PlantNet on the new crop) was specced to then
+re-run `pipeline.resolve` for the mention - re-rank every channel and set the
+status automatically. Built instead as: redraw -> re-crop -> PlantNet -> the
+new candidates appear on the mention page, and the user picks one via the
+existing T-27 pick-candidate flow.
+
+Reasoning: the user is already on the mention page when they redraw - they are
+right there to choose. The pick-candidate flow already records the correction
+event (REQ-040), flips the observation to `auto_confirm`, and recomputes
+inventory. An automatic resolver re-run would need the mention's full
+discourse / known-genera / known-corrections context rebuilt outside an
+ingest, for marginal gain over a one-click pick. The simpler path is also far
+less code and less risk. The redraw's job is just to get *better PlantNet
+evidence* in front of the user; the user does the resolving.
+
+REQ-005/013/030/037 still satisfied - the redraw + re-identification happens;
+only the "automatically re-rank" step is replaced by an explicit pick.
 
 ### 2026-05-18 - Full visual redesign (T-53): green-forward design system, app-wide
 

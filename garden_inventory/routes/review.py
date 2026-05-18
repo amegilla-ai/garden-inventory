@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from urllib.parse import quote_plus
 
 import httpx
 from fastapi import APIRouter, Form, HTTPException, Query, Request
@@ -251,6 +252,61 @@ async def pick_candidate(
     return RedirectResponse(url=url, status_code=303)
 
 
+@router.post("/observations/{obs_id}/mark-unknown", name="mark_unknown")
+async def mark_unknown(
+    obs_id: int,
+    from_queue: str | None = Form(default=None, alias="from"),
+) -> RedirectResponse:
+    """Mark an observation as genuinely unidentified (T-27b, REQ-037).
+
+    Re-points the observation at the `Unidentified` sentinel plant and sets
+    `status='needs_id'` - the honest state when no candidate is right and a
+    redraw did not help. Recomputes the location's inventory (the sentinel is
+    excluded from the curatorial metrics but still counts as an individual)
+    and auto-advances to the next mention in the queue.
+    """
+    settings = get_settings()
+    conn = connect(settings.db_path)
+    try:
+        obs = conn.execute(
+            "SELECT id, mention_id, location_id FROM plant_observations "
+            "WHERE id = ?",
+            (obs_id,),
+        ).fetchone()
+        if obs is None:
+            raise HTTPException(status_code=404, detail=f"no observation {obs_id}")
+
+        pre_queue = _queue_mention_ids(conn, from_queue) if from_queue else []
+
+        # The Unidentified sentinel plant - a genus-only row shared by every
+        # unidentified observation (resolver's UNIDENTIFIED_GENUS).
+        unknown_id = get_or_create_plant(conn, "Unidentified", None, None)
+        conn.execute(
+            "UPDATE plant_observations SET plant_id = ?, status = 'needs_id', "
+            "identification_confidence = 0.0 WHERE id = ?",
+            (unknown_id, obs_id),
+        )
+        if obs["location_id"] is not None:
+            recompute_inventory(
+                conn, [obs["location_id"]],
+                settings.not_visible_days, settings.possibly_gone_days,
+            )
+        conn.commit()
+        next_id = _next_after_pick(
+            conn, from_queue, obs["mention_id"], pre_queue
+        )
+    finally:
+        conn.close()
+
+    if next_id is not None:
+        url = f"/mentions/{next_id}"
+        if from_queue:
+            url += f"?from={from_queue}"
+    else:
+        url = f"/{from_queue}" if from_queue in _QUEUE_STATUS else "/unknown"
+    return RedirectResponse(url=url, status_code=303)
+
+
 def _next_after_pick(
     conn, from_queue: str | None, picked_mention_id: int,
     pre_pick_queue: list[int],
@@ -295,6 +351,7 @@ async def edit_observation(
     identification_confidence: str | None = Form(default=None),
     timestamp_s: str | None = Form(default=None),
     notes: str | None = Form(default=None),
+    redirect_to: str | None = Form(default=None),
 ) -> RedirectResponse:
     """Edit an observation's own fields (T-23, REQ-013/018/030).
 
@@ -346,6 +403,8 @@ async def edit_observation(
     finally:
         conn.close()
 
+    if redirect_to:
+        return RedirectResponse(url=redirect_to, status_code=303)
     if mention_id is not None:
         return RedirectResponse(url=f"/mentions/{mention_id}", status_code=303)
     return RedirectResponse(url="/", status_code=303)
@@ -703,6 +762,144 @@ def frame(run_id: int, ts_ms: int) -> FileResponse:
     return FileResponse(out, media_type="image/jpeg")
 
 
+# --- T-27a: redraw bounding box + re-run PlantNet (REQ-005/013/030/037) ---
+
+
+def _observation_placement(conn, obs_id: int) -> dict | None:
+    """The observation, its mention, run, frame timestamp, and current bbox -
+    everything the redraw page and handler need. None if the observation or
+    its placement is missing."""
+    row = conn.execute(
+        "SELECT o.id, o.mention_id, o.run_id, "
+        "pl.timestamp_s, pl.bbox_x, pl.bbox_y, pl.bbox_w, pl.bbox_h, "
+        "m.video_ts_s "
+        "FROM plant_observations o "
+        "LEFT JOIN placements pl ON pl.mention_id = o.mention_id "
+        "LEFT JOIN mentions m ON m.id = o.mention_id "
+        "WHERE o.id = ?",
+        (obs_id,),
+    ).fetchone()
+    if row is None or row["mention_id"] is None:
+        return None
+    ts = row["timestamp_s"] if row["timestamp_s"] is not None else row["video_ts_s"]
+    if ts is None:
+        return None
+    has_box = all(row[c] is not None
+                  for c in ("bbox_x", "bbox_y", "bbox_w", "bbox_h"))
+    return {
+        "obs_id": row["id"],
+        "mention_id": row["mention_id"],
+        "run_id": row["run_id"],
+        "timestamp_s": ts,
+        "bbox": (row["bbox_x"], row["bbox_y"], row["bbox_w"], row["bbox_h"])
+                if has_box else None,
+    }
+
+
+@router.get("/observations/{obs_id}/placement", response_class=HTMLResponse,
+            name="redraw_placement")
+def redraw_placement(request: Request, obs_id: int) -> HTMLResponse:
+    """The redraw page: the observation's frame with its current bounding box,
+    for the user to drag a new box (T-27a)."""
+    conn = connect(get_settings().db_path)
+    try:
+        pl = _observation_placement(conn, obs_id)
+    finally:
+        conn.close()
+    if pl is None:
+        raise HTTPException(
+            status_code=404,
+            detail="observation has no frame to redraw a box on",
+        )
+    return render(
+        request, "redraw_bbox.html",
+        obs_id=obs_id, mention_id=pl["mention_id"], run_id=pl["run_id"],
+        ts_ms=int(round(pl["timestamp_s"] * 1000)), bbox=pl["bbox"],
+    )
+
+
+@router.post("/observations/{obs_id}/redraw-bbox", name="redraw_bbox")
+async def redraw_bbox(
+    obs_id: int,
+    bbox_x: float = Form(...),
+    bbox_y: float = Form(...),
+    bbox_w: float = Form(...),
+    bbox_h: float = Form(...),
+) -> RedirectResponse:
+    """Save a hand-drawn bounding box and re-run PlantNet on the new crop.
+
+    Updates the `placements` row (`source='manual'`), supersedes the mention's
+    existing `plantnet_candidates`, crops the frame to the new box, calls
+    PlantNet, and inserts the fresh candidates (`bbox_source='manual_redraw'`).
+    The user then picks one on the mention page (the T-27 pick flow) - the
+    redraw does not re-run the resolver (see journal 2026-05-18).
+    """
+    from garden_inventory.stages.validate import (
+        _persist_candidates,
+        _record_quota_use,
+        crop_to_bbox,
+        quota_remaining,
+    )
+    from pipeline.plantnet.run import extract_frame_at, identify
+
+    box = (bbox_x, bbox_y, bbox_w, bbox_h)
+    if not all(0.0 <= v <= 1.0 for v in box) or bbox_w <= 0 or bbox_h <= 0:
+        raise HTTPException(status_code=422, detail="bbox must be normalised 0..1")
+
+    settings = get_settings()
+    conn = connect(settings.db_path)
+    try:
+        pl = _observation_placement(conn, obs_id)
+        if pl is None:
+            raise HTTPException(status_code=404, detail=f"no observation {obs_id}")
+        if quota_remaining(conn, settings.plantnet_daily_limit) < 1:
+            raise HTTPException(
+                status_code=409,
+                detail="PlantNet daily quota is used up - try again tomorrow.",
+            )
+        video = _video_path_for_run(conn, pl["run_id"])
+        if video is None or not video.exists():
+            raise HTTPException(status_code=404, detail="video not available")
+
+        # Update the placement to the hand-drawn box.
+        conn.execute(
+            "UPDATE placements SET bbox_x = ?, bbox_y = ?, bbox_w = ?, "
+            "bbox_h = ?, source = 'manual', updated_at = datetime('now') "
+            "WHERE mention_id = ?",
+            (*box, pl["mention_id"]),
+        )
+        # Crop the frame to the new box and re-identify.
+        cache = (Path(settings.output_dir).parent / "data" / "frames"
+                 / str(pl["run_id"]) / "glance")
+        ts_ms = int(round(pl["timestamp_s"] * 1000))
+        frame = cache / f"frame_{ts_ms:07d}.jpg"
+        if not frame.exists():
+            extract_frame_at(video, pl["timestamp_s"], frame)
+        crop = cache / f"redraw_{obs_id}_{ts_ms:07d}.jpg"
+        crop_to_bbox(frame, box, crop)
+        response, _elapsed, _remaining = identify(crop, settings.plantnet_api_key,
+                                                  organs="auto")
+        _record_quota_use(conn, 1)
+
+        # Supersede the mention's old candidates, write the fresh ones.
+        conn.execute(
+            "UPDATE plantnet_candidates SET superseded_at = datetime('now') "
+            "WHERE mention_id = ? AND superseded_at IS NULL",
+            (pl["mention_id"],),
+        )
+        _persist_candidates(conn, pl["mention_id"], response)
+        conn.execute(
+            "UPDATE plantnet_candidates SET bbox_source = 'manual_redraw' "
+            "WHERE mention_id = ? AND superseded_at IS NULL",
+            (pl["mention_id"],),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    # Back to the mention page - the new PlantNet candidates are there to pick.
+    return RedirectResponse(f"/mentions/{pl['mention_id']}", status_code=303)
+
+
 # --- T-22c: mention detail page (REQ-037, REQ-005, REQ-013) ---
 
 # Which observation statuses each queue context holds, for prev/next nav.
@@ -863,29 +1060,43 @@ def mention_detail(
                 "raw_response": p["raw_response"],
                 "gbif_url": f"https://www.gbif.org/species/{gbif_id}"
                             if gbif_id else None,
+                # Wikipedia *search*, not a guessed article URL - a plant is
+                # often under a common name or a synonym, so a direct article
+                # link would 404. Search always lands somewhere useful.
                 "wiki_url": (
-                    "https://en.wikipedia.org/wiki/"
-                    + p["latin_name"].strip().replace(" ", "_")
+                    "https://en.wikipedia.org/w/index.php?search="
+                    + quote_plus(p["latin_name"].strip())
                 ) if p["latin_name"] else None,
             })
 
-        # Attach GBIF / Wikipedia links to a resolver candidate when its
-        # identity matches a PlantNet candidate (keyed on "genus species",
-        # case-insensitive). PlantNet rows carry the gbif id, so the matched
-        # candidate gets the exact GBIF taxon link; an unmatched candidate
-        # (text-only channels, no PlantNet hit) gets no links.
+        # Every resolver candidate gets GBIF + Wikipedia links so the reviewer
+        # can always look the name up - especially when the resolver and
+        # PlantNet disagree, which is exactly when an external check matters.
+        # A candidate that matches a PlantNet result (keyed on "genus species",
+        # case-insensitive) gets the exact GBIF taxon link from PlantNet's
+        # stored gbif id; otherwise it gets a GBIF name-search link.
         plantnet_by_name = {
             (p["latin_name"] or "").strip().lower(): p
             for p in plantnet_raw if p["latin_name"]
         }
         for cand in candidates:
-            if not cand.get("genus") or not cand.get("species"):
+            genus = (cand.get("genus") or "").strip()
+            if not genus:
                 continue
-            key = f"{cand['genus']} {cand['species']}".strip().lower()
-            match = plantnet_by_name.get(key)
-            if match:
+            name = f"{genus} {cand['species']}".strip() if cand.get("species") \
+                else genus
+            match = plantnet_by_name.get(name.lower())
+            if match and match["gbif_url"]:
                 cand["gbif_url"] = match["gbif_url"]
-                cand["wiki_url"] = match["wiki_url"]
+            else:
+                cand["gbif_url"] = (
+                    "https://www.gbif.org/species/search?q="
+                    + quote_plus(name)
+                )
+            cand["wiki_url"] = (
+                "https://en.wikipedia.org/w/index.php?search="
+                + quote_plus(name)
+            )
 
         # Existing plants for the re-attribute picker (T-23a). Small list -
         # the whole inventory fits in a <select>, no search endpoint needed.
