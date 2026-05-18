@@ -8,25 +8,22 @@
 |------|------------|
 | **Video** | Source mp4/mov/mkv that the user recorded. Identified by sha256. One row in `videos`. |
 | **Run** | One ingest pass over a video. Multiple runs per video are possible (re-ingest). Each has a status (`live`, `superseded`, `failed`). |
-| **Job** | A unit of background work. Three types: `ingest`, `render`, `compile`. Tracked in `jobs` with progress and status. |
+| **Job** | A unit of background work. The only type is `ingest` (the render/compile job types were dropped with the render pipeline, 2026-05-17). Tracked in `jobs` with progress and status. |
 | **Mention** | The parse stage's output for one plant utterance. Has independent `forms` slots, `reference` flags, `contains_identity_claim`, `side_context`, parse-clarity `confidence`, and `ts`. The resolver turns mentions into observations. |
 | **Observation** | One resolved plant mention in a video at a specific timestamp, attributed to a location. Row in `plant_observations`. Carries `status` (auto_confirm / needs_review / needs_id), top candidate, and the full candidate list. |
 | **Plant** | A taxonomic identity (genus + optional species + optional cultivar). Row in `plants`. Many observations can reference one plant. |
 | **Location** | A user-named zone (e.g. "greenhouse"). Row in `locations`. |
 | **Location event** | Zero-duration utterance where the speaker named or renamed a zone. Has `spoken_text`, `name`, `ts`. The primary location unit since the E-09 schema. |
 | **Location segment** | A derived time interval from one location event to the next (or to walk end). Computed post-hoc from events. Not a primary table. |
-| **Placement** | The bbox where a label should be drawn for an observation. Row in `placements`. Computed by the VLM during ingest. |
-| **Render** | One produced annotated mp4. Row in `renders`, plus one `render_labels` row per drawn label. |
-| **Compilation** | A concatenation of multiple existing renders into one mp4. Row in `compilations` + one `compilation_items` row per included render. No labels redrawn - the bytes from each input pass through. |
+| **Placement** | The bounding box on a plant's frame for an observation. Row in `placements`, computed by the VLM during the locate stage. Originally for label rendering; now used for PlantNet re-identification (the redraw-bbox editor action, T-27a). |
+| **Render / Compilation** | *Dropped.* An earlier render pipeline burned species labels onto the video and a compile pipeline concatenated renders. Cut 2026-05-17 - the app produces inventory data, not video. The `renders`/`compilations` tables were dropped in migration 0006. |
 
 ## Processes
 
 | Term | Definition |
 |------|------------|
-| **Pipeline 1** (ingest & label) | Background pipeline producing inventory data. Does **not** produce a video. |
-| **Pipeline 2** (render) | User-triggered pipeline producing the annotated mp4 from current DB state. |
-| **Pipeline 3** (compile) | User-triggered pipeline concatenating existing renders into one mp4 via ffmpeg `-c copy`. No re-encoding, no DB inventory writes. |
-| **User updates** | Synchronous DB edits via the editor. Not a pipeline. Trigger `recompute_inventory` inline. |
+| **Ingest pipeline** | The background pipeline that turns a video into inventory data - transcribe, parse, locate, validate, resolve, write. Produces data, not video. The only pipeline (render/compile were dropped). |
+| **User updates** | Synchronous DB edits via the editor (pick a candidate, redraw a bbox, re-attribute, manual add, ...). Not a job; trigger `recompute_inventory` inline. |
 | **Recompute** | Rebuilding `inventory_state` and `plant_presence` from `{live runs} + {manual edits}` for a set of locations. |
 
 ## Resolver architecture
@@ -104,16 +101,19 @@
 
 | Term | Definition |
 |------|------------|
-| **Glance pass** | The default editor view: all mentions in a scrollable list with frame thumbnail + spoken text + resolved taxon. User scans top to bottom and catches silent failures (auto_confirm mentions that look wrong on the frame). |
-| **Review queue** | The subset of mentions where status is `needs_review`. Badged and prioritised. User picks from top-3 candidates in one click. |
-| **Unknown queue** | Mentions where status is `needs_id`. User types a taxon name. |
+| **Glance queue** (`/glance`) | The `auto_confirm` observations as a scrollable list with frame thumbnail + spoken text + resolved taxon. The user scans for silent failures (an auto-confirmed plant that looks wrong on the frame) and can demote one to `needs_review`. |
+| **Review queue** (`/review`) | The `needs_review` observations. The user opens the mention page and picks from the candidates in one click. |
+| **Unknown queue** (`/unknown`) | The `needs_id` observations. The user picks a candidate, redraws the bbox, or marks the plant still unknown. |
+| **Mention detail page** (`/mentions/{id}`) | The per-mention editor and evidence audit: the frame + bounding box, the resolver candidates and PlantNet candidates (both pickable), parse output, the identity edit forms. The redraw-bbox, mark-unknown, pick-candidate, re-attribute, and edit-identity actions all live here. |
+| **Pick candidate** | Confirming an observation's identity by choosing one of its mention's candidates. Picking a non-top candidate records a `known_corrections` event. |
+| **Mark still unknown** | The T-27b action - re-point an observation at the `Unidentified` sentinel plant and set `needs_id`. The honest state when no candidate is right. |
 
 ## Modes and states
 
 | Term | Definition |
 |------|------------|
-| **Add or Update mode** (`add_or_update`) | Default ingest mode. Records new species and changes. Repeated mentions with same/no count are presence-refresh only (no new observation row, just `last_seen` update). Differing counts become conflicts. Silence about an existing plant leaves it alone - removals are caught by presence drift over time, not by absence in one run. |
-| **Full Survey mode** (`full_survey`) | Ingest mode treating the video as a complete survey of its covered locations. Counts are replaced. Species in covered locations not mentioned this run are flagged `not_seen_this_run` immediately. Use for a fresh survey of a zone. |
+| **Add or Update mode** (`add_or_update`) | Default ingest mode. The run's counts are **added** to whatever earlier runs recorded for the same `(plant, location)` - each `add_or_update` run is an additive partial survey (REQ-011, changed 2026-05-17 - it previously replaced). Within a run, mentions of the same plant in a zone also sum. Silence about an existing plant leaves it alone. Re-ingesting the *same video* double-counts it - the upload page warns. |
+| **Full Survey mode** (`full_survey`) | Ingest mode treating the video as a complete re-count of its covered zones. Counts are **replaced**. Plants in covered zones not seen this run are flagged `not_seen_this_run`. Use for a fresh survey of a zone. |
 | **Presence states** | `visible`, `not_visible_this_season`, `possibly_gone`, `dormant`, `archived`. See REQ-017, REQ-041. |
 | **Dormant** | User-tagged sticky state: plant is in the garden but invisible right now (bulbs in summer, deciduous tree in winter). Counts as present. No `removed_on`. |
 | **Archived** | User-tagged sticky state: plant is gone (died, removed). Has a `removed_on` date. Excluded from "currently visible" by default; history retained. Per-(plant, location); a plant can be archived in one location and visible in another. |
@@ -142,9 +142,9 @@ a collection has one specimen per species.
 
 | Term | Definition |
 |------|------------|
-| **Curatorial Diversity Framework** | The three metrics the dashboard shows in place of ecological indices: Taxonomic Breadth, Geographical Span, Anthropogenic Density. The way botanical institutions measure collections. |
+| **Curatorial Diversity Framework** | The way botanical institutions measure a collection, used here in place of ecological indices: Taxonomic Breadth, Geographical Span, Anthropogenic Density. Taxonomic Breadth (families) is reported via the collection scorecard; Geographical Span has its own `/diversity/regions` page; Density is a dashboard figure. |
 | **Taxonomic Breadth** | Count of distinct botanical **families** and **genera** in the inventory. More families = more separate branches of the plant evolutionary tree kept alive. |
-| **Geographical Span** | Count of distinct **native** origin regions the collection draws from, at TDWG Level 1 (the 9 botanical continents). |
+| **Geographical Span** | Count of distinct **native** origin regions the collection draws from, at TDWG Level 1 (the 9 botanical continents). The `/diversity/regions` page lists all 9, marking which the collection lacks. |
 | **Anthropogenic Density** | Distinct species per square metre of garden (`species / GARDEN_AREA_SQM`). How much variety is compressed into the space. |
 | **TDWG Level 1** | The coarsest tier of the World Geographical Scheme for Recording Plant Distributions - 9 botanical continents (Africa, Antarctic, Asia-Temperate, Asia-Tropical, Australasia, Europe, Northern America, Pacific, Southern America). |
 | **POWO** | Plants of the World Online - Kew's plant database. Source of the per-plant native distribution (`natives` vs `introduced`) behind Geographical Span. |
@@ -157,7 +157,11 @@ a collection has one specimen per species.
 
 | Term | Definition |
 |------|------------|
-| **Attention panel** | Counters + CTAs shown on the job detail page after ingest done, surfacing review queue size, unknown queue size, and unresolved conflicts. Non-blocking. |
-| **Count conflict** | Row in `count_conflicts`. Created in Add-or-Update mode when a re-ingested mention reports a different count than the existing value for a (location, plant) pair. User resolves in the editor. |
-| **Presence refresh** | An Add-or-Update mention of an already-known (plant, location) with same/no count. Does not insert a new observation row; only updates `last_seen`. Keeps the inventory clean and seasonal absence honest. |
-| **Plant merge** | Collapsing two `plants` rows into one. Re-points all observation FKs. Reversible via `plant_merges` snapshot. |
+| **Attention panel** | Counters + CTAs on the job detail page after an ingest finishes - the review-queue and unknown-queue sizes, the zones the run covered. Non-blocking. |
+| **Count conflict** | *Retired.* The `count_conflicts` table is unused - `add_or_update` now sums counts rather than flagging a differing count as a conflict (REQ-011, 2026-05-17). The empty table is kept in case a later feature needs it. |
+| **Repeat sighting** | An observation of a `(plant, zone)` from a *later* `full_survey` run than the one that first recorded it - a re-count, not a new individual. Marked on the plant detail page. `add_or_update` runs are additive and never produce repeats. |
+| **Manual add** | The `/manual-add` editor flow (T-29) - record a plant the ingest pipeline missed: upload a photo, PlantNet identifies it, pick a candidate or type the name, choose a zone. The observation joins a shared "Manual additions" sentinel run. |
+| **Redraw bbox** | The T-27a editor action - on the mention page, draw a new bounding box on the frame and re-run PlantNet on that crop. The fresh PlantNet candidates become pickable. |
+| **Zone walkthrough** | `/locations/{id}/walk` - step through a zone's observations one at a time (frame, identity, status), with a jump-to list. A review flip-through, not an editor. |
+| **Plant merge** | *Not built.* Collapsing two `plants` rows into one was planned (T-24); the `plant_merges` table exists but the merge action was dropped as not-wanted. Re-attribute (moving observations between plants) covers the practical need. |
+| **Notes** | Two unrelated free-text fields. `plants.notes` - jot something about a plant, set in the plant edit form. `plant_observations.notes` / `mentions.notes` - specced to hold spoken notes the parser extracts, but the parse prompt never emits them, so these are **manual-entry-only and usually empty** (an unimplemented requirement; the parse extraction is high-risk - see STATUS open bugs). |
