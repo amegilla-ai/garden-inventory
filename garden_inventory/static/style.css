@@ -602,6 +602,11 @@ table.zones th, table.zones td {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+/* All zone-table number cells share the mono font, like the header tiles. */
+table.zones td:not(:first-child) {
+  font-family: var(--font-mono);
+  font-size: 0.95rem;
+}
 table.zones th {
   font-family: var(--font-mono);
   font-size: 0.7rem;
@@ -620,12 +625,8 @@ table.zones th:not(:first-child), table.zones td:not(:first-child) {
 }
 table.zones tbody tr:last-child td { border-bottom: none; }
 table.zones tbody tr:hover td { background: rgba(184, 217, 74, 0.06); }
-table.zones td.plants-cell {
-  font-family: var(--font-display);
-  font-size: 1.05rem;
-  font-weight: 500;
-  color: var(--moss);
-}
+/* Plants is the headline column - kept emphasised, same mono font. */
+table.zones td.plants-cell { font-weight: 700; color: var(--moss); }
 table.zones a {
   font-family: var(--font-display);
   font-size: 1.05rem;
