@@ -431,10 +431,10 @@ needs an httpx client + dir paths) and a click `main()`. This task adds a pure
 - `location_detail.html` renders the names under or beside the header count.
 - **Acceptance:** a zone holding Araceae, Bromeliaceae, Moraceae shows those names on the zone page, not just "3 families".
 
-### T-55 - Edit a plant's family [REQ-013] [ ] not built
-- Added 2026-05-18. `plants.family` is set automatically by `taxonomy.enrich_one` (GBIF genus lookup) and only when unset; there is no way to correct it by hand. A genus GBIF cannot match leaves the family blank, and a wrong family cannot be fixed. Family is now a visible, sortable column on the zone page and drives the Taxonomic Breadth metric and the scorecard's family benchmark, so a manual override matters.
-- Add `family` to the plant edit form (`location_detail.html` / `plant_detail.html` edit form) and to the `POST /plants/{id}/edit` handler (`plant_edit`). A user-set family is authoritative - enrichment must not overwrite it (it already only fills unset values, so a non-empty family is safe; confirm a re-resolve does not clear it).
-- **Acceptance:** a plant with a blank or wrong family can have its family set/corrected from the edit form; the value persists and shows in the zone-page Family column and the curatorial metrics.
+### T-55 - Edit a plant's family [REQ-013] [x] 2026-05-18
+- `plants.family` was set automatically by taxonomy enrichment (GBIF genus lookup) only when unset, with no way to correct it by hand. Family is now a visible, sortable zone-page column and drives Taxonomic Breadth + the scorecard family benchmark.
+- `family` added to the plant edit form (`plant_detail.html` and `mention_detail.html`) and the `POST /plants/{id}/edit` handler. `_plant()` now carries `family` onto the `Plant` model so the form pre-fills.
+- Found while building: the editor plant-creation paths (pick-candidate, re-attribute, bulk re-attribute) never enriched a newly created plant, so a picked PlantNet candidate left the plant with no family until the next ingest. Fixed: a `_get_or_create_enriched` helper in `review.py` runs `enrich_plant` after creating a plant - the same enrichment write_inventory does at ingest, best-effort (a network failure does not fail the editor action). All three call sites use it.
 
 ### T-45 - Collection recommendations [REQ-044] [ ] not built
 - Planned future feature. Recommendations on `/scorecard` for improving the benchmarks.

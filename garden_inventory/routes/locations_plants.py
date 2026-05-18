@@ -39,9 +39,13 @@ _PLANT_SORTS: dict[str, callable] = {
 
 
 def _plant(row) -> Plant:
+    # `family` is only on some of the queries that feed this; include it when
+    # the row carries it (the plant detail / location queries do).
+    family = row["family"] if "family" in row.keys() else None
     return Plant(
         genus=row["genus"], species=row["species"],
         cultivar=row["cultivar"], common_name=row["common_name"],
+        family=family,
     )
 
 
@@ -305,17 +309,23 @@ async def plant_edit(
     species: str | None = Form(default=None),
     cultivar: str | None = Form(default=None),
     common_name: str | None = Form(default=None),
+    family: str | None = Form(default=None),
     notes: str | None = Form(default=None),
     redirect_to: str | None = Form(default=None),
 ) -> RedirectResponse:
     """Edit a plant's identity and notes in place (T-24, REQ-013).
 
-    Edits the `plants` row directly - genus / species / cultivar / common_name
-    and the free-text `notes`. Use this to add detail the resolver did not
-    capture (a species onto a genus-only ID, a cultivar name, provenance
-    notes). It does NOT re-point observations - the plant keeps its identity,
-    the identity is just corrected. To move an observation to a *different*
-    plant, use re-attribute (`/observations/{id}/reattribute`).
+    Edits the `plants` row directly - genus / species / cultivar / common_name,
+    the botanical `family`, and the free-text `notes`. Use this to add detail
+    the resolver did not capture (a species onto a genus-only ID, a cultivar
+    name, a family GBIF could not match, provenance notes). It does NOT
+    re-point observations - the plant keeps its identity, the identity is just
+    corrected. To move an observation to a *different* plant, use re-attribute
+    (`/observations/{id}/reattribute`).
+
+    `family` is normally set by taxonomy enrichment (GBIF genus lookup); a
+    value set here is a manual override. Enrichment only fills `family` when
+    it is unset, so a hand-set family is not overwritten.
 
     Editing the genus/species/cultivar triple onto one that already exists is
     the merge case (the triple is UNIQUE) - that returns a clear error
@@ -359,9 +369,9 @@ async def plant_edit(
         try:
             conn.execute(
                 "UPDATE plants SET genus = ?, species = ?, cultivar = ?, "
-                "common_name = ?, notes = ? WHERE id = ?",
+                "common_name = ?, family = ?, notes = ? WHERE id = ?",
                 (genus, new_species, new_cultivar, _clean(common_name),
-                 _clean(notes), plant_id),
+                 _clean(family), _clean(notes), plant_id),
             )
             conn.commit()
         except sqlite3.IntegrityError as e:  # the UNIQUE triple, belt-and-braces

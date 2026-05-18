@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import httpx
 from fastapi import APIRouter, Form, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
@@ -29,9 +30,27 @@ from garden_inventory.db import connect
 from garden_inventory.models import Plant
 from garden_inventory.server import render
 from garden_inventory.stages.inventory import get_or_create_plant, recompute_inventory
+from garden_inventory.taxonomy import enrich_plant
 from pipeline.plantnet.run import extract_frame_at
 
 router = APIRouter()
+
+
+def _get_or_create_enriched(conn, genus, species, cultivar, common_name):
+    """get_or_create_plant, then fill family / native regions / IUCN on a
+    newly created plant - the enrichment write_inventory does at ingest.
+
+    Editor actions that create a plant (pick-candidate, re-attribute) would
+    otherwise leave it with no family until the next ingest. Best-effort: a
+    network failure must not fail the editor action.
+    """
+    plant_id = get_or_create_plant(conn, genus, species, cultivar, common_name)
+    try:
+        with httpx.Client() as client:
+            enrich_plant(conn, client, plant_id)
+    except Exception:  # noqa: BLE001 - enrichment is non-critical
+        pass
+    return plant_id
 
 _SORTS = {
     "location": "l.name, o.timestamp_s",
@@ -182,7 +201,7 @@ async def pick_candidate(
                 "UPDATE candidates SET status = NULL WHERE id = ?", (top["id"],)
             )
 
-        plant_id = get_or_create_plant(
+        plant_id = _get_or_create_enriched(
             conn, chosen["genus"], chosen["species"], chosen["cultivar"],
             chosen["common_name"],
         )
@@ -429,7 +448,7 @@ async def reattribute(
                 )
             new_species = (species or "").strip() or None
             new_cultivar = (cultivar or "").strip() or None
-            target_plant_id = get_or_create_plant(
+            target_plant_id = _get_or_create_enriched(
                 conn, new_genus, new_species, new_cultivar,
                 (common_name or "").strip() or None,
             )
@@ -516,7 +535,7 @@ async def bulk_reattribute(
                 )
             new_species = (species or "").strip() or None
             new_cultivar = (cultivar or "").strip() or None
-            target_plant_id = get_or_create_plant(
+            target_plant_id = _get_or_create_enriched(
                 conn, new_genus, new_species, new_cultivar,
                 (common_name or "").strip() or None,
             )
