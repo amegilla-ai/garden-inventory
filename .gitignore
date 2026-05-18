@@ -30,3 +30,6 @@ plant_list.txt
 
 # Claude Code harness local state
 .claude/
+
+# Stray screenshots dropped in the repo root (design refs belong in specs/)
+/image.png

@@ -29,6 +29,9 @@ Quick lookup for what's in this journal. Search the section heading + entry titl
 
 ### Decisions
 
+- 2026-05-18 - Parse: a deictic with no count is a new plant, not a count-fold
+- 2026-05-18 - Dashboard zones become one summary table, not stacked panels
+- 2026-05-18 - Per-zone replace dropped as unnecessary; keep the per-video add/full-survey choice
 - 2026-05-17 - Add/replace should be a per-zone choice, not a whole-run mode (planned design pass)
 - 2026-05-17 - Collection recommendations + report card planned (REQ-044/045)
 - 2026-05-17 - Render + compile pipelines dropped; the app produces data, not video
@@ -91,6 +94,7 @@ Quick lookup for what's in this journal. Search the section heading + entry titl
 
 ### Challenges
 
+- 2026-05-18 - Zone pages showed 0 families: the zone-page query (`_location_rows`) never selected `family`
 - 2026-05-17 - Resolver silently dropped a pure-deictic mention: it returned no candidate, so write_inventory's rank-1 JOIN built no observation and the sighting + count vanished. Fix: emit a needs_id empty-identity candidate. Found via run 10 m159 "two of whatever those things are". The run-9 case ("something I don't know what that is") survived only because parse tagged it attach_to_previous=false. Open finding: that run-9 mention then resolved to a confident PlantNet ID despite the speaker disclaiming it - a separate resolver-policy question, not yet decided.
 - 2026-05-17 - Ctrl-C left the terminal stuck: to_thread is not cancellable
 - 2026-05-17 - The app froze during every ingest: the pipeline ran in the web event loop
@@ -160,6 +164,95 @@ Quick lookup for what's in this journal. Search the section heading + entry titl
 ---
 
 ## 1. Decisions
+
+### 2026-05-18 - Parse: a deictic with no count is a new plant, not a count-fold
+
+Found via run 16 mention 219 "that one" - parse tagged it
+`attach_to_previous: true`, folding it into the previous mention, so it never
+became its own observation. But "that one" (after "this purple flower", with
+no count and no name) is the speaker pointing at the *next* plant - a tenth
+plant on the bench, not a count for the ninth. Same failure class as
+STATUS.md "Bug 1" ("N of whatever those things are" mis-folded).
+
+Root cause, two prompt gaps in `parse.md`:
+
+1. The "Deictic count-statement" rule's intent was count-folds only ("applies
+   ONLY to a bare deictic quantity"), but it never said what to do with a
+   deictic that has *neither* a count *nor* a name - so a bare "that one" slid
+   into `attach_to_previous`.
+2. The `attach_to_previous` field definition was just "refers to the
+   immediately previous plant mention" - by that wording "that one" qualifies.
+   It contradicted the "Unidentified plants" section, which says a pointed-at
+   plant with no identity is its own mention.
+
+Fix: `attach_to_previous` is now defined as true ONLY for a bare deictic
+*quantity* that folds a count into the previous mention; a deictic with no
+count is a separate unidentified mention (`attach_to_previous: false`,
+`is_deictic` still true). Two targeted edits, no rewrite (parse prompt is
+high-risk - layered rules average, port-and-trim).
+
+Parse-stage change: per the no-re-ingest rule it does not touch run 16's
+existing data. The user will re-record the affected walkthrough and ingest it
+as a `full_survey` replace of the zone, so the new run parses correctly. Not
+verified against the T-41 / E-15 parse eval (no harness yet) - a known risk;
+re-verify when E-15 lands.
+
+The dashboard showed each zone as a stacked panel - a header (`N plants -
+M species`) plus that zone's full plant table. Two problems: a garden with
+many zones means scrolling past every plant table to compare zones, and a
+zone was described in a thinner vocabulary (plants + species) than the
+collection-level count tiles (families / genera / species / cultivars /
+plants).
+
+Decision: replace the stacked panels with **one zone summary table** - one
+row per zone, zones on the left, and the *same five figures as the collection
+count tiles* as columns (families, genera, species, cultivars, plants). A
+zone reads like a small collection. Density is deliberately not a per-zone
+column - `GARDEN_AREA_SQM` is one garden-wide value (REQ-012), there is no
+per-zone area. Each zone name links to its `/locations/{id}` page; the
+dashboard no longer embeds a per-zone plant table - that table lives on the
+zone page, which already has it plus the editor actions.
+
+Inline expand (a `<details>` per row revealing the plant table) was
+considered and dropped in favour of the plain link - the zone page already
+exists and carries more than an inline table would.
+
+This merges three backlog tasks. T-44 (collapsible zone panels) is obsoleted -
+the table replaces panels outright, nothing to collapse. T-51 (per-zone
+breakdown, briefly specced this session) is absorbed - the breakdown is the
+table's columns. T-48 (a zones-count tile in the dashboard summary row)
+stays separate and still wanted. Tracked as T-52 (the table) + T-48.
+
+### 2026-05-18 - Per-zone replace dropped as unnecessary; keep the per-video add/full-survey choice
+
+The 2026-05-17 "add/replace should be per-zone" entry below was reviewed with
+the user and **not built**. A design pass settled the mechanism (a
+`replace_zone` flag on `location_segments`, set run-wide at upload from the
+`full_survey` choice and overridable per-zone in the editor), then the user
+asked the right question: is this solving a problem we have?
+
+It is not. The deployed code already gives a per-upload choice: `add_or_update`
+**adds** a video's counts to existing zone totals, `full_survey` **replaces**
+them. The only case it cannot express is a *single video* that re-walks one
+zone (wants replace) and extends another (wants add) at the same time. The
+user records one zone, or one re-survey, per video - the workflow REQ-011 is
+already built around ("record different parts in different videos"). For that
+workflow the per-video choice is exactly right, and the per-zone flag adds a
+schema column, an orchestrator step, and an editor route for a case that does
+not arise.
+
+A confusion that surfaced here and is worth recording: the user saw an upload
+"replace" when they expected "add". Cause - the 12 existing runs were all
+uploaded *before* commit `e346bbc` (2026-05-17 19:33, "inventory count fix"),
+when the code still did "latest run wins" (replace). The fix changed
+`add_or_update` to sum; a one-off `recompute_inventory` over the 4 multi-run
+locations then rebuilt the live counts additively (STATUS.md, "11 counts
+corrected"). So the replace was old code, already corrected - not a live bug,
+and not evidence the per-zone feature is needed.
+
+Decision: drop the per-zone replace feature. REQ-011 stays as the per-video
+add/full-survey model. If mixed-zone videos ever become the real workflow,
+reopen this - the design pass above is the starting point.
 
 ### 2026-05-17 - Add/replace should be a per-zone choice, not a whole-run mode (planned)
 
@@ -967,6 +1060,18 @@ Gemma's location-segmentation win is the most operationally meaningful. Wrong lo
 ---
 
 ## 2. Challenges
+
+### 2026-05-18 - Zone pages showed 0 families: the zone-page query never selected `family`
+
+T-52 made the zone page header show a families count, but every zone page
+showed `0 families` despite the plants having families in the DB. Cause: the
+zone page uses `_location_rows` in `locations_plants.py`, a different query
+from the dashboard's `_inventory_rows`. `_location_rows` never selected
+`p.family` - before T-52 the zone page did not show families, so it never
+needed the column. `zone_counts` read `o["family"]` off a dict where the key
+was absent and counted zero. Fix: add `p.family` to the `_location_rows`
+SELECT and row dict. Lesson: when a display helper gains a new field, every
+query that feeds it must be checked - not just the one you are looking at.
 
 ### 2026-05-17 - Resolver silently dropped a pure-deictic mention
 

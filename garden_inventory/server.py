@@ -31,6 +31,15 @@ _PKG_DIR = Path(__file__).parent
 _TEMPLATES = Jinja2Templates(directory=str(_PKG_DIR / "templates"))
 
 
+def _asset_version() -> int:
+    """style.css mtime, appended to its URL as a cache-buster so an edited
+    stylesheet is re-fetched without a manual hard-refresh."""
+    try:
+        return int((_PKG_DIR / "static" / "style.css").stat().st_mtime)
+    except OSError:
+        return 0
+
+
 @contextlib.asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Start the worker task; cancel and await it on shutdown.
@@ -65,7 +74,8 @@ def render(request: Request, template: str, **context) -> HTMLResponse:
     finally:
         conn.close()
     return _TEMPLATES.TemplateResponse(
-        request, template, {"nav": nav, **context}
+        request, template,
+        {"nav": nav, "asset_version": _asset_version(), **context},
     )
 
 

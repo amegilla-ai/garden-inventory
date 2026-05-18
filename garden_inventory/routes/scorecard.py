@@ -38,9 +38,11 @@ def scorecard(
         conn.close()
 
     score = biodiversity.scorecard(rows, min_conf)
+    div = biodiversity.metrics(rows, min_conf, get_settings().garden_area_sqm)
     return render(
         request, "scorecard.html",
         score=score,
+        div=div,
         visible_only=visible_only,
         min_conf=min_conf,
     )

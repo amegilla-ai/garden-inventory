@@ -66,6 +66,8 @@ This applies ONLY to a bare deictic quantity ("N of those", "N of these"). It do
 
 A bare "N of those" gives the named plant its total; "N more" / "another" is a new mention. Decide from the words: is the speaker telling you how many of the plant they just named there are (fold in), or pointing at additional plants (separate mention)?
 
+A deictic with NO quantity does not fold. "That one", "this one here", "another one there" with no number and no plant name is the speaker pointing at a DIFFERENT plant - a new sighting. Emit it as a separate unidentified mention (see "Unidentified plants" below). Folding applies only to a bare deictic *quantity* for the plant just named; it never applies to a bare "that one" with no count.
+
 ---
 
 # Unidentified plants
@@ -119,7 +121,9 @@ True when the speaker refers back to a previously mentioned plant using language
 
 ## attach_to_previous
 
-True when the mention clearly refers to the immediately previous plant mention.
+True ONLY when the mention is a bare deictic *quantity* that folds into the immediately previous plant mention - the "Deictic count-statement" case ("eight of those" after naming a plant). It marks "this is not its own plant, fold its count into the previous mention."
+
+It is NOT true for a deictic that points at a different plant. "That one", "this one here", "another one there" with no count is the speaker moving to a new plant - a separate mention, `attach_to_previous: false`, even though `is_deictic` is true. A mention with no count never has `attach_to_previous: true`.
 
 A referential mention may STILL contain fresh identifier forms. Do not suppress identifier fields because a mention is referential.
 

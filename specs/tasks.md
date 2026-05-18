@@ -397,10 +397,25 @@ needs an httpx client + dir paths) and a click `main()`. This task adds a pure
 - The plant detail page's observations table gains a checkbox per row and one target-identity input (existing-plant select or free-text).
 - **Acceptance:** on a plant with three observations, tick all three, set `Ficus pumila`, apply; the three observations re-point to one `Ficus pumila` plant row; affected locations recompute; the source plant is left with zero live observations and is still reachable via `GET /plants`.
 
-### T-44 - Collapsible zone panels on the dashboard [REQ-012] [ ] not built
-- Planned future feature. Each per-location panel on `/` collapses to its header (zone name + per-zone count) and expands to show the plant table on click.
-- `dashboard.html` only - wrap each `.location-panel` body in `<details>`/`<summary>` (the header is the `<summary>`); no route or JS change. State is not persisted.
-- **Acceptance:** a dashboard with several zones renders each panel collapsed-to-header; clicking a header expands that zone's plant table.
+### T-44 - Collapsible zone panels on the dashboard [REQ-012] [OBSOLETE 2026-05-18]
+~~Each per-location panel collapses to its header and expands to its plant table.~~ Obsoleted by T-52 - the dashboard's stacked per-location panels are replaced by a single zone summary table, so there are no panels to collapse. See journal Decisions 2026-05-18.
+
+### T-52 - Dashboard zone summary table + zone page parity [REQ-012] [x] 2026-05-18
+- Added 2026-05-18. Replaces the dashboard's stacked per-location panels with one zone summary table, and brings the `/locations/{id}` zone page up to parity. See journal Decisions 2026-05-18.
+- **`biodiversity.zone_counts`** - extend its return dict from `{total_individuals, species}` to `{families, genera, species, cultivars, plants}`. `families`/`genera`/`species` reuse the existing `_identified` / `_species_key` helpers `metrics` uses; `cultivars` is the distinct-non-empty-`cultivar` count (the REQ-012 cultivars-tile rule); `plants` is the existing summed individual count. No density - `GARDEN_AREA_SQM` is garden-wide, there is no per-zone area. (Both the dashboard table and the zone-page header read this one dict, so they stay consistent.)
+- **`dashboard.py`** - each `locations` entry passed to the template needs the location `id` (currently only `name`, `rows`, `counts`) so the template can link to `/locations/{id}`.
+- **`dashboard.html`** - remove the stacked `.location-panel` sections (header + per-zone plant table). Render one table: a row per zone, zone name (linked to `/locations/{id}`) on the left, then the five columns families / genera / species / cultivars / plants. The dashboard no longer shows a plant table.
+- **Zone page (`/locations/{id}`) header** - `location_detail.html` line 7 currently shows `{{ counts.species }} species, {{ counts.total_individuals }} plants`. Update it to the same five figures as the dashboard table row (families / genera / species / cultivars / plants) - the page reads `zone_counts`, so this is just rendering the extended dict.
+- **Zone page plant table - make it sortable.** The plant-table sort that lived on the dashboard moves to the zone page. Move `_PLANT_SORTS` (the `name`/`common`/`count` key-fn map) out of `dashboard.py` to a shared spot both routes can import, or to `locations_plants.py`. `location_detail` gains a `sort` query param (default `name`), sorts `rows` with it, and `location_detail.html` renders the `Plant` / `Notes` etc. column headers as sort links. `count` sorts descending, `name`/`common` ascending - same rule the dashboard used.
+- After this, `_PLANT_SORTS` is no longer used by the dashboard route (no plant table there). Confirm no other route depends on it before relocating.
+- **Acceptance:** (1) a dashboard with three zones renders a three-row table; each row shows that zone's families / genera / species / cultivars / plants in the same vocabulary as the collection count tiles; each zone name links to its zone page; the figures move with the min-confidence filter; no plant table renders on the dashboard. (2) The `/locations/{id}` header shows the same five figures. (3) The zone page's plant table sorts by name / common / count via clickable headers.
+- **Status:** built 2026-05-18 (`zone_counts` extended, dashboard zone table, zone-page header + sortable table). The `_location_rows` family-column omission found post-build is fixed (see journal Challenges 2026-05-18).
+
+### T-54 - Zone page lists which families are present [REQ-012] [ ] not built
+- Added 2026-05-18. The zone page header shows a family *count* ("8 families"); it does not name them. List the family names too, the way the dashboard explainer lists native-region names.
+- `biodiversity.zone_counts` already iterates families to count them - have it also return the sorted set of family names (`family_names`), mirroring `metrics`' `region_names`.
+- `location_detail.html` renders the names under or beside the header count.
+- **Acceptance:** a zone holding Araceae, Bromeliaceae, Moraceae shows those names on the zone page, not just "3 families".
 
 ### T-45 - Collection recommendations [REQ-044] [ ] not built
 - Planned future feature. Recommendations on `/scorecard` for improving the benchmarks.
@@ -422,9 +437,22 @@ needs an httpx client + dir paths) and a click `main()`. This task adds a pure
 - Optional: each segment links to the mentions within it.
 - **Acceptance:** an ingested run's transcript page lists every segment with its start time and text; the job detail page links to it; a run with no transcript shows a clear message, not an error.
 
-### T-25 - Rename locations [REQ-007, REQ-013, REQ-030]
-- `POST /locations/{id}/rename` - cascades; updates `normalised_name`
-- **Acceptance:** rename location, dashboard updates immediately
+### T-48 - Zone count on the dashboard summary [REQ-012] [x] 2026-05-18
+- Added 2026-05-18. The dashboard already shows count tiles for genera / species / cultivars / plants; it has no tile for the number of zones, though it renders one panel per zone below.
+- A `zones` (or `locations`) count tile in the first `.tiles` section of `dashboard.html`. Count is the number of `locations` rows that have at least one live inventory observation - the same set the per-location panels are built from (`len(locations)` in `dashboard.py`), not a raw `COUNT(*)` over `locations` (which would include zones emptied by edits).
+- `dashboard.py` passes the count; `dashboard.html` adds the tile. No route change.
+- **Acceptance:** a dashboard with three populated zones shows a "3 zones" tile in the summary row; a zone left with zero live observations is not counted.
+
+### T-49 - Per-zone replace [REQ-011] [DROPPED 2026-05-18]
+~~Per-zone add/replace flag on `location_segments`.~~ Considered and dropped - the per-video `add_or_update` / `full_survey` choice already covers the intended one-zone-per-video workflow; the per-zone flag solves only a mixed-zone-in-one-video case that does not arise. See journal Decisions 2026-05-18.
+
+### T-25 - Rename locations [REQ-007, REQ-013, REQ-030] [ ] not built
+- Build after T-52 + T-48 - T-25 edits the zone page (`/locations/{id}`) that T-52 is already reworking; doing T-52 first avoids a merge conflict on the template.
+- `POST /locations/{id}/rename` - body: new `name`. Stores it normalised (trim + lowercase) and title-cased for display, the same way the parse pipeline stores spoken zone names (REQ-007).
+- **Block on collision.** If the new normalised name matches another `locations` row's `normalised_name`, reject with a 409 and a clear message ("a zone called X already exists"). Rename is a pure rename - it does not merge zones. (Consolidating "greenhouse" and "the greenhouse" into one zone is a separate merge concern; zone merge is not built - consistent with T-24 plant merge being dropped.)
+- No cascade needed for observations - `plant_observations.location_id` is a foreign key to `locations.id`; the id does not change, so observations, segments, and inventory_state follow automatically. Only the `name` / `normalised_name` columns on the one row change.
+- **UI:** an inline rename form on the zone page (`/locations/{id}`), `location_detail.html`. Not on the locations list for v1.
+- **Acceptance:** renaming a zone updates its name on the zone page, the dashboard zone table, and the locations list immediately; renaming onto an existing zone's name returns a 409 and changes nothing; observations and inventory for the zone are unaffected (same `location_id`).
 
 ### T-26 - Edit segment boundaries [REQ-013, REQ-030]
 - `POST /segments/{id}/edit` - adjust `start_s` / `end_s`; recomputes mention -> segment alignment for affected mentions
@@ -515,6 +543,12 @@ needs an httpx client + dir paths) and a click `main()`. This task adds a pure
 - Document the three-tier review workflow (glance / review / unknown) and bbox redraw flow
 - Document the spoken-cue workflow and ingest modes
 - **Acceptance:** a new user can install, configure, ingest, and render a fixture from the README alone
+
+### T-50 - End-user guide [REQ-015] [ ] not built
+- Added 2026-05-18. `docs/user-guide.md` - a guide for the gardener using the app, distinct from the developer-facing README (T-37) and the operational runbook.
+- Concepts section: what a mention / observation / zone / plant is, why there are three review tiers (glance / review / unknown), what the curatorial diversity metrics and the scorecard mean.
+- Task walkthroughs: record a good walkthrough video, upload and choose an ingest mode, work the three review queues, edit a plant's identity, name unnamed segments, read the dashboard and scorecard.
+- **Acceptance:** a gardener with no prior context can record, upload, review, and correct a garden inventory using `docs/user-guide.md` alone.
 
 ### T-38 - Sample fixture and seed data [REQ-015]
 - `tests/fixtures/tiny.mp4` - 5 s public-domain garden video

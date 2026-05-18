@@ -130,10 +130,27 @@ Plant mentions follow the same principle: the parse LLM captures what was said (
 
 ## Ingest modes
 
-- **Add or Update** (default, safer): only records new species and changes
-- **Full Survey**: this video is a complete survey of its locations; counts replace existing values; missing species flagged `not_seen_this_run`
+You choose a mode per video on the upload screen. It decides whether the
+video's counts **add to** or **replace** the existing inventory for the zones
+it covers.
 
-See `specs/requirements.md` REQ-011 for the full semantics.
+- **Add or Update** (default): the video's counts are *added* to whatever
+  earlier videos recorded for the same zone. If a zone had 4 of a plant and
+  this video records 3 more, the inventory shows 7. Use it when a video covers
+  a new part of the garden, or adds plants you had not recorded yet. Plants the
+  video does not mention are left untouched.
+- **Full Survey**: the video is a complete re-count of its zones; its counts
+  *replace* the existing values. If a zone had 4 of a plant and this complete
+  survey finds 3, the inventory shows 3. Any plant previously in a covered zone
+  but not seen in this video is flagged `not_seen_this_run`.
+
+The mode applies to the whole video. A video that re-counts one zone but only
+extends another should be split into two recordings - one per mode. (The
+project is built around recording different parts of the garden in different
+videos.)
+
+See `specs/requirements.md` REQ-011 for the full semantics, and
+`docs/runbook.md` if a video's counts came out wrong.
 
 ## Open-source notes
 

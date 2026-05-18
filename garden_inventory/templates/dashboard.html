@@ -1,9 +1,11 @@
 {% extends "base.html" %}
 {% block title %}Dashboard - garden-inventory{% endblock %}
 {% block content %}
-<h1>Dashboard</h1>
-
 <section class="tiles">
+  <div class="tile">
+    <span class="tile-num">{{ total_zones }}</span>
+    <span class="tile-label">zones</span>
+  </div>
   <div class="tile">
     <span class="tile-num">{{ total_genera }}</span>
     <span class="tile-label">genera</span>
@@ -22,10 +24,6 @@
     <span class="tile-num">{{ total_plants }}</span>
     <span class="tile-label">plants</span>
   </div>
-</section>
-
-<h2>Curatorial diversity</h2>
-<section class="tiles">
   <div class="tile">
     <span class="tile-num">{{ div.families }}</span>
     <span class="tile-label">families</span>
@@ -49,47 +47,8 @@
   </div>
 </section>
 
-<details class="biodiversity-help">
-  <summary>How this garden's diversity is measured</summary>
-  <p>
-    This garden is a <strong>cultivated collection</strong> - a greenhouse and
-    a bonsai collection, typically one specimen per species. It is an
-    <em>ex-situ</em> botanical archive, closer to a small Kew than to a wild
-    ecosystem. The usual ecological indices (Shannon, Simpson) need a balanced
-    spread of <em>individuals</em> to mean anything; with one plant per species
-    they just echo the species count. So this dashboard uses the metrics
-    botanical institutions use for collections instead.
-  </p>
-  <ul>
-    <li>
-      <strong>Taxonomic Breadth</strong> - the count of distinct plant
-      <em>families</em> and <em>genera</em>. The wider the family spread, the
-      more separate branches of the plant evolutionary tree the collection
-      keeps alive. Family is looked up from the genus via GBIF.
-    </li>
-    <li>
-      <strong>Geographical Span</strong> - the number of distinct
-      <em>native regions</em> the collection draws from, at the level of the 9
-      botanical continents (Africa, Australasia, Europe, ...). Native range
-      comes from POWO (Kew's Plants of the World Online). A greenhouse lets a
-      collection pull from far more regions than the local climate allows.
-    </li>
-    <li>
-      <strong>Anthropogenic Density</strong> - distinct species per square
-      metre of garden. Cultivated collections compress far more variety into a
-      small area than wild land does. Needs the garden area set
-      (<code>GARDEN_AREA_SQM</code>); shown as &ndash; until then.
-    </li>
-  </ul>
-  {% if div.region_names %}
-  <p class="muted">
-    Native regions represented: {{ div.region_names | join(', ') | title }}.
-  </p>
-  {% endif %}
-</details>
-
 <section class="scorecard-summary">
-  <h2>Collection scorecard</h2>
+  <h2>Collection Diversity Scorecard</h2>
   <p class="muted">
     {{ score.met_count }} of {{ score.benchmarks | length }} institutional
     targets met. <a href="/scorecard">See the full scorecard &rarr;</a>
@@ -106,7 +65,7 @@
 </section>
 
 <section class="attention">
-  <h2>Attention</h2>
+  <h2>Actions</h2>
   <ul class="counters">
     <li><a href="/segments">{{ attention.segments }} segments to name</a></li>
     <li><a href="/review">{{ attention.review }} to review</a></li>
@@ -129,57 +88,32 @@
 </section>
 {% endif %}
 
-<form class="filters" method="get" action="/">
-  <label>
-    <input type="checkbox" name="visible_only" value="true"
-           {% if visible_only %}checked{% endif %}>
-    Currently visible only
-  </label>
-  <label>
-    Min ID confidence: <span id="conf-val">{{ '%.2f'|format(min_conf) }}</span>
-    <input type="range" name="min_conf" min="0" max="1" step="0.05"
-           value="{{ min_conf }}"
-           oninput="document.getElementById('conf-val').textContent =
-                    parseFloat(this.value).toFixed(2)">
-  </label>
-  <button type="submit">Apply</button>
-</form>
-
-{% if not locations %}
+{% if not zones %}
 <p>No inventory yet. <a href="/upload">Upload a video</a> to ingest one.</p>
 {% else %}
-{% for loc in locations %}
-<section class="location-panel">
-  <h2>
-    <a href="/locations/{{ loc.rows[0].location_id }}">{{ loc.name }}</a>
-    <span class="zone-count">{{ loc.counts.total_individuals }} plants
-      &middot; {{ loc.counts.species }} species</span>
-  </h2>
-  {# sort links carry the other filter params; ?sort= changes only the column #}
-  {% set qbase = '?' ~ ('visible_only=true&' if visible_only else '')
-       ~ ('min_conf=' ~ min_conf ~ '&' if min_conf else '') %}
-  <table class="plants">
-    <thead>
-      <tr>
-        <th><a href="/{{ qbase }}sort=name"
-              {% if sort == 'name' %}class="sorted"{% endif %}>Plant</a></th>
-        <th><a href="/{{ qbase }}sort=common"
-              {% if sort == 'common' %}class="sorted"{% endif %}>Common name</a></th>
-        <th><a href="/{{ qbase }}sort=count"
-              {% if sort == 'count' %}class="sorted"{% endif %}>Count</a></th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for row in loc.rows %}
-      <tr>
-        <td><a href="/plants/{{ row.plant_id }}">{{ row.display_name }}</a></td>
-        <td class="muted">{{ row.common_name or '-' }}</td>
-        <td>{{ row.count if row.count is not none else '-' }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</section>
-{% endfor %}
+<table class="zones">
+  <thead>
+    <tr>
+      <th>Zone</th>
+      <th>Families</th>
+      <th>Genera</th>
+      <th>Species</th>
+      <th>Cultivars</th>
+      <th>Plants</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for zone in zones %}
+    <tr>
+      <td><a href="/locations/{{ zone.id }}">{{ zone.name }}</a></td>
+      <td>{{ zone.counts.families }}</td>
+      <td>{{ zone.counts.genera }}</td>
+      <td>{{ zone.counts.species }}</td>
+      <td>{{ zone.counts.cultivars }}</td>
+      <td>{{ zone.counts.plants }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
 {% endif %}
 {% endblock %}

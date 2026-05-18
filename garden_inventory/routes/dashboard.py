@@ -106,26 +106,13 @@ def _attention_counts(conn) -> dict[str, int]:
     }
 
 
-# Sort keys for the per-location plant tables. Each maps to a key_fn the
-# dashboard exposes as a clickable column header.
-_PLANT_SORTS: dict[str, callable] = {
-    "name": lambda r: r["display_name"].lower(),
-    "common": lambda r: (r["common_name"] or "").lower(),
-    "count": lambda r: (r["count"] if r["count"] is not None else -1),
-}
-
-
 @router.get("/", response_class=HTMLResponse, name="dashboard")
 def dashboard(
     request: Request,
     visible_only: bool = False,
     min_conf: float = 0.0,
-    sort: str = "name",
 ) -> HTMLResponse:
-    """Inventory summary with curatorial metrics, per-location panels, filters."""
-    if sort not in _PLANT_SORTS:
-        sort = "name"
-
+    """Inventory summary: count tiles, curatorial metrics, the zone table."""
     settings = get_settings()
     conn = connect(settings.db_path)
     try:
@@ -156,18 +143,17 @@ def dashboard(
     # Collection scorecard - the dashboard shows a summary, /scorecard the full page.
     score = biodiversity.scorecard(rows, min_conf)
 
-    # Per-location panels: group the same rows by location.
-    locations: dict[int, dict] = {}
+    # Zone summary table: one row per location, with its per-zone breakdown.
+    zones: dict[int, dict] = {}
     for row in rows:
-        loc = locations.setdefault(
+        zone = zones.setdefault(
             row["location_id"],
-            {"name": row["location_name"], "rows": []},
+            {"id": row["location_id"], "name": row["location_name"], "rows": []},
         )
-        loc["rows"].append(row)
-    sort_key = _PLANT_SORTS[sort]
-    for loc in locations.values():
-        loc["counts"] = biodiversity.zone_counts(loc["rows"], min_conf)
-        loc["rows"].sort(key=sort_key, reverse=(sort == "count"))
+        zone["rows"].append(row)
+    for zone in zones.values():
+        zone["counts"] = biodiversity.zone_counts(zone["rows"], min_conf)
+    zone_list = sorted(zones.values(), key=lambda x: x["name"])
 
     return render(
         request, "dashboard.html",
@@ -176,12 +162,12 @@ def dashboard(
         total_cultivars=total_cultivars,
         has_cultivars=has_cultivars,
         total_plants=total_plants,
+        total_zones=len(zone_list),
         div=div,
         score=score,
-        locations=sorted(locations.values(), key=lambda x: x["name"]),
+        zones=zone_list,
         attention=attention,
         active_jobs=active_jobs,
         visible_only=visible_only,
         min_conf=min_conf,
-        sort=sort,
     )

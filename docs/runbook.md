@@ -153,6 +153,22 @@
 
 ## Inventory states
 
+### A new video replaced a zone's counts when you expected it to add (or vice versa)
+
+The add-vs-replace behaviour is set by the **ingest mode**, chosen per video on the upload-confirm screen (REQ-011):
+
+- **Add or Update** (default): the video's counts are *added* to whatever earlier videos recorded for the same zone. Larch was 4, this video records 3 more -> inventory shows 7. Use it for a video covering a new part of the garden or adding plants not yet recorded. A plant the video does not mention is left untouched.
+- **Full Survey**: the video's counts *replace* the zone's existing counts entirely. Larch was 4, this complete re-count finds 3 -> inventory shows 3. Any plant previously in the zone but not in this video is flagged `not_seen_this_run`.
+
+If a video replaced when you wanted add, it was ingested as `full_survey`. Check the mode: `sqlite3 data/garden.db "SELECT id, mode, completed_at FROM runs ORDER BY id"`.
+
+The mode applies to the **whole video**, not per zone. A single video that re-walks one zone (wants replace) and extends another (wants add) cannot do both - record those as two videos, one per mode. A per-zone replace flag was considered 2026-05-17/18 and dropped as unnecessary (see journal Decisions 2026-05-18).
+
+To correct a run's effect after the fact:
+- Counts are derived, not stored per-run-final: `recompute_inventory` rebuilds `inventory_state` for a location from all its live runs. A wrong count is usually a wrong mode on a run, or a wrong observation count.
+- A manual count override in the editor (REQ-013) sets the final number directly and survives recompute (`inventory_state.manual_override = 1`).
+- Historical note: runs ingested before commit `e346bbc` (2026-05-17 19:33) ran the old "latest run wins" logic - `add_or_update` *replaced* instead of summing. The live DB was corrected by a one-off `recompute_inventory` afterwards. If you see counts that look like a replace on an `add_or_update` run, confirm the running `garden serve` post-dates that commit.
+
 ### Plant archived but a new ingest still flags it for review
 
 - This is expected. When an archived (plant, location) gets a new positive observation, the worker does NOT auto-unarchive (REQ-041, T-23b). It creates an un-archive prompt in the attention panel.

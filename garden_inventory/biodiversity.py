@@ -101,15 +101,28 @@ def metrics(observations: Iterable[dict], min_confidence: float = 0.0,
 
 
 def zone_counts(observations: Iterable[dict], min_confidence: float = 0.0) -> dict:
-    """Per-zone summary for a location panel: total individuals + species count.
+    """Per-zone breakdown in the same vocabulary as the collection count tiles.
 
-    Used by the dashboard's per-location header. `total_individuals` sums the
-    observation counts (NULL count -> 1); `species` is distinct (genus, species).
+    Returns distinct `families`, `genera`, `species`, `cultivars`, and `plants`
+    (summed individuals, NULL count -> 1). `total_individuals` is kept as an
+    alias of `plants` for callers that have not migrated. No density - the
+    garden area is garden-wide, there is no per-zone area.
     """
     kept = _kept(observations, min_confidence)
+    identified = _identified(kept)
     total = sum((o.get("count") or 1) for o in kept)
-    species = {_species_key(o) for o in _identified(kept) if o.get("genus")}
-    return {"total_individuals": total, "species": len(species)}
+    families = {o["family"] for o in identified if o.get("family")}
+    genera = {o["genus"] for o in identified if o.get("genus")}
+    species = {_species_key(o) for o in identified if o.get("genus")}
+    cultivars = {o.get("display_name") or id(o) for o in identified if o.get("cultivar")}
+    return {
+        "families": len(families),
+        "genera": len(genera),
+        "species": len(species),
+        "cultivars": len(cultivars),
+        "plants": total,
+        "total_individuals": total,
+    }
 
 
 # IUCN Red List categories that count as "threatened" for the scorecard.

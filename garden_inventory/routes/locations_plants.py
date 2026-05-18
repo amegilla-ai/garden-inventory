@@ -28,6 +28,14 @@ from garden_inventory.stages.inventory import recompute_inventory
 
 router = APIRouter()
 
+# Sort keys for the zone-page plant table, exposed as clickable column headers.
+# `count` sorts descending, `name`/`common` ascending.
+_PLANT_SORTS: dict[str, callable] = {
+    "name": lambda r: r["display_name"].lower(),
+    "common": lambda r: (r["common_name"] or "").lower(),
+    "count": lambda r: (r["count"] if r["count"] is not None else -1),
+}
+
 
 def _plant(row) -> Plant:
     return Plant(
@@ -47,7 +55,7 @@ def _location_rows(conn, location_id: int) -> list[dict]:
     for r in conn.execute(
         """
         SELECT i.plant_id, i.count, i.confidence,
-               p.genus, p.species, p.cultivar, p.common_name,
+               p.genus, p.species, p.cultivar, p.common_name, p.family,
                pp.presence,
                (SELECT o.notes FROM plant_observations o
                  WHERE o.plant_id = i.plant_id AND o.location_id = i.location_id
@@ -67,6 +75,7 @@ def _location_rows(conn, location_id: int) -> list[dict]:
             "count": r["count"],
             "identification_confidence": r["confidence"],
             "genus": r["genus"], "species": r["species"], "cultivar": r["cultivar"],
+            "family": r["family"],
             "display_name": plant.display_name,
             "common_name": r["common_name"],
             "presence": r["presence"] or "visible",
@@ -96,8 +105,12 @@ def location_list(request: Request) -> HTMLResponse:
 
 @router.get("/locations/{location_id}", response_class=HTMLResponse,
             name="location_detail")
-def location_detail(request: Request, location_id: int) -> HTMLResponse:
-    """One location's plant table plus its diversity indices."""
+def location_detail(
+    request: Request, location_id: int, sort: str = "name"
+) -> HTMLResponse:
+    """One location's plant table plus its per-zone breakdown."""
+    if sort not in _PLANT_SORTS:
+        sort = "name"
     conn = connect(get_settings().db_path)
     try:
         loc = conn.execute(
@@ -108,9 +121,10 @@ def location_detail(request: Request, location_id: int) -> HTMLResponse:
         rows = _location_rows(conn, location_id)
     finally:
         conn.close()
+    rows.sort(key=_PLANT_SORTS[sort], reverse=(sort == "count"))
     return render(
         request, "location_detail.html",
-        location=loc, rows=rows,
+        location=loc, rows=rows, sort=sort,
         counts=biodiversity.zone_counts(rows),
     )
 

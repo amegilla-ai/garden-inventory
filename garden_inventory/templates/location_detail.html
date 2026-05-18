@@ -4,15 +4,25 @@
 <h1>{{ location.name }}</h1>
 
 <p class="muted">
-  {{ counts.species }} species, {{ counts.total_individuals }} plants
+  {{ counts.families }} families &middot; {{ counts.genera }} genera &middot;
+  {{ counts.species }} species &middot; {{ counts.cultivars }} cultivars &middot;
+  {{ counts.plants }} plants
 </p>
 
 {% if not rows %}
 <p>No plants recorded at this location yet.</p>
 {% else %}
+{% set qbase = '/locations/' ~ location.id ~ '?sort=' %}
 <table class="plants">
   <thead>
-    <tr><th>Plant</th><th>Count</th><th>Presence</th><th>Notes</th></tr>
+    <tr>
+      <th><a href="{{ qbase }}name"
+            {% if sort == 'name' %}class="sorted"{% endif %}>Plant</a></th>
+      <th><a href="{{ qbase }}count"
+            {% if sort == 'count' %}class="sorted"{% endif %}>Count</a></th>
+      <th>Presence</th>
+      <th>Notes</th>
+    </tr>
   </thead>
   <tbody>
     {% for row in rows %}
