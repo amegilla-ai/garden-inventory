@@ -1,0 +1,216 @@
+# User guide - garden-inventory
+
+How to use the app: what the pieces mean, and step-by-step walkthroughs of
+the common tasks. For operational fixes when something breaks, see
+`runbook.md`. For terms, see `glossary.md`.
+
+---
+
+## What the app does
+
+You walk your garden with your phone, narrating what you see ("a young larch
+here, three hostas behind it, and that one I'm not sure about"). The app
+turns that spoken walkthrough into a persistent, browsable inventory of every
+plant - its name, where it is, how many, and how the identification was
+reached. You then review and correct what the pipeline got wrong.
+
+There is no video output. The app produces data, not a film.
+
+---
+
+## Concepts
+
+### Mention, observation, plant, zone
+
+These four words are used precisely throughout the app.
+
+- **Mention** - one moment in the recording where you referred to a plant
+  ("that hosta"). A mention has a timestamp, the words you said, and a sample
+  frame from the video at that moment. It is raw evidence.
+- **Observation** - the pipeline's conclusion about one mention: this plant,
+  in this zone, this many, with this confidence. An observation belongs to
+  one **run** (one ingested video).
+- **Plant** - a distinct taxon in your collection (a genus, usually a
+  species, sometimes a cultivar). Many observations across many videos can
+  point at the same plant.
+- **Zone** - a named part of the garden (Back Garden, Terrarium, Front Bed).
+  Counts are kept per zone. A plant can exist in more than one zone.
+
+A mention is what you *said*; an observation is what the app *concluded*; the
+plant and zone are what the observation points at.
+
+### The three review tiers
+
+Every observation lands in one of three queues, by how sure the resolver is:
+
+- **Glance** (`/glance`) - `auto_confirm`. The resolver is confident. You
+  skim these; you do not have to touch them. Tap "Looks wrong" to demote one
+  into Review.
+- **Review** (`/review`) - `needs_review`. The resolver had a candidate but
+  was not sure - often the spoken name and the photo disagreed. You open it,
+  look at the candidates and evidence, and pick.
+- **Unknown** (`/unknown`) - `needs_id`. No identity at all - you said you
+  did not know the plant, or nothing identified it. You give it a name. A row
+  leaves this queue only when it is actually identified.
+
+Work them in any order. A healthy session is: skim Glance, resolve Review,
+identify what you can in Unknown.
+
+### How an identification is reached
+
+For each mention the resolver weighs three independent kinds of evidence:
+
+- **Text** - the name you spoke, matched against botanical databases.
+- **Image** - PlantNet's identification of the sample frame.
+- **Garden context** - what else is known to grow in that zone.
+
+When the spoken name and the photo disagree, the observation is demoted to
+Review on purpose - you settle it visually. Garden context only breaks ties;
+it never overrides what you actually said.
+
+### The dashboard metrics
+
+The dashboard (`/`) shows count tiles and a **diversity scorecard** - your
+collection scored against the kind of benchmarks a botanic garden uses
+(family spread, genus spread, threatened-taxa representation, geographic
+origin). `/scorecard` is the full breakdown; `/scorecard/threatened` lists
+the threatened plants in your collection.
+
+### Add or Update vs Full Survey
+
+When you ingest a video you choose one of two modes - this is the single most
+important choice in the app:
+
+- **Add or Update** - the video's counts are *added* to what each zone
+  already holds. Use it for a video covering a *new* part of the garden.
+- **Full Survey** - the video's counts *replace* a zone's existing counts.
+  Use it when you re-walk and re-count zones you have already recorded.
+
+Picking Add or Update for a video that re-records an existing zone
+double-counts every plant in it. The mode applies to the whole video; if one
+video re-counts one zone and extends another, record it as two videos.
+
+---
+
+## Walkthroughs
+
+### Record a good walkthrough video
+
+The quality of the inventory depends on the recording. While walking:
+
+- Name each plant out loud as you reach it. A botanical name is best, a
+  common name is fine, "I don't know this one" is also fine - say so.
+- Give a count when there is more than one ("three of these").
+- Hold the camera on each plant for a moment - that frame is what PlantNet
+  sees.
+- Say which zone you are in when you move ("now in the front bed").
+- One mode per video: either a fresh part of the garden, or a re-count of
+  zones you have already done. Do not mix.
+
+### Upload a video
+
+1. Go to `/upload`.
+2. Either pick **Upload from device** and choose the file, or **From videos
+   folder** and select a file already on the Spark. Press **Continue**.
+3. The **Confirm ingest** screen shows the video, its duration, and the
+   estimated PlantNet calls against today's budget. If the video has been
+   ingested before, a warning says so - heed it.
+4. Choose the **ingest mode** (see the concept above). Add or Update is the
+   default.
+5. Press **Queue ingest job**. You land on `/jobs`.
+
+The LLM server on `:8060` must be running for an ingest.
+
+### Watch a job and read the result
+
+- `/jobs` lists ingest jobs and their state. `/jobs/{id}` is one job's
+  detail, including a link to the transcript once transcription is done.
+- The job page may not refresh on its own - reload it to see progress.
+- When the job finishes, the new observations are in the three review queues.
+
+### Review the glance pass
+
+1. Go to `/glance`. Sort by location or by time.
+2. Skim each row - thumbnail, name, zone, count.
+3. If one is wrong, press **Looks wrong**. It moves to the Review queue.
+4. To inspect a row before deciding, open its **detail** (the mention page).
+
+You do not have to clear Glance. It is a skim, not a queue to empty.
+
+### Resolve a review item
+
+1. Go to `/review` and open a card. This is the **mention page**
+   (`/mentions/{id}`).
+2. Look at the sample frame and the **Candidates** list - the resolver's
+   ranked options with per-channel evidence (text / image / garden context).
+3. Pick the correct candidate. If none is right:
+   - **Redraw the box** if PlantNet identified the wrong thing in the frame
+     (next walkthrough).
+   - **Mark unknown** if you genuinely cannot identify it - it moves to the
+     Unknown queue.
+   - **Edit the identity** directly (the collapsed identity form) if you know
+     the name.
+
+### Redraw the bounding box and re-run PlantNet
+
+Use this when the frame is right but PlantNet boxed the wrong plant in it.
+
+1. On the mention page, open the redraw tool.
+2. Drag a box around the correct plant in the frame and save.
+3. PlantNet re-runs on just that crop. The fresh results appear in the
+   **PlantNet candidates** section, which jumps above the resolver's
+   Candidates list.
+4. Press **Use this identity** on the right candidate.
+
+The redraw does not re-run the resolver - the top Candidates list is
+unchanged by design. Always check the PlantNet candidates section after a
+redraw.
+
+### Mark an observation as still unknown
+
+On the mention page, **Mark unknown** when you cannot identify the plant and
+do not want it sitting in Review. It moves to the Unknown queue, where it
+waits until someone gives it a name.
+
+### Add a plant the pipeline missed
+
+1. Go to `/manual-add`.
+2. Optional: upload a photo and press **Identify with PlantNet** - pick one
+   of its candidates to fill the name fields.
+3. Choose the **zone**, fill in genus (required), species, cultivar, common
+   name, and count.
+4. Press **Add plant** once - the button disables itself so a double-click
+   does not create two observations.
+
+If you uploaded a photo it becomes the new observation's thumbnail.
+
+### Walk a zone
+
+1. From a zone page (`/locations/{id}`), press **Walk this zone**.
+2. `/locations/{id}/walk` shows one observation at a time - frame, name,
+   count - with **Prev** / **Next** and a jump-to list.
+3. Use `[` and `]` to step through, like flipping through the zone in person.
+4. Each card links to the plant page and to the mention page for editing.
+
+### Rename a zone
+
+On a zone page, use the rename control. Pipeline-named zones often need
+tidying ("zone 3" -> "Front Bed").
+
+### Read the dashboard
+
+- The **count tiles** are the headline totals - plants, observations, zones.
+- The **zone table** is per-zone counts; click a zone to open it.
+- The **diversity scorecard** scores the collection; open `/scorecard` for
+  the full breakdown and `/scorecard/threatened` for the threatened list.
+- `/plants` is the sortable master table - sort by family, genus, species,
+  common name, count, or observation count.
+- `/search` finds a plant by name or by a note you have added.
+
+---
+
+## What the app does not do
+
+Out of scope by design: GPS / location services, suggested-location lists or
+fuzzy name matching, multi-user accounts, non-English transcription, and any
+video output. See `specs/journal.md` for why.
