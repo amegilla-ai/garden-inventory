@@ -77,14 +77,21 @@ def diversity_detail(request: Request, dimension: str) -> HTMLResponse:
         for label in dim["keys"](r):
             groups.setdefault(label, {})[r["plant_id"]] = r
 
-    members = [
-        {
+    members = []
+    for label, plants in sorted(groups.items()):
+        rows_in = list(plants.values())
+        # Distinct genera / species - the meaningful "how many kinds", vs the
+        # raw plant-row count (the resolver can split one plant into rows at
+        # different ID levels, so a row count overstates the group).
+        genera = {p["genus"] for p in rows_in if p["genus"]}
+        species = {(p["genus"], p["species"]) for p in rows_in if p["genus"]}
+        members.append({
             "label": label,
-            "plants": sorted(plants.values(), key=lambda p: p["display_name"]),
+            "plants": sorted(rows_in, key=lambda p: p["display_name"]),
+            "genera": len(genera),
+            "species": len(species),
             "missing": False,
-        }
-        for label, plants in sorted(groups.items())
-    ]
+        })
 
     # Regions has a fixed set of 9 botanical continents - fold in the ones the
     # collection does not reach as empty "not represented" members.
