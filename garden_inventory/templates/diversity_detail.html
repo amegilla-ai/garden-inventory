@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} - garden-inventory{% endblock %}
+{% block content %}
+<h1>{{ title }}</h1>
+<p class="muted">{{ blurb }}</p>
+
+{% if not members %}
+<p>Nothing recorded for this yet.</p>
+{% else %}
+<p class="muted">{{ members|length }} in the collection.</p>
+
+{% for m in members %}
+<section class="diversity-group">
+  <h2>{{ m.label|title }} <span class="muted">&middot; {{ m.plants|length }} plant{{ '' if m.plants|length == 1 else 's' }}</span></h2>
+  <table class="plants">
+    <thead>
+      <tr><th>Plant</th><th>Common name</th></tr>
+    </thead>
+    <tbody>
+      {% for p in m.plants %}
+      <tr>
+        <td><a href="/plants/{{ p.plant_id }}">{{ p.display_name }}</a></td>
+        <td class="muted">{{ p.common_name or '-' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endfor %}
+{% endif %}
+
+<p><a href="/">&larr; Back to dashboard</a></p>
+{% endblock %}

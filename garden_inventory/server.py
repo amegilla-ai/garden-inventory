@@ -91,6 +91,7 @@ def create_app() -> FastAPI:
     # Imported here, not at module top: the route modules import `render` from
     # this module, so importing them at top level would be circular.
     from garden_inventory.routes import dashboard as dashboard_routes
+    from garden_inventory.routes import diversity as diversity_routes
     from garden_inventory.routes import jobs as jobs_routes
     from garden_inventory.routes import locations_plants as locations_plants_routes
     from garden_inventory.routes import review as review_routes
@@ -99,6 +100,7 @@ def create_app() -> FastAPI:
 
     app.include_router(dashboard_routes.router)
     app.include_router(scorecard_routes.router)
+    app.include_router(diversity_routes.router)
     app.include_router(jobs_routes.router)
     app.include_router(locations_plants_routes.router)
     app.include_router(segments_routes.router)
