@@ -305,9 +305,11 @@ def plant_detail(
             """
             SELECT o.id, o.mention_id, o.run_id, o.count, o.timestamp_s,
                    o.status, o.notes, o.identification_confidence,
-                   o.created_at, o.location_id, l.name AS location_name
+                   o.created_at, o.location_id, l.name AS location_name,
+                   r.mode AS run_mode
             FROM plant_observations o
             LEFT JOIN locations l ON l.id = o.location_id
+            LEFT JOIN runs r ON r.id = o.run_id
             WHERE o.plant_id = ? AND o.status != 'superseded'
             ORDER BY o.created_at, o.id
             """,

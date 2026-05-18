@@ -75,14 +75,12 @@
   <p>Not currently in the inventory.</p>
   {% else %}
   <table class="plants">
-    <thead><tr><th>Location</th><th>Count</th><th>Presence</th></tr></thead>
+    <thead><tr><th>Location</th><th>Count</th></tr></thead>
     <tbody>
       {% for s in summary %}
       <tr>
         <td><a href="/locations/{{ s.location_id }}">{{ s.location_name }}</a></td>
         <td>{{ s.count if s.count is not none else '-' }}</td>
-        <td><span class="presence presence-{{ s.presence or 'visible' }}">
-          {{ s.presence or 'visible' }}</span></td>
       </tr>
       {% endfor %}
     </tbody>
@@ -96,17 +94,19 @@
   <p>No observations.</p>
   {% else %}
   <p class="muted">Each row is one time this plant was named in a video.
-    A row marked <span class="repeat-tag">repeat</span> is from a later video
-    that re-recorded the plant in a zone it was already in - a re-sighting,
-    not a new plant. Click "evidence" for the frame behind a row. Tick rows
-    and use the form below the table to move several observations onto a
-    different plant at once.</p>
-  {#- First run to record each (plant, zone) pair; later runs are repeats. -#}
+    A row marked <span class="repeat-tag">repeat</span> is from a full-survey
+    video that re-counted a zone an earlier video already recorded - a
+    re-sighting, not a new plant. (Add-or-update videos are additive: each
+    adds its plants, so they are never repeats.) Click "evidence" for the
+    frame behind a row. Tick rows and use the form below the table to move
+    several observations onto a different plant at once.</p>
+  {#- A repeat = a full_survey observation in a zone an earlier run already
+      recorded. add_or_update runs are additive partial surveys, never
+      repeats. -#}
   {% set first_run = {} %}
   {% for o in observations %}
-  {% set key = o.location_id %}
-  {% if first_run.get(key) is none %}
-  {% if first_run.update({key: o.run_id}) %}{% endif %}
+  {% if first_run.get(o.location_id) is none %}
+  {% if first_run.update({o.location_id: o.run_id}) %}{% endif %}
   {% endif %}
   {% endfor %}
   <table class="plants">
@@ -116,7 +116,8 @@
     </thead>
     <tbody>
       {% for o in observations %}
-      {% set is_repeat = o.run_id != first_run.get(o.location_id) %}
+      {% set is_repeat = o.run_mode == 'full_survey'
+                         and o.run_id != first_run.get(o.location_id) %}
       <tr>
         <td>
           <input type="checkbox" name="obs_ids" value="{{ o.id }}"

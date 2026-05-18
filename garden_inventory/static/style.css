@@ -388,17 +388,18 @@ fieldset {
 .tabs { display: flex; gap: 0.25rem; margin: 1rem 0 0; }
 
 .tab-btn {
-  background: var(--nav-bg);
-  color: var(--fg);
+  background: var(--paper);
+  color: var(--ink-soft);
+  border: 1px solid var(--border-fine);
   border-bottom: none;
-  border-radius: 0.3rem 0.3rem 0 0;
+  border-radius: var(--radius-soft) var(--radius-soft) 0 0;
 }
 
-.tab-btn.active { background: var(--accent); color: #fff; }
+.tab-btn.active { background: var(--jade); color: #fff; border-color: var(--jade); }
 
 .tab-panel {
-  border: 1px solid var(--border);
-  border-radius: 0 0.3rem 0.3rem 0.3rem;
+  border: 1px solid var(--border-fine);
+  border-radius: 0 var(--radius-soft) var(--radius-soft) var(--radius-soft);
   padding: 1rem;
 }
 
@@ -406,31 +407,25 @@ fieldset {
 .filelist li { padding: 0.3rem 0; }
 
 .preflight dt { font-weight: 600; margin-top: 0.5rem; }
-.preflight dd { margin: 0 0 0.3rem; color: var(--muted); }
+.preflight dd { margin: 0 0 0.3rem; color: var(--whisper); }
 
-.muted { color: var(--muted); }
+.muted { color: var(--whisper); }
 
-/* Job list + detail */
-
-table.jobs { border-collapse: collapse; width: 100%; }
-
-table.jobs th, table.jobs td {
-  text-align: left;
-  padding: 0.4rem 0.6rem;
-  border-bottom: 1px solid var(--border);
-}
-
+/* Job + queue status pills. */
 .status {
   display: inline-block;
-  padding: 0.1rem 0.5rem;
-  border-radius: 0.7em;
-  font-size: 0.85em;
+  padding: 0.15rem 0.6rem;
+  border-radius: 100px;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   background: var(--badge-bg);
   color: var(--badge-fg);
 }
 
-.status-done { background: var(--accent); color: #fff; }
-.status-failed { background: #c62828; color: #fff; }
+.status-done { background: var(--leaf); color: #fff; }
+.status-failed { background: var(--bloom); color: #fff; }
 .status-queued { background: var(--badge-bg); color: var(--badge-fg); }
 
 progress { width: 100%; height: 1rem; }
@@ -729,8 +724,8 @@ table.scorecard td { vertical-align: top; }
   font-size: 0.75rem;
   font-weight: 600;
 }
-.bench-status.met { background: var(--accent); color: #fff; }
-.bench-status.below { background: #c62828; color: #fff; }
+.bench-status.met { background: var(--leaf); color: #fff; }
+.bench-status.below { background: var(--bloom); color: #fff; }
 
 /* IUCN Red List category badge - threatened-taxa list. */
 .iucn {
@@ -820,7 +815,7 @@ section { margin-top: 1.5rem; }
   width: 64px;
   height: 48px;
   object-fit: cover;
-  border-radius: 0.2rem;
+  border-radius: var(--radius-soft);
   background: var(--badge-bg);
   flex-shrink: 0;
 }
@@ -830,30 +825,49 @@ section { margin-top: 1.5rem; }
   align-items: center;
   justify-content: center;
   font-size: 0.65rem;
-  color: var(--muted);
+  color: var(--whisper);
 }
 
 .glance-name { flex: 1; min-width: 10rem; }
-.glance-name a { color: var(--accent); text-decoration: none; }
+.glance-name a { color: var(--jade); text-decoration: none; font-weight: 500; }
 .glance-meta { flex-shrink: 0; }
-.glance-row button { padding: 0.3rem 0.7rem; font-size: 0.85rem; }
+.glance-row button { padding: 0.35rem 0.8rem; font-size: 0.82rem; }
 
 /* Review + unknown queue cards */
 
-.queue-list { list-style: none; padding: 0; margin: 0; }
+.queue-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
 
 .queue-card {
   display: flex;
   align-items: flex-start;
-  gap: 0.75rem;
-  padding: 0.6rem 0;
-  border-bottom: 1px solid var(--border);
+  gap: 0.85rem;
+  padding: 0.85rem 1rem;
+  background: var(--cream);
+  border: 1px solid var(--border-fine);
+  border-radius: var(--radius-soft);
   flex-wrap: wrap;
 }
 
 .card-body { flex: 1; min-width: 12rem; }
-.card-link { color: var(--accent); text-decoration: none; font-weight: 600; }
-.card-meta { font-size: 0.85rem; }
+.card-link {
+  color: var(--moss);
+  text-decoration: none;
+  font-weight: 600;
+  font-family: var(--font-display);
+}
+.card-link:hover { color: var(--bloom); }
+.card-meta {
+  font-size: 0.78rem;
+  font-family: var(--font-mono);
+  color: var(--whisper);
+}
 .card-candidate { font-size: 0.9rem; margin-top: 0.2rem; }
 
 /* Mention detail page */
@@ -865,8 +879,8 @@ section { margin-top: 1.5rem; }
   flex-wrap: wrap;
   margin-bottom: 0.5rem;
 }
-.mention-nav a { color: var(--accent); text-decoration: none; }
-.mention-pos { color: var(--muted); }
+.mention-nav a { color: var(--jade); text-decoration: none; }
+.mention-pos { color: var(--whisper); }
 .back-link { margin-left: auto; }
 
 .frame-wrap {
@@ -877,38 +891,42 @@ section { margin-top: 1.5rem; }
 .frame-img {
   display: block;
   max-width: 100%;
-  border-radius: 0.3rem;
+  border-radius: var(--radius-soft);
 }
 .bbox {
   position: absolute;
-  border: 2px solid var(--accent);
+  border: 2px solid var(--lime-glow);
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
   pointer-events: none;
 }
 
 .candidate {
-  border: 1px solid var(--border);
-  border-radius: 0.4rem;
+  border: 1px solid var(--border-fine);
+  border-radius: var(--radius-soft);
   padding: 0.6rem 0.8rem;
   margin: 0.5rem 0;
+  background: var(--cream);
 }
-.candidate-top { border-color: var(--accent); }
+.candidate-top { border-color: var(--leaf); border-left-width: 3px; }
 .candidate-head { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
 .cand-score {
   margin-left: auto;
   font-variant-numeric: tabular-nums;
   font-weight: 700;
+  color: var(--moss);
 }
 
 .slots { display: flex; gap: 0.3rem; margin: 0.4rem 0; }
 .slot {
-  font-size: 0.75rem;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
   padding: 0.1rem 0.5rem;
-  border-radius: 0.7em;
+  border-radius: 100px;
   background: var(--badge-bg);
-  color: var(--muted);
+  color: var(--whisper);
 }
-.slot-hit { background: var(--accent); color: #fff; }
+.slot-hit { background: var(--leaf); color: #fff; }
 
 ul.evidence { margin: 0.3rem 0 0; padding-left: 1.2rem; font-size: 0.9rem; }
 p.evidence { font-size: 0.9rem; }
