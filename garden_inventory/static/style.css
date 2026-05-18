@@ -662,6 +662,8 @@ table.zones a:hover { color: var(--bloom); }
   gap: 1.5rem;
   align-items: start;
 }
+/* The identity h2 and the gallery should start at the same top edge. */
+.identity-main h2 { margin-top: 0; }
 @media (max-width: 48rem) {
   .identity-row { grid-template-columns: 1fr; }
 }
