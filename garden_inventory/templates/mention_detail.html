@@ -46,40 +46,6 @@
 </section>
 
 <section>
-  <h2>Transcript context</h2>
-  {% if segment %}
-  <p class="muted">
-    Segment {{ '%.0f'|format(segment.start_s or 0) }}s -
-    {{ '%.0f'|format(segment.end_s or 0) }}s
-    in {{ segment.location_name or 'an unnamed location' }}.
-    Mention spoken at {{ '%.1f'|format(m.video_ts_s) }}s.
-  </p>
-  {% else %}
-  <p class="muted">This mention has no segment.</p>
-  {% endif %}
-</section>
-
-<section>
-  <h2>Parse output</h2>
-  <dl class="taxonomy">
-    <dt>Forms</dt><dd>
-      {% set hit = [] %}
-      {% for k, v in forms.items() %}{% if v %}{{ hit.append(k) or '' }}{% endif %}{% endfor %}
-      {{ hit|join(', ') if hit else 'none' }}
-    </dd>
-    <dt>Reference</dt><dd>
-      deictic: {{ reference.get('is_deictic', false) }},
-      attach-to-previous: {{ reference.get('attach_to_previous', false) }}
-    </dd>
-    <dt>Count</dt><dd>{{ m.count if m.count is not none else '-' }}</dd>
-    <dt>Hedging</dt><dd>{{ m.hedging_text or '-' }}</dd>
-    <dt>Extraction confidence</dt>
-    <dd>{% if m.extraction_confidence is not none %}{{ '%.2f'|format(m.extraction_confidence) }}{% else %}-{% endif %}</dd>
-    <dt>Notes</dt><dd>{{ m.notes or '-' }}</dd>
-  </dl>
-</section>
-
-<section>
   <h2>Candidates</h2>
   {% if not candidates %}
   <p class="muted">No candidates - the resolver found nothing to identify.</p>
@@ -129,6 +95,31 @@
   {% endif %}
 </section>
 
+<section>
+  <h2>Parse output</h2>
+  {% if segment %}
+  <p class="muted">Segment {{ '%.0f'|format(segment.start_s or 0) }}s -
+    {{ '%.0f'|format(segment.end_s or 0) }}s in
+    {{ segment.location_name or 'an unnamed location' }}.</p>
+  {% endif %}
+  <dl class="taxonomy">
+    <dt>Forms</dt><dd>
+      {% set hit = [] %}
+      {% for k, v in forms.items() %}{% if v %}{{ hit.append(k) or '' }}{% endif %}{% endfor %}
+      {{ hit|join(', ') if hit else 'none' }}
+    </dd>
+    <dt>Reference</dt><dd>
+      deictic: {{ reference.get('is_deictic', false) }},
+      attach-to-previous: {{ reference.get('attach_to_previous', false) }}
+    </dd>
+    <dt>Count</dt><dd>{{ m.count if m.count is not none else '-' }}</dd>
+    <dt>Hedging</dt><dd>{{ m.hedging_text or '-' }}</dd>
+    <dt>Extraction confidence</dt>
+    <dd>{% if m.extraction_confidence is not none %}{{ '%.2f'|format(m.extraction_confidence) }}{% else %}-{% endif %}</dd>
+    <dt>Notes</dt><dd>{{ m.notes or '-' }}</dd>
+  </dl>
+</section>
+
 {% if observation %}
 <section>
   <h2>Edit observation</h2>
@@ -163,42 +154,22 @@
   </form>
 </section>
 
-<section>
-  <h2>Change identity</h2>
-  <p class="muted">
-    Use this when none of the candidates above is right. Either pick an
-    existing plant or type a new identity - if you do both, the picked plant
-    wins.
-  </p>
-  <form method="post" action="/observations/{{ obs_id }}/reattribute"
-        class="obs-edit">
-    <label>Pick an existing plant
-      <select name="plant_id">
-        <option value="">- new identity below -</option>
-        {% for p in plant_options %}
-        <option value="{{ p.id }}">{{ p.label }}</option>
-        {% endfor %}
-      </select>
-    </label>
-    <label>Genus <input type="text" name="genus"></label>
-    <label>Species <input type="text" name="species"></label>
-    <label>Cultivar <input type="text" name="cultivar"></label>
-    <label>Common name <input type="text" name="common_name"></label>
-    <button type="submit">Change identity</button>
-  </form>
-</section>
-
 {% if plant %}
-<section>
-  <h2>Edit this plant's identity</h2>
-  <p class="muted">
-    Correct or add detail to <strong>{{ plant.genus }}
-    {{ plant.species or '' }}</strong> itself - a species onto a genus-only
-    ID, a cultivar name, provenance notes. This edits the plant; it does not
-    move the observation. (To move it to a different plant, use "Change
-    identity" above.)
+<section class="identity-section">
+  <h2>Identity</h2>
+  <p class="identity-now">
+    <span class="sci-name">{{ plant.genus }} {{ plant.species or '' }}</span>
+    {% if plant.common_name %}<span class="muted">({{ plant.common_name }})</span>{% endif %}
   </p>
-  <form method="post" action="/plants/{{ plant.id }}/edit" class="obs-edit">
+
+  <details class="identity-edit">
+    <summary>Edit this plant's identity</summary>
+    <p class="muted">
+      Correct or add detail to this plant - a species onto a genus-only ID, a
+      cultivar name, the family, provenance notes. This edits the plant; it
+      does not move the observation.
+    </p>
+    <form method="post" action="/plants/{{ plant.id }}/edit" class="obs-edit">
     <input type="hidden" name="redirect_to" value="/mentions/{{ m.id }}{% if from_queue %}?from={{ from_queue }}{% endif %}">
     <label>Genus
       <input type="text" name="genus" value="{{ plant.genus }}" required>
@@ -222,7 +193,34 @@
                 placeholder="Condition, history, where it came from...">{{ plant.notes or '' }}</textarea>
     </label>
     <button type="submit">Save plant identity</button>
-  </form>
+    </form>
+  </details>
+
+  {% if obs_id %}
+  <details class="identity-edit">
+    <summary>Change to a different plant</summary>
+    <p class="muted">
+      Use this when none of the candidates above is right. Pick an existing
+      plant, or type a new identity - if you do both, the picked plant wins.
+    </p>
+    <form method="post" action="/observations/{{ obs_id }}/reattribute"
+          class="obs-edit">
+      <label>Pick an existing plant
+        <select name="plant_id">
+          <option value="">- new identity below -</option>
+          {% for p in plant_options %}
+          <option value="{{ p.id }}">{{ p.label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Genus <input type="text" name="genus"></label>
+      <label>Species <input type="text" name="species"></label>
+      <label>Cultivar <input type="text" name="cultivar"></label>
+      <label>Common name <input type="text" name="common_name"></label>
+      <button type="submit">Change identity</button>
+    </form>
+  </details>
+  {% endif %}
 </section>
 {% endif %}
 {% endif %}

@@ -763,6 +763,22 @@ table.zones a:hover { color: var(--bloom); }
   gap: 1rem;
 }
 
+/* Mention page identity section - the current identity, then collapsible
+   edit forms. */
+.identity-now {
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+  color: var(--moss);
+  margin: 0 0 0.75rem;
+}
+.identity-edit { margin: 0.5rem 0; }
+.identity-edit summary {
+  cursor: pointer;
+  font-size: 0.9rem;
+  color: var(--jade);
+}
+.identity-edit summary:hover { color: var(--bloom); }
+
 /* Diversity drill-down pages */
 .diversity-group { margin: 1.5rem 0; }
 .diversity-group.is-missing { opacity: 0.5; }

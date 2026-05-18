@@ -296,6 +296,7 @@ async def edit_observation(
     identification_confidence: str | None = Form(default=None),
     timestamp_s: str | None = Form(default=None),
     notes: str | None = Form(default=None),
+    redirect_to: str | None = Form(default=None),
 ) -> RedirectResponse:
     """Edit an observation's own fields (T-23, REQ-013/018/030).
 
@@ -347,6 +348,8 @@ async def edit_observation(
     finally:
         conn.close()
 
+    if redirect_to:
+        return RedirectResponse(url=redirect_to, status_code=303)
     if mention_id is not None:
         return RedirectResponse(url=f"/mentions/{mention_id}", status_code=303)
     return RedirectResponse(url="/", status_code=303)
