@@ -2,6 +2,32 @@
 {% block title %}Add a plant - garden-inventory{% endblock %}
 {% block content %}
 <h1>Add a plant</h1>
+{% if near %}
+<p class="muted">
+  Adding a plant seen near another one already recorded - it joins the same
+  video. Slide to the frame where the new plant appears, then give its name
+  and add it.
+</p>
+
+{# T-29a: a plant added next to an existing observation - the frame from the
+   neighbour's video, nudgeable to where the new plant actually appears. #}
+<section>
+  <h2>Video frame</h2>
+  <div class="frame-wrap">
+    <img id="frame-img" class="frame-img"
+         src="/frames/{{ near.run_id }}/{{ (near.timestamp_s * 1000)|round|int }}"
+         alt="frame at {{ '%.1f'|format(near.timestamp_s) }}s">
+  </div>
+  <div class="frame-nudge">
+    <label for="nudge-slider">Frame</label>
+    <input type="range" id="nudge-slider"
+           min="{{ [near.timestamp_s - 5, 0]|max }}"
+           max="{{ near.timestamp_s + 5 }}"
+           step="0.25" value="{{ near.timestamp_s }}">
+    <span class="nudge-readout" id="nudge-readout">{{ '%.2f'|format(near.timestamp_s) }}s</span>
+  </div>
+</section>
+{% else %}
 <p class="muted">
   Record a plant the ingest missed. Upload a photo to identify it with
   PlantNet, or just type the name.
@@ -37,6 +63,7 @@
   </ul>
   {% endif %}
 </section>
+{% endif %}
 
 {# Step 2 - confirm the identity and zone, create the observation. #}
 <section>
@@ -45,11 +72,18 @@
     {% if photo_token %}
     <input type="hidden" name="photo_token" value="{{ photo_token }}">
     {% endif %}
+    {% if near %}
+    <input type="hidden" name="run_id" value="{{ near.run_id }}">
+    <input type="hidden" name="timestamp_s" id="nudge-ts"
+           value="{{ near.timestamp_s }}">
+    {% endif %}
     <label>Zone
       <select name="location_id" required>
-        <option value="" selected disabled>Choose a zone...</option>
+        <option value="" {% if not near %}selected {% endif %}disabled>Choose a zone...</option>
         {% for z in zones %}
-        <option value="{{ z.id }}">{{ z.name }}</option>
+        <option value="{{ z.id }}"
+          {% if near and z.id == near.location_id %}selected{% endif %}>
+          {{ z.name }}</option>
         {% endfor %}
       </select>
     </label>
@@ -91,5 +125,22 @@
     b.disabled = true;
     b.textContent = "Adding...";
   });
+
+  // T-29a: the frame-nudge slider re-points the frame image and writes the
+  // chosen timestamp into the form's hidden field.
+  (function () {
+    var slider = document.getElementById("nudge-slider");
+    if (!slider) return;
+    var img = document.getElementById("frame-img");
+    var readout = document.getElementById("nudge-readout");
+    var tsField = document.getElementById("nudge-ts");
+    var runId = "{{ near.run_id if near else '' }}";
+    slider.addEventListener("input", function () {
+      var ts = parseFloat(slider.value);
+      readout.textContent = ts.toFixed(2) + "s";
+      tsField.value = ts;
+      img.src = "/frames/" + runId + "/" + Math.round(ts * 1000);
+    });
+  })();
 </script>
 {% endblock %}

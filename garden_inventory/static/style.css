@@ -679,7 +679,9 @@ table.zones a:hover { color: var(--bloom); }
    whitespace next to the short taxonomy list. */
 .identity-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  /* The identity facts are a narrow list; give the gallery the larger
+     share so the photos are not squeezed into a thin column. */
+  grid-template-columns: minmax(14rem, 22rem) minmax(0, 2fr);
   gap: 1.5rem;
   align-items: start;
 }
@@ -690,8 +692,10 @@ table.zones a:hover { color: var(--bloom); }
 }
 .plant-gallery {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
-  gap: 0.5rem;
+  /* Fixed-max columns so a single photo is a sensible tile, not a
+     full-width band; several photos pack neatly. */
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 16rem));
+  gap: 0.6rem;
   align-content: flex-start;
 }
 .gallery-frame {
@@ -852,8 +856,10 @@ table.zones a:hover { color: var(--bloom); }
 .walk-ident { margin: 0; display: flex; flex-direction: column; gap: 0.1rem; }
 .walk-ident .sci-name { font-size: 1.3rem; text-decoration: none; }
 .walk-ident .walk-common { font-size: 0.95rem; }
+.walk-head-links { display: flex; flex-wrap: wrap; gap: 0.3rem 0.9rem; }
 .walk-edit { font-size: 0.9rem; color: var(--jade); text-decoration: none; white-space: nowrap; }
 .walk-edit:hover { text-decoration: underline; }
+.frame-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 /* Facts in a fixed 3-column grid - a compact block whether or not a
    cultivar is present, rather than stretching across the whole panel. */
 .walk-facts {

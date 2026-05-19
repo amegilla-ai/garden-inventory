@@ -60,9 +60,12 @@
     {% endif %}
 
     {% if obs_id and ts_ms is not none %}
-    <p>
+    <p class="frame-actions">
       <a class="cta" href="/observations/{{ obs_id }}/placement">
         Redraw box / Re-run PlantNet
+      </a>
+      <a class="cta" href="/manual-add?near_obs={{ obs_id }}">
+        Add a plant seen near here
       </a>
     </p>
     {% endif %}

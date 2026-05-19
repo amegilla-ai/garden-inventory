@@ -69,16 +69,52 @@ def _zones(conn) -> list[dict]:
     ]
 
 
+def _neighbour(conn, obs_id: int) -> dict | None:
+    """The run, zone, and frame timestamp of an existing observation, to
+    anchor a "add a plant near here" form (T-29a). None if not found or it
+    has no usable timestamp.
+
+    The frame timestamp prefers the placement (a nudged frame) over the
+    observation's own, matching how frames are shown elsewhere.
+    """
+    row = conn.execute(
+        "SELECT o.run_id, o.location_id, "
+        "COALESCE(pl.timestamp_s, o.timestamp_s) AS ts "
+        "FROM plant_observations o "
+        "LEFT JOIN placements pl ON pl.mention_id = o.mention_id "
+        "WHERE o.id = ?",
+        (obs_id,),
+    ).fetchone()
+    if row is None or row["ts"] is None or row["location_id"] is None:
+        return None
+    return {"run_id": row["run_id"], "location_id": row["location_id"],
+            "timestamp_s": row["ts"]}
+
+
 @router.get("/manual-add", response_class=HTMLResponse, name="manual_add_form")
-def manual_add_form(request: Request) -> HTMLResponse:
-    """The manual-add form: pick a zone, upload a photo, give a name."""
+def manual_add_form(
+    request: Request, near_obs: int | None = None
+) -> HTMLResponse:
+    """The manual-add form.
+
+    Plain mode: pick a zone, upload a photo, give a name. With `?near_obs={id}`
+    the form is anchored to an existing observation (T-29a) - its run, zone,
+    and a video frame the user can nudge - so the new plant lands in the right
+    video next to a plant already recorded.
+    """
     conn = connect(get_settings().db_path)
     try:
         zones = _zones(conn)
+        near = _neighbour(conn, near_obs) if near_obs is not None else None
     finally:
         conn.close()
+    if near_obs is not None and near is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"observation {near_obs} has no video frame to anchor to",
+        )
     return render(request, "manual_add.html", zones=zones, candidates=None,
-                  photo_token=None)
+                  photo_token=None, near=near)
 
 
 @router.post("/manual-add/identify", response_class=HTMLResponse,
@@ -115,7 +151,7 @@ async def manual_add_identify(
         conn.close()
     return render(request, "manual_add.html", zones=zones,
                   candidates=candidates, photo_token=token + suffix,
-                  identify_error=error)
+                  identify_error=error, near=None)
 
 
 @router.post("/manual-add", name="manual_add")
@@ -127,15 +163,27 @@ async def manual_add(
     common_name: str | None = Form(default=None),
     count: int = Form(default=1),
     photo_token: str | None = Form(default=None),
+    run_id: int | None = Form(default=None),
+    timestamp_s: float | None = Form(default=None),
 ) -> RedirectResponse:
-    """Create the manual observation - in `location_id`, on the sentinel run,
-    `source='manual'`, `status='auto_confirm'`. Moves the staged photo to its
-    permanent name and recomputes the zone."""
+    """Create the manual observation, `source='manual'`,
+    `status='auto_confirm'`.
+
+    Two modes:
+    - Plain: on the shared sentinel run; an optional uploaded photo becomes
+      the frame.
+    - Video-anchored (T-29a): when `run_id` + `timestamp_s` are given, the
+      observation sits on that real run at that timestamp, so its frame is
+      the video frame and it behaves like a real mention.
+    """
     genus = (genus or "").strip()
     if not genus:
         raise HTTPException(status_code=422, detail="genus is required")
     if count < 1:
         raise HTTPException(status_code=422, detail="count must be at least 1")
+    if timestamp_s is not None and timestamp_s < 0:
+        raise HTTPException(status_code=422,
+                            detail="timestamp_s must be >= 0")
 
     settings = get_settings()
     conn = connect(settings.db_path)
@@ -145,7 +193,17 @@ async def manual_add(
         ).fetchone() is None:
             raise HTTPException(status_code=404,
                                 detail=f"no location {location_id}")
-        run_id = _manual_run_id(conn)
+        # Video-anchored add (T-29a): use the given real run and timestamp.
+        # Otherwise the shared sentinel run carries the observation.
+        video_anchored = run_id is not None and timestamp_s is not None
+        if video_anchored:
+            if conn.execute(
+                "SELECT 1 FROM runs WHERE id = ?", (run_id,)
+            ).fetchone() is None:
+                raise HTTPException(status_code=404,
+                                    detail=f"no run {run_id}")
+        else:
+            run_id = _manual_run_id(conn)
         plant_id = _get_or_create_enriched(
             conn, genus,
             (species or "").strip() or None,
@@ -154,10 +212,11 @@ async def manual_add(
         )
         cur = conn.execute(
             "INSERT INTO plant_observations(run_id, plant_id, location_id, "
-            "count, source, status, identification_confidence, created_at) "
-            "VALUES (?, ?, ?, ?, 'manual', 'auto_confirm', 1.0, "
-            "datetime('now'))",
-            (run_id, plant_id, location_id, count),
+            "count, timestamp_s, source, status, identification_confidence, "
+            "created_at) VALUES (?, ?, ?, ?, ?, 'manual', 'auto_confirm', "
+            "1.0, datetime('now'))",
+            (run_id, plant_id, location_id, count,
+             timestamp_s if video_anchored else None),
         )
         obs_id = cur.lastrowid
 

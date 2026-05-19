@@ -36,9 +36,12 @@
         {% if current.common_name %}
         <span class="walk-common muted">{{ current.common_name }}</span>{% endif %}
       </p>
-      {% if current.mention_id is not none %}
-      <a class="walk-edit" href="/mentions/{{ current.mention_id }}">Edit observation</a>
-      {% endif %}
+      <span class="walk-head-links">
+        {% if current.mention_id is not none %}
+        <a class="walk-edit" href="/mentions/{{ current.mention_id }}">Edit observation</a>
+        {% endif %}
+        <a class="walk-edit" href="/manual-add?near_obs={{ current.obs_id }}">Add a plant near here</a>
+      </span>
     </div>
 
     <dl class="walk-facts">

@@ -534,6 +534,29 @@ needs an httpx client + dir paths) and a click `main()`. This task adds a pure
 - **Acceptance:** add a manual observation - it appears in the chosen zone,
   `source='manual'`, and `recompute_inventory` runs. `tests/test_manual_add.py`.
 
+### T-29a - Add a plant from a video frame, anchored to a neighbour [REQ-013, REQ-030]
+> Added 2026-05-19. T-29 dropped the free run+scrub video-position picker as
+> not worth the UI. This is the narrower form that earns its place: add a
+> plant *near an existing observation*. The neighbour fixes the run with no
+> ambiguity (each observation belongs to one run), so a plant the parser
+> missed can be recovered into the right video without a run picker.
+- An "Add a plant seen near here" link on the mention page (T-22c) and the
+  zone walk card (T-59). It carries the neighbour observation's `run_id`,
+  `location_id`, and `timestamp_s`.
+- `GET /manual-add?near_obs={id}` - the manual-add form pre-anchored to that
+  neighbour: the neighbour's run, zone, and frame. The frame shows with the
+  T-27c +/-5s nudge slider so the user lands on the new plant.
+- `POST /manual-add` accepts optional `run_id` + `timestamp_s`. When given,
+  the observation gets that real `run_id`, the `timestamp_s`, the zone (the
+  passed `location_id`), and a frame extracted at that timestamp - it behaves
+  like a real mention. When absent, the existing sentinel-run photo flow is
+  unchanged.
+- `source='manual'`, `status='auto_confirm'`, no `mention_id`. Runs
+  `recompute_inventory`.
+- **Acceptance:** from an observation in run R, add a plant near it; the new
+  observation has `run_id=R`, a timestamp within the nudge range, the same
+  zone, and a viewable frame. `tests/test_manual_add.py`.
+
 ---
 
 ## Phase 3 - Render + compile pipelines  [DROPPED 2026-05-17]
