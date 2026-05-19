@@ -135,6 +135,31 @@ def location_detail(
     )
 
 
+def _collapse_repeats(obs: list) -> list:
+    """Drop full-survey repeats from a zone's observation list.
+
+    A repeat is a `full_survey` re-count of a plant an earlier run already
+    recorded in the zone. When a plant has any full-survey observation, keep
+    only its most recent one (by run `completed_at`) and drop the rest.
+    `add_or_update` observations are additive - each is a distinct individual -
+    so a plant with only `add_or_update` observations keeps all of them.
+
+    Input order is preserved for the kept rows.
+    """
+    by_plant: dict[int, list] = {}
+    for o in obs:
+        by_plant.setdefault(o["plant_id"], []).append(o)
+
+    keep_ids: set[int] = set()
+    for group in by_plant.values():
+        if any(o["run_mode"] == "full_survey" for o in group):
+            latest = max(group, key=lambda o: (o["completed_at"] or "", o["id"]))
+            keep_ids.add(latest["id"])
+        else:
+            keep_ids.update(o["id"] for o in group)
+    return [o for o in obs if o["id"] in keep_ids]
+
+
 @router.get("/locations/{location_id}/walk", response_class=HTMLResponse,
             name="zone_walk")
 def zone_walk(
@@ -142,9 +167,14 @@ def zone_walk(
 ) -> HTMLResponse:
     """Step through a zone's observations one at a time (T-59).
 
-    A review flip-through, in video-time order, of every live observation in
-    the zone - confirmed, needs-review, unknown alike. `i` is the 0-based
+    A review flip-through, in video-time order, of the zone's live
+    observations - confirmed, needs-review, unknown alike. `i` is the 0-based
     index; the card links to `/mentions/{id}` for actual editing.
+
+    Repeats are collapsed: when a `full_survey` run re-counts a plant an
+    earlier run already recorded in this zone, the plant appears once, via its
+    most recent observation. `add_or_update` observations are additive (each a
+    distinct individual) and are kept.
     """
     conn = connect(get_settings().db_path)
     try:
@@ -157,9 +187,12 @@ def zone_walk(
             """
             SELECT o.id, o.mention_id, o.run_id, o.timestamp_s, o.count,
                    o.status, p.id AS plant_id, p.genus, p.species, p.cultivar,
-                   p.common_name
+                   p.common_name, p.family, r.mode AS run_mode, r.completed_at,
+                   pl.timestamp_s AS frame_timestamp_s
             FROM plant_observations o
             JOIN plants p ON p.id = o.plant_id
+            JOIN runs r ON r.id = o.run_id
+            LEFT JOIN placements pl ON pl.mention_id = o.mention_id
             WHERE o.location_id = ? AND o.status != 'superseded'
             ORDER BY o.timestamp_s IS NULL, o.timestamp_s, o.id
             """,
@@ -167,6 +200,8 @@ def zone_walk(
         ).fetchall()
     finally:
         conn.close()
+
+    obs = _collapse_repeats(obs)
 
     total = len(obs)
     if total == 0:
@@ -186,18 +221,25 @@ def zone_walk(
     ]
     r = obs[i]
     plant = _plant(r)
+    # The displayed frame follows the placement timestamp once a nudge (T-27c)
+    # has moved it; otherwise the observation's own timestamp.
+    frame_ts = (r["frame_timestamp_s"]
+                if r["frame_timestamp_s"] is not None else r["timestamp_s"])
     current = {
         "obs_id": r["id"],
         "mention_id": r["mention_id"],
         "run_id": r["run_id"],
-        "timestamp_s": r["timestamp_s"],
-        "ts_ms": int(round(r["timestamp_s"] * 1000))
-                 if r["timestamp_s"] is not None else None,
+        "timestamp_s": frame_ts,
+        "ts_ms": int(round(frame_ts * 1000)) if frame_ts is not None else None,
         "count": r["count"],
         "status": r["status"],
         "plant_id": r["plant_id"],
         "display_name": plant.display_name,
         "common_name": r["common_name"],
+        "family": r["family"],
+        "genus": r["genus"],
+        "species": r["species"],
+        "cultivar": r["cultivar"],
     }
     return render(
         request, "zone_walk.html",
@@ -426,15 +468,19 @@ def plant_detail(
         # Every observation, chronological (oldest first). `mention_id` lets
         # each row link to the mention detail page - the frame + bbox +
         # candidate evidence behind that observation.
+        # timestamp_s is the frame timestamp - a nudged placement (T-27c)
+        # overrides the observation's own via COALESCE.
         observations = conn.execute(
             """
-            SELECT o.id, o.mention_id, o.run_id, o.count, o.timestamp_s,
+            SELECT o.id, o.mention_id, o.run_id, o.count,
+                   COALESCE(pl.timestamp_s, o.timestamp_s) AS timestamp_s,
                    o.status, o.notes, o.identification_confidence,
                    o.created_at, o.location_id, l.name AS location_name,
                    r.mode AS run_mode
             FROM plant_observations o
             LEFT JOIN locations l ON l.id = o.location_id
             LEFT JOIN runs r ON r.id = o.run_id
+            LEFT JOIN placements pl ON pl.mention_id = o.mention_id
             WHERE o.plant_id = ? AND o.status != 'superseded'
             ORDER BY o.created_at, o.id
             """,
@@ -581,6 +627,7 @@ async def plant_edit(
 async def observation_move_zone(
     obs_id: int,
     location_id: int = Form(...),
+    redirect_to: str | None = Form(default=None),
 ) -> RedirectResponse:
     """Move one observation to a different existing zone (REQ-007, REQ-013).
 
@@ -631,4 +678,6 @@ async def observation_move_zone(
     finally:
         conn.close()
 
-    return RedirectResponse(f"/plants/{plant_id}", status_code=303)
+    # Default back to the plant page; the mention editor passes its own URL.
+    return RedirectResponse(redirect_to or f"/plants/{plant_id}",
+                            status_code=303)

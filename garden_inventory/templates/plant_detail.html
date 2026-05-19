@@ -8,10 +8,16 @@
   {% if next_id %}<a id="next-plant" href="/plants/{{ next_id }}{{ locq }}">Next &rarr;</a>{% endif %}
 </nav>
 
+<p class="page-kind">Plant</p>
 <h1>
   <span class="sci-name">{{ display_name }}</span>
   {% if plant.common_name %}<span class="muted">({{ plant.common_name }})</span>{% endif %}
 </h1>
+<p class="muted page-explainer">
+  This page is the shared record for one type of plant - it represents every
+  plant of this type in the collection, across every video. Editing its name
+  or details here changes it for all of them.
+</p>
 
 {% set framed = observations | selectattr('timestamp_s', 'ne', None) | list %}
 <section class="identity-row">
@@ -180,7 +186,8 @@
   </table>
 
   <form id="bulk-reattribute" method="post"
-        action="/observations/bulk-reattribute" class="bulk-reattribute">
+        action="/observations/bulk-reattribute" class="bulk-reattribute"
+        onsubmit="return bulkReattributeHasTick(this);">
     <input type="hidden" name="redirect_to" value="/plants/{{ plant.id }}">
     <h3>Move ticked observations to another plant</h3>
     <p class="muted">The ticked rows were recorded as this plant but are
@@ -218,6 +225,17 @@
 {% endif %}
 
 <script>
+  // Bulk re-attribute: block submit when no observation row is ticked,
+  // otherwise the form posts an empty obs_ids list and the server 422s.
+  function bulkReattributeHasTick(form) {
+    var ticked = form.querySelectorAll('input[name="obs_ids"]:checked');
+    if (ticked.length === 0) {
+      alert("Tick at least one observation row to move first.");
+      return false;
+    }
+    return true;
+  }
+
   // Keyboard nav: [ previous plant, ] next plant.
   document.addEventListener("keydown", function (e) {
     if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;

@@ -66,15 +66,19 @@ def glance(request: Request, sort: str = "location") -> HTMLResponse:
     conn = connect(get_settings().db_path)
     try:
         rows = []
+        # The frame timestamp follows the placement once a nudge (T-27c) has
+        # moved it; COALESCE falls back to the observation's own timestamp.
         for r in conn.execute(
             f"""
-            SELECT o.id, o.run_id, o.mention_id, o.plant_id, o.timestamp_s,
+            SELECT o.id, o.run_id, o.mention_id, o.plant_id,
+                   COALESCE(pl.timestamp_s, o.timestamp_s) AS timestamp_s,
                    o.count, o.identification_confidence,
                    p.genus, p.species, p.cultivar, p.common_name,
                    l.name AS location_name
             FROM plant_observations o
             JOIN plants p ON p.id = o.plant_id
             LEFT JOIN locations l ON l.id = o.location_id
+            LEFT JOIN placements pl ON pl.mention_id = o.mention_id
             WHERE o.status = 'auto_confirm'
             ORDER BY {order}
             """
@@ -709,15 +713,19 @@ def _queue_cards(conn, status: str) -> list[dict]:
     `mention_id`; ordinal 1 is the top candidate.
     """
     cards = []
+    # COALESCE: a nudged placement timestamp (T-27c) overrides the
+    # observation's own; otherwise the observation timestamp stands.
     for o in conn.execute(
         """
-        SELECT o.id, o.run_id, o.mention_id, o.timestamp_s, o.count,
-               o.identification_confidence,
+        SELECT o.id, o.run_id, o.mention_id,
+               COALESCE(pl.timestamp_s, o.timestamp_s) AS timestamp_s,
+               o.count, o.identification_confidence,
                m.spoken_text,
                l.name AS location_name
         FROM plant_observations o
         LEFT JOIN mentions m ON m.id = o.mention_id
         LEFT JOIN locations l ON l.id = o.location_id
+        LEFT JOIN placements pl ON pl.mention_id = o.mention_id
         WHERE o.status = ?
         ORDER BY l.name, o.timestamp_s, o.id
         """,
@@ -963,6 +971,41 @@ async def redraw_bbox(
     return RedirectResponse(f"/mentions/{pl['mention_id']}", status_code=303)
 
 
+# --- T-27c: nudge a mention's frame (REQ-013/030/037) ---
+
+
+@router.post("/observations/{obs_id}/nudge-frame", name="nudge_frame")
+async def nudge_frame(
+    obs_id: int,
+    timestamp_s: float = Form(...),
+) -> RedirectResponse:
+    """Move the placement's frame timestamp to `timestamp_s` (T-27c).
+
+    Corrects *which frame* the mention shows when the camera reached the plant
+    a moment after it was named. Only `placements.timestamp_s` changes - the
+    bbox and `source` are left alone, and `mentions.video_ts_s` (the spoken
+    time) is not touched. No PlantNet re-run - this is a frame fix, not an
+    identity change.
+    """
+    if timestamp_s < 0:
+        raise HTTPException(status_code=422, detail="timestamp_s must be >= 0")
+    conn = connect(get_settings().db_path)
+    try:
+        pl = _observation_placement(conn, obs_id)
+        if pl is None:
+            raise HTTPException(status_code=404, detail=f"no observation {obs_id}")
+        conn.execute(
+            "UPDATE placements SET timestamp_s = ?, "
+            "updated_at = datetime('now') WHERE mention_id = ?",
+            (timestamp_s, pl["mention_id"]),
+        )
+        conn.commit()
+        mention_id = pl["mention_id"]
+    finally:
+        conn.close()
+    return RedirectResponse(f"/mentions/{mention_id}", status_code=303)
+
+
 # --- T-22c: mention detail page (REQ-037, REQ-005, REQ-013) ---
 
 # Which observation statuses each queue context holds, for prev/next nav.
@@ -1049,17 +1092,18 @@ def mention_detail(
         # field values populate the edit form.
         obs_row = conn.execute(
             "SELECT id, plant_id, status, count, extraction_confidence, "
-            "identification_confidence, timestamp_s, notes "
+            "identification_confidence, timestamp_s, notes, location_id "
             "FROM plant_observations WHERE mention_id = ?",
             (mention_id,),
         ).fetchone()
 
-        # The plant behind this observation, for the identity edit form.
+        # The plant behind this observation - shown read-only on the page;
+        # editing the plant happens on the plant page.
         plant = None
         if obs_row is not None and obs_row["plant_id"] is not None:
             plant = conn.execute(
-                "SELECT id, genus, species, cultivar, common_name, notes "
-                "FROM plants WHERE id = ?",
+                "SELECT id, genus, species, cultivar, common_name, family, "
+                "notes FROM plants WHERE id = ?",
                 (obs_row["plant_id"],),
             ).fetchone()
 
@@ -1181,6 +1225,15 @@ def mention_detail(
             ).fetchall()
         ]
 
+        # Existing zones for the move-zone picker - re-points this one
+        # observation if the locate stage put it in the wrong zone.
+        zone_options = [
+            {"id": z["id"], "name": z["name"]}
+            for z in conn.execute(
+                "SELECT id, name FROM locations ORDER BY name"
+            ).fetchall()
+        ]
+
         # Prev/next within the queue context.
         prev_id = next_id = None
         position = None
@@ -1204,6 +1257,15 @@ def mention_detail(
             "source": placement["source"],
         }
 
+    # The displayed frame is the placement's timestamp once set (a nudge moves
+    # it off the spoken time), otherwise the mention's spoken time.
+    frame_ts_s = None
+    if placement and placement["timestamp_s"] is not None:
+        frame_ts_s = placement["timestamp_s"]
+    elif m["video_ts_s"] is not None:
+        frame_ts_s = m["video_ts_s"]
+    ts_ms = int(round(frame_ts_s * 1000)) if frame_ts_s is not None else None
+
     return render(
         request, "mention_detail.html",
         m=m,
@@ -1215,8 +1277,10 @@ def mention_detail(
         observation=obs_row,
         plant=plant,
         plant_options=plant_options,
+        zone_options=zone_options,
         bbox=bbox,
-        ts_ms=int(round(m["video_ts_s"] * 1000)) if m["video_ts_s"] is not None else None,
+        ts_ms=ts_ms,
+        frame_ts_s=frame_ts_s,
         segment=segment,
         cluster=cluster,
         plantnet_raw=plantnet_raw,

@@ -39,6 +39,34 @@ These four words are used precisely throughout the app.
 A mention is what you *said*; an observation is what the app *concluded*; the
 plant and zone are what the observation points at.
 
+### Editing a plant vs editing an observation
+
+This distinction matters whenever you correct something, so it is worth being
+clear about.
+
+- An **observation** is one sighting - the plant seen in one spot in one
+  video. Its editable fields are its **count**, its **zone**, and which
+  **plant** it is identified as. Editing an observation changes only that one
+  sighting.
+- A **plant** is the shared taxon record - its **family, genus, species,
+  cultivar, common name, and notes**. Editing a plant changes it *everywhere*:
+  every observation across every video that points at that plant.
+
+So:
+
+- Wrong count, or recorded in the wrong zone? Edit the **observation** (on its
+  mention page).
+- The plant's name is incomplete or wrong - a missing species, the wrong
+  family? Edit the **plant**, on its plant page (`/plants/{id}`). The mention
+  page links through to it; it does not edit the plant itself.
+- This sighting is actually a different plant entirely? That is re-attribution
+  - "This is actually a different plant" on the mention page moves the one
+  observation to another plant, without touching either plant's details.
+
+The rule of thumb: the mention/observation page edits the *sighting*; the
+plant page edits the *plant*. To fold two duplicate plant records into one,
+see "Merge two plants into one" below.
+
 ### The three review tiers
 
 Every observation lands in one of three queues, by how sure the resolver is:
@@ -196,6 +224,33 @@ If you uploaded a photo it becomes the new observation's thumbnail.
 
 On a zone page, use the rename control. Pipeline-named zones often need
 tidying ("zone 3" -> "Front Bed").
+
+### Merge two plants into one
+
+Sometimes the same plant ends up as two separate plant records - for example
+the resolver recorded one walkthrough's mentions as `Citrus` (genus only) and
+another's as `Citrus australasica`, so the master plant table shows two rows
+for what is really one plant. To merge them, move every observation off one
+record onto the other, then correct the surviving record's details.
+
+1. Decide which record is the **keeper** - usually the one with the more
+   complete or correct name.
+2. Open the **other** record's plant page (`/plants/{id}` - the one you want
+   to empty).
+3. In its observation table, tick every row. (If you submit with nothing
+   ticked, the app warns you and does nothing.)
+4. Under **Move ticked observations to another plant**, choose the keeper from
+   the **Move to** list and press **Move ticked observations**. Every ticked
+   observation is re-pointed to the keeper and its counts move with it.
+5. The emptied record now has zero observations. It is not deleted, but the
+   `/plants` table hides plants with no live observations, so it drops out of
+   the list on its own.
+6. Open the keeper's plant page and use **Edit this plant's identity** (also
+   available on any mention page) to fix its name, family, or notes - for
+   example adding the species onto a genus-only keeper.
+
+This is a manual merge. The app has no one-click "merge plants" button yet;
+moving the observations and editing the survivor does the same job.
 
 ### Read the dashboard
 

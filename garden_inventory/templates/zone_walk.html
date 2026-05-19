@@ -30,19 +30,33 @@
   {% endif %}
 
   <div class="walk-detail">
-    <h2 class="sci-name">{{ current.display_name }}</h2>
-    {% if current.common_name %}
-    <p class="muted">{{ current.common_name }}</p>{% endif %}
-    <dl class="walk-facts">
-      <dt>Count</dt>
-      <dd>{{ current.count if current.count is not none else '-' }}</dd>
-    </dl>
-    <p class="walk-links">
-      <a href="/plants/{{ current.plant_id }}">Plant page</a>
-      {% if current.mention_id is not none %}
-      &middot; <a href="/mentions/{{ current.mention_id }}">Edit / evidence</a>
-      {% endif %}
+    <p class="walk-obs-label">Observation {{ index + 1 }} of {{ total }}
+      in {{ location.name }}</p>
+    <p class="walk-ident">
+      <span class="ref-label">Identified as</span>
+      <span class="sci-name">{{ current.display_name }}</span>
+      {% if current.common_name %}
+      <span class="walk-common muted">{{ current.common_name }}</span>{% endif %}
     </p>
+
+    <dl class="walk-facts">
+      <div><dt>Family</dt><dd>{{ current.family or '-' }}</dd></div>
+      <div><dt>Genus</dt>
+        <dd>{% if current.genus %}<span class="sci-name">{{ current.genus }}</span>{% else %}-{% endif %}</dd></div>
+      <div><dt>Species</dt>
+        <dd>{% if current.species %}<span class="sci-name">{{ current.species }}</span>{% else %}-{% endif %}</dd></div>
+      {% if current.cultivar %}
+      <div><dt>Cultivar</dt><dd>{{ current.cultivar }}</dd></div>
+      {% endif %}
+      <div><dt>Count</dt>
+        <dd>{{ current.count if current.count is not none else '-' }}</dd></div>
+    </dl>
+
+    {% if current.mention_id is not none %}
+    <p class="walk-links">
+      <a href="/mentions/{{ current.mention_id }}">Edit this observation</a>
+    </p>
+    {% endif %}
   </div>
 </article>
 

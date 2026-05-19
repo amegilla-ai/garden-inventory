@@ -810,6 +810,11 @@ table.zones a:hover { color: var(--bloom); }
 .walk-frame {
   width: 22rem;
   max-width: 100%;
+  height: auto;
+  /* In the flex row, do not let align-items:stretch pull the image to the
+     text column's height - that distorts the frame's aspect ratio. */
+  align-self: flex-start;
+  object-fit: contain;
   border-radius: var(--radius-soft);
 }
 .walk-frame-none {
@@ -820,9 +825,25 @@ table.zones a:hover { color: var(--bloom); }
   background: var(--badge-bg);
   color: var(--whisper);
 }
-.walk-detail { flex: 1; min-width: 12rem; }
+.walk-detail { flex: 1; min-width: 18rem; }
 .walk-detail h2 { margin: 0 0 0.2rem; }
-.walk-facts { margin: 1rem 0; }
+.walk-obs-label {
+  margin: 0 0 0.5rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.walk-ident { margin: 0 0 0.1rem; display: flex; flex-direction: column; gap: 0.1rem; }
+.walk-ident .sci-name { font-size: 1.15rem; text-decoration: none; }
+.walk-ident .walk-common { font-size: 0.95rem; }
+/* Facts as a grid of label/value cells that flow to fill the panel width -
+   no lonely second column. */
+.walk-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: 0.7rem 1.5rem;
+  margin: 1rem 0;
+}
 .walk-facts dt {
   font-family: var(--font-mono);
   font-size: 0.7rem;
@@ -830,7 +851,7 @@ table.zones a:hover { color: var(--bloom); }
   text-transform: uppercase;
   color: var(--whisper);
 }
-.walk-facts dd { margin: 0 0 0.6rem; }
+.walk-facts dd { margin: 0.1rem 0 0; }
 .walk-links a { color: var(--jade); text-decoration: none; }
 
 /* The jump-to list below the walk card - multi-column so a long list
@@ -978,6 +999,139 @@ table.plants th a.sorted { color: var(--moss); font-weight: 700; }
 
 td.notes { max-width: 22rem; color: var(--muted); }
 section { margin-top: 1.5rem; }
+
+/* Mention detail - each logical section in a fine outlined box. */
+.mention-detail section,
+.mention-detail .mention-fold {
+  border: 1px solid var(--border-fine);
+  border-radius: 6px;
+  padding: 0.9rem 1.1rem;
+  margin-top: 1rem;
+}
+.mention-detail section > h2:first-child,
+.mention-detail .fold-body h3:first-child { margin-top: 0; }
+/* The move-zone form is a sibling of the obs-edit form; space them apart. */
+.mention-detail .move-zone { margin-top: 0.8rem; }
+
+/* Top row: the frame beside the quick-edit, side by side on wide screens. */
+.mention-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: flex-start;
+}
+.mention-top .frame-section { flex: 1 1 22rem; margin-top: 1rem; }
+.mention-top .quick-edit { flex: 1 1 18rem; margin-top: 1rem; }
+
+/* Plant vs Observation: a small caps label distinguishes the two on the
+   mention page - the Plant is a shared record, the Observation a sighting. */
+.ref-label {
+  display: inline-block;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.obs-explainer { margin: 0.2rem 0 0.8rem; font-size: 0.85rem; }
+
+/* Page-kind label above a page title (Plant / ...), small caps like the
+   Plant/Observation labels, so the page type is unmistakable. */
+.page-kind {
+  margin: 0 0 0.1rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.page-explainer { margin: 0.3rem 0 1.2rem; font-size: 0.9rem; max-width: 40rem; }
+
+/* Mention page title: "Observation: <id>" then the spoken text, one line -
+   the id prefix uses the same font as the h1, just not italic. */
+.obs-title .page-kind {
+  display: inline;
+  margin: 0;
+  font: inherit;
+  font-style: normal;
+  letter-spacing: normal;
+  text-transform: none;
+  color: inherit;
+}
+
+/* The plant this observation is linked to - a light-green panel, the shared
+   plant record shown read-only. The plant name links to its own page. */
+.plant-ref {
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--leaf);
+  border-radius: 6px;
+  background: rgba(74, 155, 110, 0.12);
+}
+.plant-ref-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+.plant-ref-name { font-size: 1.05rem; text-decoration: none; }
+.plant-ref-name:hover { text-decoration: underline; }
+.plant-ref-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.15rem 0.8rem;
+  margin: 0.6rem 0 0;
+  font-size: 0.9rem;
+}
+.plant-ref-facts dt { font-weight: 600; color: var(--muted); }
+.plant-ref-facts dd { margin: 0; }
+
+/* The observation's own editable fields, grouped under the Observation label. */
+.obs-fields {
+  margin-top: 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+/* Quick-edit rows: label, a compact field, and the save button inline. */
+.quick-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.7rem;
+}
+.quick-edit-row label { font-size: 0.9rem; }
+.count-input { width: 4.5rem; }
+.quick-edit .move-zone select { flex: 0 1 12rem; }
+.zone-hint { margin: 0.35rem 0 0; font-size: 0.85rem; }
+
+/* Frame nudge slider. */
+.frame-nudge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.7rem;
+}
+.frame-nudge label { font-size: 0.85rem; color: var(--muted); }
+.frame-nudge input[type="range"] { flex: 1 1 8rem; }
+.nudge-readout {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.85rem;
+  min-width: 3.5rem;
+}
+
+/* Collapsible diagnostic / tool sections below the decision. */
+.mention-fold > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--accent);
+}
+.mention-fold[open] > summary { margin-bottom: 0.6rem; }
+.fold-body { font-size: 0.95rem; }
+.fold-body h3 { margin: 1rem 0 0.4rem; font-size: 1rem; }
+.fold-points { margin: 0 0 0.9rem; padding-left: 1.2rem; }
+.fold-points li { margin: 0 0 0.4rem; }
 
 .inline-name { display: flex; gap: 0.4rem; }
 .inline-name input { flex: 1; }

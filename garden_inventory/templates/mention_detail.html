@@ -5,53 +5,160 @@
 <nav class="mention-nav">
   {% set q = ('?from=' ~ from_queue) if from_queue else '' %}
   {% if prev_id %}<a id="prev-m" href="/mentions/{{ prev_id }}{{ q }}">&larr; Prev</a>{% endif %}
-  <span class="mention-pos">
-    mention {{ m.id }}{% if position %} ({{ position[0] }} of {{ position[1] }}){% endif %}
-  </span>
+  {% if position %}<span class="mention-pos">{{ position[0] }} of {{ position[1] }}</span>{% endif %}
   {% if next_id %}<a id="next-m" href="/mentions/{{ next_id }}{{ q }}">Next &rarr;</a>{% endif %}
   {% if from_queue %}
   <a class="back-link" href="/{{ from_queue }}">back to {{ from_queue }}</a>
   {% endif %}
 </nav>
 
-<h1>"{{ m.spoken_text }}"</h1>
+<h1 class="obs-title">
+  <span class="page-kind">Observation: {{ m.id }}</span>
+  "{{ m.spoken_text }}"
+</h1>
 
-<section>
-  <h2>Frame</h2>
-  {% if ts_ms is not none %}
-  <div class="frame-wrap">
-    <img class="frame-img" src="/frames/{{ m.run_id }}/{{ ts_ms }}"
-         alt="frame at {{ '%.1f'|format(m.video_ts_s) }}s">
-    {% if bbox %}
-    <div class="bbox"
-         style="left:{{ (bbox.x * 100)|round(2) }}%;
-                top:{{ (bbox.y * 100)|round(2) }}%;
-                width:{{ (bbox.w * 100)|round(2) }}%;
-                height:{{ (bbox.h * 100)|round(2) }}%;"></div>
+<div class="mention-detail">
+
+{# --- Top row: the frame (with nudge) beside the quick edit. --- #}
+<div class="mention-top">
+
+  <section class="frame-section">
+    <h2>Frame</h2>
+    {% if ts_ms is not none %}
+    <div class="frame-wrap">
+      <img id="frame-img" class="frame-img" src="/frames/{{ m.run_id }}/{{ ts_ms }}"
+           alt="frame at {{ '%.1f'|format(frame_ts_s) }}s">
+      {% if bbox %}
+      <div class="bbox"
+           style="left:{{ (bbox.x * 100)|round(2) }}%;
+                  top:{{ (bbox.y * 100)|round(2) }}%;
+                  width:{{ (bbox.w * 100)|round(2) }}%;
+                  height:{{ (bbox.h * 100)|round(2) }}%;"></div>
+      {% endif %}
+    </div>
+    <p class="muted">
+      {% if bbox %}bounding box source: {{ bbox.source }}{% else %}no bounding box{% endif %}
+    </p>
+
+    {% if obs_id %}
+    {# Frame nudge (T-27c): the camera often reaches the plant a moment after
+       it is named - slide +/-5s to land on the right frame. #}
+    <form method="post" action="/observations/{{ obs_id }}/nudge-frame"
+          class="frame-nudge" id="nudge-form">
+      <label for="nudge-slider">Adjust frame</label>
+      <input type="range" id="nudge-slider"
+             min="{{ [frame_ts_s - 5, 0]|max }}"
+             max="{{ frame_ts_s + 5 }}"
+             step="0.25" value="{{ frame_ts_s }}">
+      <span class="nudge-readout" id="nudge-readout">{{ '%.2f'|format(frame_ts_s) }}s</span>
+      <input type="hidden" name="timestamp_s" id="nudge-ts" value="{{ frame_ts_s }}">
+      <button type="submit" id="nudge-save" disabled>Save this frame</button>
+    </form>
     {% endif %}
-  </div>
-  <p class="muted">
-    {% if bbox %}bounding box source: {{ bbox.source }}{% else %}no bounding box{% endif %}
-  </p>
-  {% else %}
-  <p class="muted">No timestamp - no frame for this mention.</p>
+    {% else %}
+    <p class="muted">No timestamp - no frame for this mention.</p>
+    {% endif %}
+
+    {% if obs_id and ts_ms is not none %}
+    <p>
+      <a class="cta" href="/observations/{{ obs_id }}/placement">
+        Redraw box &amp; re-run PlantNet
+      </a>
+    </p>
+    {% endif %}
+  </section>
+
+  {% if observation %}
+  <section class="quick-edit">
+    <h2>This observation</h2>
+    <p class="muted obs-explainer">
+      One sighting of a plant in the video. Its count and zone are edited
+      here; the plant's name and details belong to the plant record below.
+      To change the details for this individual plant or delete it, use the
+      sections at the bottom of this page.
+    </p>
+
+    {% if plant %}
+    {# The Plant this observation is currently identified as - the shared
+       species record. Shown read-only here; edited on its own page. #}
+    <div class="plant-ref">
+      <div class="plant-ref-head">
+        <span class="ref-label">Plant</span>
+        <a class="plant-ref-name" href="/plants/{{ plant.id }}">
+          <span class="sci-name">{{ plant.genus }}{% if plant.species %} {{ plant.species }}{% endif %}</span>{% if plant.cultivar %} '{{ plant.cultivar }}'{% endif %}{% if plant.common_name %}
+          <span class="muted">({{ plant.common_name }})</span>{% endif %} &rarr;
+        </a>
+      </div>
+      <dl class="plant-ref-facts">
+        <dt>Family</dt>
+        <dd>{{ plant.family or '-' }}</dd>
+        <dt>Genus</dt>
+        <dd>{% if plant.genus %}<span class="sci-name">{{ plant.genus }}</span>{% else %}-{% endif %}</dd>
+        <dt>Species</dt>
+        <dd>{% if plant.species %}<span class="sci-name">{{ plant.species }}</span>{% else %}-{% endif %}</dd>
+        <dt>Cultivar</dt>
+        <dd>{{ plant.cultivar or '-' }}</dd>
+        <dt>Common name</dt>
+        <dd>{{ plant.common_name or '-' }}</dd>
+        {% if plant.notes %}<dt>Notes</dt><dd>{{ plant.notes }}</dd>{% endif %}
+      </dl>
+    </div>
+    {% endif %}
+
+    <div class="obs-fields">
+      <span class="ref-label">Observation</span>
+      {% if obs_status %}<span class="status status-{{ obs_status }}">{{ obs_status }}</span>{% endif %}
+
+      <form method="post" action="/observations/{{ obs_id }}/edit"
+            class="quick-edit-row">
+        {# Confidence and notes are kept but not in the quick edit - the common
+           change is the count. The hidden fields preserve the stored values. #}
+        <input type="hidden" name="extraction_confidence"
+               value="{% if observation.extraction_confidence is not none %}{{ observation.extraction_confidence }}{% endif %}">
+        <input type="hidden" name="identification_confidence"
+               value="{% if observation.identification_confidence is not none %}{{ observation.identification_confidence }}{% endif %}">
+        <input type="hidden" name="timestamp_s"
+               value="{% if observation.timestamp_s is not none %}{{ observation.timestamp_s }}{% endif %}">
+        <input type="hidden" name="notes" value="{{ observation.notes or '' }}">
+        <label for="count-input">Count</label>
+        <input type="number" id="count-input" class="count-input"
+               name="count" min="0" required value="{{ observation.count }}">
+        <button type="submit">Save count</button>
+      </form>
+
+    {% set current_zone = (zone_options | selectattr('id', 'equalto', observation.location_id) | first) %}
+    <form method="post" action="/observations/{{ obs_id }}/move-zone"
+          class="quick-edit-row move-zone" id="move-zone-form">
+      <input type="hidden" name="redirect_to" value="/mentions/{{ m.id }}">
+      <label for="zone-select">Zone</label>
+      <select name="location_id" id="zone-select" aria-label="Zone"
+              data-current="{{ observation.location_id }}">
+        {% for z in zone_options %}
+        <option value="{{ z.id }}"
+          {% if z.id == observation.location_id %}selected{% endif %}>
+          {{ z.name }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" id="move-zone-btn" disabled>Move</button>
+    </form>
+    <p class="muted zone-hint">
+      In <strong>{{ current_zone.name if current_zone else 'an unknown zone' }}</strong>
+      - pick another zone above to move this observation.
+    </p>
+    </div>
+  </section>
   {% endif %}
-  {% if obs_id and ts_ms is not none %}
-  <p>
-    <a class="cta" href="/observations/{{ obs_id }}/placement">
-      Redraw box &amp; re-run PlantNet
-    </a>
-  </p>
-  {% endif %}
-</section>
+
+</div>
 
 {# Candidates and PlantNet candidates as macros so their order can
    depend on whether a redraw just produced fresh PlantNet results. #}
 {% macro plantnet_section() %}
 <section>
-  <h2>PlantNet candidates</h2>
-  <p class="muted">PlantNet's identification of the frame crop. Pick one to
-    set this observation's identity directly.</p>
+  <h2>PlantNet image matches</h2>
+  <p class="muted">What PlantNet's image recognition made of the frame crop -
+    photo evidence only, no spoken text. Pick one to set this observation's
+    identity directly.</p>
   {% for p in plantnet_raw %}
   <div class="candidate">
     <div class="candidate-head">
@@ -73,7 +180,10 @@
 {% endmacro %}
 {% macro candidates_section() %}
 <section>
-  <h2>Candidates</h2>
+  <h2>Resolver candidates</h2>
+  <p class="muted">The app's ranked best guesses - these weigh the spoken
+    words, the PlantNet image match, and what else grows in the garden
+    together. The top one is the current identity.</p>
   {% if not candidates %}
   <p class="muted">No candidates - the resolver found nothing to identify.</p>
   {% else %}
@@ -140,114 +250,23 @@
 {% if plantnet_raw and obs_id %}{{ plantnet_section() }}{% endif %}
 {% endif %}
 
-<section>
-  <h2>Parse output</h2>
-  {% if segment %}
-  <p class="muted">Segment {{ '%.0f'|format(segment.start_s or 0) }}s -
-    {{ '%.0f'|format(segment.end_s or 0) }}s in
-    {{ segment.location_name or 'an unnamed location' }}.</p>
-  {% endif %}
-  <dl class="taxonomy">
-    <dt>Forms</dt><dd>
-      {% set hit = [] %}
-      {% for k, v in forms.items() %}{% if v %}{{ hit.append(k) or '' }}{% endif %}{% endfor %}
-      {{ hit|join(', ') if hit else 'none' }}
-    </dd>
-    <dt>Reference</dt><dd>
-      deictic: {{ reference.get('is_deictic', false) }},
-      attach-to-previous: {{ reference.get('attach_to_previous', false) }}
-    </dd>
-    <dt>Count</dt><dd>{{ m.count if m.count is not none else '-' }}</dd>
-    <dt>Hedging</dt><dd>{{ m.hedging_text or '-' }}</dd>
-    <dt>Extraction confidence</dt>
-    <dd>{% if m.extraction_confidence is not none %}{{ '%.2f'|format(m.extraction_confidence) }}{% else %}-{% endif %}</dd>
-    <dt>Notes</dt><dd>{{ m.notes or '-' }}</dd>
-  </dl>
-</section>
+{# --- Below the decision: identity tools and diagnostics, collapsed. --- #}
 
-{% if observation %}
-<section>
-  <h2>Edit observation</h2>
-  <form method="post" action="/observations/{{ obs_id }}/edit" class="obs-edit">
-    <label>Count
-      <input type="number" name="count" min="0" required
-             value="{{ observation.count }}">
-    </label>
-    <label>Extraction confidence
-      <input type="number" name="extraction_confidence" step="0.01"
-             min="0" max="1"
-             value="{% if observation.extraction_confidence is not none %}{{ observation.extraction_confidence }}{% endif %}">
-    </label>
-    <label>Identification confidence
-      <input type="number" name="identification_confidence" step="0.01"
-             min="0" max="1"
-             value="{% if observation.identification_confidence is not none %}{{ observation.identification_confidence }}{% endif %}">
-    </label>
-    <label>Timestamp (s)
-      <input type="number" name="timestamp_s" step="0.001" min="0"
-             value="{% if observation.timestamp_s is not none %}{{ observation.timestamp_s }}{% endif %}">
-    </label>
-    <label>Notes
-      <textarea name="notes" rows="3" maxlength="4000">{{ observation.notes or '' }}</textarea>
-    </label>
-    <button type="submit">Save changes</button>
-  </form>
-  <form method="post" action="/observations/{{ obs_id }}/delete"
-        class="obs-delete"
-        onsubmit="return confirm('Delete this observation? It is removed from the inventory but its history is kept.');">
-    <button type="submit" class="danger">Delete observation</button>
-  </form>
-</section>
-
-{% if plant %}
-<section class="identity-section">
-  <h2>Identity</h2>
-  <p class="identity-now">
-    <span class="sci-name">{{ plant.genus }} {{ plant.species or '' }}</span>
-    {% if plant.common_name %}<span class="muted">({{ plant.common_name }})</span>{% endif %}
-  </p>
-
-  <details class="identity-edit">
-    <summary>Edit this plant's identity</summary>
-    <p class="muted">
-      Correct or add detail to this plant - a species onto a genus-only ID, a
-      cultivar name, the family, provenance notes. This edits the plant; it
-      does not move the observation.
-    </p>
-    <form method="post" action="/plants/{{ plant.id }}/edit" class="obs-edit">
-    <input type="hidden" name="redirect_to" value="/mentions/{{ m.id }}{% if from_queue %}?from={{ from_queue }}{% endif %}">
-    <label>Genus
-      <input type="text" name="genus" value="{{ plant.genus }}" required>
-    </label>
-    <label>Species
-      <input type="text" name="species" value="{{ plant.species or '' }}">
-    </label>
-    <label>Cultivar
-      <input type="text" name="cultivar" value="{{ plant.cultivar or '' }}">
-    </label>
-    <label>Common name
-      <input type="text" name="common_name"
-             value="{{ plant.common_name or '' }}">
-    </label>
-    <label>Family
-      <input type="text" name="family" value="{{ plant.family or '' }}"
-             placeholder="Botanical family">
-    </label>
-    <label>Notes
-      <textarea name="notes" rows="3"
-                placeholder="Condition, history, where it came from...">{{ plant.notes or '' }}</textarea>
-    </label>
-    <button type="submit">Save plant identity</button>
-    </form>
-  </details>
-
-  {% if obs_id %}
-  <details class="identity-edit">
-    <summary>Change to a different plant</summary>
-    <p class="muted">
-      Use this when none of the candidates above is right. Pick an existing
-      plant, or type a new identity - if you do both, the picked plant wins.
-    </p>
+{% if observation and obs_id %}
+<details class="mention-fold">
+  <summary>This is actually a different plant</summary>
+  <div class="fold-body">
+    <ul class="muted fold-points">
+      <li>If the identity of this plant is wrong you can move it to another
+        one, if that plant is already in your collection, using the dropdown
+        picker below.</li>
+      <li>To correct the name or other details of the plant it is already
+        linked to (a species onto a genus-only name, a cultivar, the family),
+        open the
+        {% if plant %}<a href="/plants/{{ plant.id }}">plant page</a>{% else %}plant page{% endif %}
+        - the plant's details are edited there, not on this observation.</li>
+      <li>To add a new plant to the collection, enter the details here.</li>
+    </ul>
     <form method="post" action="/observations/{{ obs_id }}/reattribute"
           class="obs-edit">
       <label>Pick an existing plant
@@ -264,43 +283,90 @@
       <label>Common name <input type="text" name="common_name"></label>
       <button type="submit">Change identity</button>
     </form>
-  </details>
-  {% endif %}
-</section>
+  </div>
+</details>
 {% endif %}
-{% endif %}
+
+<details class="mention-fold">
+  <summary>Parse output - what the parser extracted</summary>
+  <div class="fold-body">
+    {% if segment %}
+    <p class="muted">Segment {{ '%.0f'|format(segment.start_s or 0) }}s -
+      {{ '%.0f'|format(segment.end_s or 0) }}s in
+      {{ segment.location_name or 'an unnamed location' }}.</p>
+    {% endif %}
+    <dl class="taxonomy">
+      <dt>Forms</dt><dd>
+        {% set hit = [] %}
+        {% for k, v in forms.items() %}{% if v %}{{ hit.append(k) or '' }}{% endif %}{% endfor %}
+        {{ hit|join(', ') if hit else 'none' }}
+      </dd>
+      <dt>Reference</dt><dd>
+        deictic: {{ reference.get('is_deictic', false) }},
+        attach-to-previous: {{ reference.get('attach_to_previous', false) }}
+      </dd>
+      <dt>Count</dt><dd>{{ m.count if m.count is not none else '-' }}</dd>
+      <dt>Hedging</dt><dd>{{ m.hedging_text or '-' }}</dd>
+      <dt>Extraction confidence</dt>
+      <dd>{% if m.extraction_confidence is not none %}{{ '%.2f'|format(m.extraction_confidence) }}{% else %}-{% endif %}</dd>
+      <dt>Notes</dt><dd>{{ m.notes or '-' }}</dd>
+    </dl>
+  </div>
+</details>
 
 {% if cluster %}
-<section>
-  <h2>Discourse anchor</h2>
-  <p class="muted">
-    Cluster #{{ cluster.id }} - anchor <strong>{{ cluster.anchor }}</strong>,
-    strength {{ cluster.strength }}, {{ cluster.member_count }} member mention(s).
-  </p>
-</section>
+<details class="mention-fold">
+  <summary>Discourse anchor</summary>
+  <div class="fold-body">
+    <p class="muted">
+      Cluster #{{ cluster.id }} - anchor <strong>{{ cluster.anchor }}</strong>,
+      strength {{ cluster.strength }}, {{ cluster.member_count }} member mention(s).
+    </p>
+  </div>
+</details>
 {% endif %}
 
-<section>
-  <h2>Raw artefacts</h2>
-  {% if m.reconsider_raw %}
-  <details>
-    <summary>reconsider LLM output</summary>
-    <pre>{{ m.reconsider_raw }}</pre>
-  </details>
-  {% endif %}
-  {% if plantnet_raw %}
-  <details>
-    <summary>PlantNet raw responses ({{ plantnet_raw|length }})</summary>
-    {% for p in plantnet_raw %}
-    <p class="muted">#{{ p.rank }} {{ p.latin_name }} ({{ '%.4f'|format(p.score) }})</p>
-    <pre>{{ p.raw_response }}</pre>
-    {% endfor %}
-  </details>
-  {% endif %}
-  {% if not m.reconsider_raw and not plantnet_raw %}
-  <p class="muted">No raw artefacts for this mention.</p>
-  {% endif %}
-</section>
+<details class="mention-fold">
+  <summary>Raw artefacts</summary>
+  <div class="fold-body">
+    {% if m.reconsider_raw %}
+    <details>
+      <summary>reconsider LLM output</summary>
+      <pre>{{ m.reconsider_raw }}</pre>
+    </details>
+    {% endif %}
+    {% if plantnet_raw %}
+    <details>
+      <summary>PlantNet raw responses ({{ plantnet_raw|length }})</summary>
+      {% for p in plantnet_raw %}
+      <p class="muted">#{{ p.rank }} {{ p.latin_name }} ({{ '%.4f'|format(p.score) }})</p>
+      <pre>{{ p.raw_response }}</pre>
+      {% endfor %}
+    </details>
+    {% endif %}
+    {% if not m.reconsider_raw and not plantnet_raw %}
+    <p class="muted">No raw artefacts for this mention.</p>
+    {% endif %}
+  </div>
+</details>
+
+{% if observation %}
+<details class="mention-fold">
+  <summary>Delete observation</summary>
+  <div class="fold-body">
+    <p class="muted">
+      Removes this observation from the inventory. Its history is kept.
+    </p>
+    <form method="post" action="/observations/{{ obs_id }}/delete"
+          class="obs-delete"
+          onsubmit="return confirm('Delete this observation? It is removed from the inventory but its history is kept.');">
+      <button type="submit" class="danger">Delete observation</button>
+    </form>
+  </div>
+</details>
+{% endif %}
+
+</div>
 
 <script>
   // Keyboard nav within the queue context: [ prev, ] next.
@@ -314,5 +380,37 @@
       if (n) location.href = n.href;
     }
   });
+
+  // Frame nudge: dragging the slider re-points the frame image and arms the
+  // save button. The frame route extracts any millisecond on demand.
+  (function () {
+    var slider = document.getElementById("nudge-slider");
+    if (!slider) return;
+    var img = document.getElementById("frame-img");
+    var readout = document.getElementById("nudge-readout");
+    var tsField = document.getElementById("nudge-ts");
+    var saveBtn = document.getElementById("nudge-save");
+    var runId = "{{ m.run_id }}";
+    var original = parseFloat(slider.value);
+    slider.addEventListener("input", function () {
+      var ts = parseFloat(slider.value);
+      readout.textContent = ts.toFixed(2) + "s";
+      tsField.value = ts;
+      img.src = "/frames/" + runId + "/" + Math.round(ts * 1000);
+      saveBtn.disabled = (ts === original);
+    });
+  })();
+
+  // Zone move: the Move button is live only once a different zone is picked,
+  // so the select can show the current zone without an accidental submit.
+  (function () {
+    var sel = document.getElementById("zone-select");
+    if (!sel) return;
+    var btn = document.getElementById("move-zone-btn");
+    var current = sel.dataset.current;
+    sel.addEventListener("change", function () {
+      btn.disabled = (sel.value === current);
+    });
+  })();
 </script>
 {% endblock %}
