@@ -22,7 +22,10 @@ from garden_inventory.config import get_settings
 from garden_inventory.db import connect
 from garden_inventory.routes.review import _get_or_create_enriched
 from garden_inventory.server import render
-from garden_inventory.stages.inventory import recompute_inventory
+from garden_inventory.stages.inventory import (
+    get_or_create_plant,
+    recompute_inventory,
+)
 
 router = APIRouter()
 
@@ -201,10 +204,7 @@ async def manual_add(
       the video frame and it behaves like a real mention.
     """
     genus = (genus or "").strip()
-    if plant_id is None and not genus:
-        raise HTTPException(
-            status_code=422,
-            detail="pick an existing plant or enter a genus")
+    # No identity is allowed - it means "unknown", handled below.
     if count < 1:
         raise HTTPException(status_code=422, detail="count must be at least 1")
     if timestamp_s is not None and timestamp_s < 0:
@@ -230,27 +230,52 @@ async def manual_add(
                                     detail=f"no run {run_id}")
         else:
             run_id = _manual_run_id(conn)
-        # A picked existing plant wins; otherwise look up / create by name.
+        # Identity. A picked existing plant wins; a typed name is looked up /
+        # created; with neither, the plant is unknown - it points at the
+        # Unidentified sentinel and the observation goes to the /unknown
+        # queue (needs_id) to be identified later.
         if plant_id is not None:
             if conn.execute(
                 "SELECT 1 FROM plants WHERE id = ?", (plant_id,)
             ).fetchone() is None:
                 raise HTTPException(status_code=404,
                                     detail=f"no plant {plant_id}")
-        else:
+            status, id_conf = "auto_confirm", 1.0
+        elif genus:
             plant_id = _get_or_create_enriched(
                 conn, genus,
                 (species or "").strip() or None,
                 (cultivar or "").strip() or None,
                 (common_name or "").strip() or None,
             )
+            status, id_conf = "auto_confirm", 1.0
+        else:
+            plant_id = get_or_create_plant(conn, "Unidentified", None, None)
+            status, id_conf = "needs_id", 0.0
+
+        # A synthetic mention so the observation behaves like any other - it
+        # links from queue cards to the /mentions editor, where an unknown
+        # one can be identified. Manual adds carry no resolver candidates.
+        obs_ts = timestamp_s if video_anchored else None
+        next_ordinal = (conn.execute(
+            "SELECT COALESCE(MAX(ordinal), 0) + 1 FROM mentions WHERE run_id = ?",
+            (run_id,),
+        ).fetchone()[0])
+        mention_id = conn.execute(
+            "INSERT INTO mentions(run_id, spoken_text, forms, reference, "
+            "contains_identity_claim, video_ts_s, ordinal, created_at) "
+            "VALUES (?, '(manually added)', '{}', '{}', 0, ?, ?, "
+            "datetime('now'))",
+            (run_id, obs_ts, next_ordinal),
+        ).lastrowid
+
         cur = conn.execute(
-            "INSERT INTO plant_observations(run_id, plant_id, location_id, "
-            "count, timestamp_s, source, status, identification_confidence, "
-            "created_at) VALUES (?, ?, ?, ?, ?, 'manual', 'auto_confirm', "
-            "1.0, datetime('now'))",
-            (run_id, plant_id, location_id, count,
-             timestamp_s if video_anchored else None),
+            "INSERT INTO plant_observations(run_id, mention_id, plant_id, "
+            "location_id, count, timestamp_s, source, status, "
+            "identification_confidence, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, 'manual', ?, ?, datetime('now'))",
+            (run_id, mention_id, plant_id, location_id, count, obs_ts,
+             status, id_conf),
         )
         obs_id = cur.lastrowid
 
