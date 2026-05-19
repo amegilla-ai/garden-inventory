@@ -87,7 +87,7 @@
 
 {# ---------- Zone table: its header is the action links ---------- #}
 <div class="zones-head">
-  <p class="actions-line">
+  <div class="actions-line">
     <span class="actions-label">Actions:</span>
     <a href="/unknown"{% if attention.unknown %} class="urgent"{% endif %}>{{ attention.unknown }} to identify</a>
     <a href="/review"{% if attention.review %} class="urgent"{% endif %}>{{ attention.review }} to review</a>
@@ -99,7 +99,7 @@
       <input type="hidden" name="redirect_to" value="/">
       <button type="submit">Shuffle all photos</button>
     </form>
-  </p>
+  </div>
 </div>
 <div class="zones-wrap">
   <table class="zones zones-with-thumbs">
