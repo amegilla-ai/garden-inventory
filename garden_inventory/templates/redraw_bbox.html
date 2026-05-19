@@ -24,6 +24,7 @@
     <input type="hidden" name="bbox_y" id="f-y">
     <input type="hidden" name="bbox_w" id="f-w">
     <input type="hidden" name="bbox_h" id="f-h">
+    {% if return_to %}<input type="hidden" name="return_to" value="{{ return_to }}">{% endif %}
     <button type="submit" id="redraw-submit" disabled>
       Step 1 - Save crop box
     </button>
@@ -31,12 +32,13 @@
 
   <form method="post" action="/observations/{{ obs_id }}/redraw-bbox"
         class="redraw-form">
+    {% if return_to %}<input type="hidden" name="return_to" value="{{ return_to }}">{% endif %}
     <button type="submit" {% if not bbox %}disabled{% endif %}>
       Step 2 - Re-run PlantNet on the saved box
     </button>
   </form>
 
-  <a href="/mentions/{{ mention_id }}">Done / back to observation</a>
+  <a href="/mentions/{{ mention_id }}{% if return_to %}?return_to={{ return_to | urlencode }}{% endif %}">Done / back to observation</a>
 </div>
 
 {% if bbox %}

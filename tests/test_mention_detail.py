@@ -378,6 +378,31 @@ def test_edit_with_return_to_redirects_back_to_walk():
         assert resp.headers["location"] == walk
 
 
+def test_redraw_page_carries_return_to():
+    _seed()
+    with TestClient(create_app()) as client:
+        body = client.get(
+            "/observations/1/placement?return_to=/locations/1/walk?i=3").text
+        # The redraw page threads the walk URL into its forms and back link.
+        assert 'name="return_to" value="/locations/1/walk?i=3"' in body
+
+
+def test_save_bbox_keeps_return_to_in_redirect():
+    _seed()
+    with TestClient(create_app()) as client:
+        resp = client.post(
+            "/observations/1/save-bbox",
+            data={"bbox_x": 0.1, "bbox_y": 0.2, "bbox_w": 0.3, "bbox_h": 0.4,
+                  "return_to": "/locations/1/walk?i=3"},
+            follow_redirects=False,
+        )
+        assert resp.status_code == 303
+        loc = resp.headers["location"]
+        # Returns to the redraw page, walk context preserved.
+        assert loc.startswith("/observations/1/placement")
+        assert "return_to" in loc
+
+
 def test_nudge_frame_with_return_to_stays_on_mention_page():
     """Saving a frame is an intermediate tweak - it returns to the mention
     page (carrying return_to), not jumping back to the walk."""

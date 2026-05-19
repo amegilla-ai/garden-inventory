@@ -72,7 +72,7 @@
 
     {% if obs_id and ts_ms is not none %}
     <p class="frame-actions">
-      <a class="cta" href="/observations/{{ obs_id }}/placement">
+      <a class="cta" href="/observations/{{ obs_id }}/placement{% if return_to %}?return_to={{ return_to | urlencode }}{% endif %}">
         Redraw box / Re-run PlantNet
       </a>
       <a class="cta" href="/manual-add?near_obs={{ obs_id }}">

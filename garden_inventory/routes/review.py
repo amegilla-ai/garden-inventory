@@ -882,9 +882,16 @@ def _observation_placement(conn, obs_id: int) -> dict | None:
 
 @router.get("/observations/{obs_id}/placement", response_class=HTMLResponse,
             name="redraw_placement")
-def redraw_placement(request: Request, obs_id: int) -> HTMLResponse:
+def redraw_placement(
+    request: Request, obs_id: int,
+    return_to: str | None = Query(default=None),
+) -> HTMLResponse:
     """The redraw page: the observation's frame with its current bounding box,
-    for the user to drag a new box (T-27a)."""
+    for the user to drag a new box (T-27a).
+
+    `return_to` (a walk URL) is threaded through so the redraw page and its
+    two steps keep the "back to the walk" context.
+    """
     conn = connect(get_settings().db_path)
     try:
         pl = _observation_placement(conn, obs_id)
@@ -899,6 +906,7 @@ def redraw_placement(request: Request, obs_id: int) -> HTMLResponse:
         request, "redraw_bbox.html",
         obs_id=obs_id, mention_id=pl["mention_id"], run_id=pl["run_id"],
         ts_ms=int(round(pl["timestamp_s"] * 1000)), bbox=pl["bbox"],
+        return_to=return_to,
     )
 
 
@@ -909,6 +917,7 @@ async def save_bbox(
     bbox_y: float = Form(...),
     bbox_w: float = Form(...),
     bbox_h: float = Form(...),
+    return_to: str | None = Form(default=None),
 ) -> RedirectResponse:
     """Save a hand-drawn bounding box (step 1 of the redraw flow, T-27a).
 
@@ -956,12 +965,18 @@ async def save_bbox(
         conn.commit()
     finally:
         conn.close()
-    return RedirectResponse(f"/observations/{obs_id}/placement",
-                            status_code=303)
+    # Stay on the redraw page (step 2 still to do), keeping the walk context.
+    url = f"/observations/{obs_id}/placement"
+    if return_to:
+        url += f"?return_to={quote_plus(return_to)}"
+    return RedirectResponse(url, status_code=303)
 
 
 @router.post("/observations/{obs_id}/redraw-bbox", name="redraw_bbox")
-async def redraw_bbox(obs_id: int) -> RedirectResponse:
+async def redraw_bbox(
+    obs_id: int,
+    return_to: str | None = Form(default=None),
+) -> RedirectResponse:
     """Re-run PlantNet on the observation's current crop box (step 2, T-27a).
 
     Uses the box already saved on the `placements` row (see `save-bbox`),
@@ -1027,8 +1042,12 @@ async def redraw_bbox(obs_id: int) -> RedirectResponse:
         conn.commit()
     finally:
         conn.close()
-    # Back to the mention page - the new PlantNet candidates are there to pick.
-    return RedirectResponse(f"/mentions/{pl['mention_id']}", status_code=303)
+    # Back to the mention page - the new PlantNet candidates are there to
+    # pick; carry the walk context so "back to the walk" survives.
+    url = f"/mentions/{pl['mention_id']}"
+    if return_to:
+        url += f"?return_to={quote_plus(return_to)}"
+    return RedirectResponse(url, status_code=303)
 
 
 # --- T-27c: nudge a mention's frame (REQ-013/030/037) ---
