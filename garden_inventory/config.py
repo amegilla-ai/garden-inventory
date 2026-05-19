@@ -33,12 +33,10 @@ class Settings(BaseSettings):
     # one). A URL or email; keep personal addresses out of committed code.
     wikipedia_contact: str = "https://github.com/garden-inventory"
 
-    # Transcription (whisper.cpp). whisper_model is a GGML filename under
-    # whisper_model_dir. Empty whisper_cli / whisper_model_dir let the pipeline
-    # transcriber fall back to its own ~/whisper.cpp defaults.
+    # Transcription. The pipeline transcriber uses whisper-timestamped;
+    # whisper_model is mapped to a Whisper checkpoint name (ggml-large-v3-turbo
+    # -> large-v3) and the checkpoint downloads on first use.
     whisper_model: str = "ggml-large-v3-turbo.bin"
-    whisper_cli: str = ""
-    whisper_model_dir: str = ""
 
     # Total garden area in square metres, for the Anthropogenic Density metric
     # (REQ-012). 0.0 = unset; the dashboard then shows density as unavailable.
@@ -91,18 +89,12 @@ def apply_resolver_knobs(settings: Settings) -> None:
 def export_pipeline_env(settings: Settings) -> None:
     """Publish settings the pipeline modules read from os.environ at import time.
 
-    pipeline/transcribe/run.py reads WHISPER_CLI / WHISPER_MODEL_DIR; pipeline/
-    resolve.py reads WIKIPEDIA_CONTACT. Setting them here lets config drive
-    those modules without changing their signatures. Empty whisper paths are
-    left unset so the transcriber keeps its own ~/whisper.cpp defaults.
+    pipeline/resolve.py reads WIKIPEDIA_CONTACT; setting it here lets config
+    drive that module without changing its signature.
 
     Call this before importing pipeline.resolve for WIKIPEDIA_CONTACT to take
     effect (WIKI_UA is built at that module's import time).
     """
-    if settings.whisper_cli:
-        os.environ["WHISPER_CLI"] = settings.whisper_cli
-    if settings.whisper_model_dir:
-        os.environ["WHISPER_MODEL_DIR"] = settings.whisper_model_dir
     os.environ["WIKIPEDIA_CONTACT"] = settings.wikipedia_contact
 
 

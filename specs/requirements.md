@@ -323,9 +323,7 @@ Single-user for now. Open-source release is a future goal, so no personally iden
 - `VLM_MODEL` - multimodal model name (defaults to `LLM_MODEL` if unset)
 - `PLANTNET_API_KEY`
 - `WIKIPEDIA_CONTACT` - contact string for the Wikipedia API User-Agent (default a generic project URL; no personal address in committed code)
-- `WHISPER_MODEL` - GGML model filename (default `ggml-large-v3-turbo.bin`)
-- `WHISPER_CLI` - path to the whisper.cpp `whisper-cli` binary (default `~/whisper.cpp/build/bin/whisper-cli`)
-- `WHISPER_MODEL_DIR` - directory holding GGML models (default `~/whisper.cpp/models`)
+- `WHISPER_MODEL` - Whisper model name; mapped to a checkpoint by `whisper_model_name` (default `ggml-large-v3-turbo.bin` -> `large-v3`)
 - `DB_PATH` (default `data/garden.db`)
 - `VIDEOS_DIR`, `OUTPUT_DIR`
 - `GARDEN_AREA_SQM` - total garden area in square metres, used for the Anthropogenic Density metric (REQ-012). Default `0.0` (unset), in which case the density figure is shown as unavailable.
@@ -557,7 +555,7 @@ Single-user for now. Open-source release is a future goal, so no personally iden
 - The LLM is given an indexed segment-level transcript and emits mentions/events referencing segment indices (or spoken-text snippets).
 - A post-processing step walks a forward cursor over the indexed segments and binds each mention/event to the segment whose text contains its spoken phrase.
 - The cursor never rewinds within a run; this enforces monotonic ordering and matches the speaker's natural narration order.
-- The timestamp assigned to a mention is the audio time of the **word** where its spoken phrase begins, read from whisper.cpp's per-word timestamps - not interpolated by character position across a segment. A long transcript segment ("...grapevine and a peppermint and this alocasia...") covers many seconds and several plants; character interpolation cannot place a fast-listed plant within it. whisper.cpp is run with `-dtw <preset>` (dynamic time warping), which aligns each token to the audio - without it, word offsets smear across silences and the misplaced timestamp feeds a wrong video frame to the locate stage. `-dtw` **requires `-nfa`** (flash attention off): whisper.cpp silently disables `-dtw` when flash attention is on (its default). See journal 2026-05-16.
+- The timestamp assigned to a mention is the audio time of the **word** where its spoken phrase begins, read from whisper-timestamped's per-word timestamps - not interpolated by character position across a segment. A long transcript segment ("...grapevine and a peppermint and this alocasia...") covers many seconds and several plants; character interpolation cannot place a fast-listed plant within it. whisper-timestamped refines word timing with DTW on the model's cross-attention weights, which keeps offsets from smearing across silences - a misplaced timestamp would feed a wrong video frame to the locate stage. (Experiment E-14 chose it over whisper.cpp for exactly this; see journal 2026-05-16.)
 - Mentions whose spoken text cannot be located forward of the cursor are flagged (parse warning) but retained, with a `null` segment ref; the resolver still scores them but the UI shows them without timestamp-derived placement.
 
 ---

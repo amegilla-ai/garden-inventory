@@ -10,7 +10,8 @@ CURRENT PIPELINE USAGE:
   Run with `--transcript-only` for the canonical use.
 
 Pipeline:
-  1. Transcribe video with whisper.cpp's whisper-cli (no Python whisper dep)
+  1. Transcribe video with whisper-timestamped (openai-whisper + DTW word
+     timestamps) - see `transcribe()` below
   2. (legacy) Build prompt from prompt.md + transcript
   3. (legacy) POST to local OpenAI-compatible LLM endpoint
   4. (legacy) Validate JSON shape
@@ -20,18 +21,17 @@ Usage:
   python run.py inputs/walk.mp4 --transcript-only      # canonical
   # legacy combined:
   python run.py inputs/walk.mp4 --model gemma-4-26b-a4b --base-url http://127.0.0.1:8060/v1
-  python run.py --transcript path/to/transcript.json   # skip whisper
+  python run.py --transcript path/to/transcript.json   # skip transcription
 
 Requires:
-  - whisper.cpp built at ~/whisper.cpp (binary: build/bin/whisper-cli)
-  - a GGML model under ~/whisper.cpp/models/ (default: ggml-large-v3-turbo.bin)
+  - whisper-timestamped (a pip dependency); the Whisper model checkpoint
+    downloads on first use
   - ffmpeg on PATH
   - Python deps: pydantic, httpx, click
 """
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 import sys
 import time
@@ -46,8 +46,6 @@ HERE = Path(__file__).parent
 PROMPT_PATH = HERE / "prompt.md"
 OUTPUTS = HERE / "outputs"
 
-WHISPER_CLI = Path(os.environ.get("WHISPER_CLI", Path.home() / "whisper.cpp/build/bin/whisper-cli"))
-WHISPER_MODEL_DIR = Path(os.environ.get("WHISPER_MODEL_DIR", Path.home() / "whisper.cpp/models"))
 DEFAULT_WHISPER_MODEL = "ggml-large-v3-turbo.bin"
 
 
@@ -463,7 +461,8 @@ def score_report(
     help="Reuse an existing transcript JSON",
 )
 @click.option("--whisper-model", default=DEFAULT_WHISPER_MODEL,
-              help="GGML model filename under ~/whisper.cpp/models/ (e.g. ggml-large-v3-turbo.bin)")
+              help="Whisper model; mapped to a checkpoint name by "
+                   "whisper_model_name (e.g. ggml-large-v3-turbo.bin -> large-v3)")
 @click.option("--base-url", default="http://127.0.0.1:8060/v1", help="OpenAI-compatible endpoint")
 @click.option("--model", default="gemma-4-26b-a4b", help="model name reported by the server")
 @click.option("--transcript-only", is_flag=True, help="Stop after transcription")
