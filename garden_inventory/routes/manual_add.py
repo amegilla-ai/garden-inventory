@@ -69,6 +69,24 @@ def _zones(conn) -> list[dict]:
     ]
 
 
+def _plant_options(conn) -> list[dict]:
+    """Existing plants for the manual-add picker - genus/species/cultivar/
+    common name, so the user can attach to a plant already in the garden
+    instead of typing a fresh identity."""
+    from garden_inventory.models import Plant
+
+    return [
+        {"id": r["id"],
+         "label": Plant(genus=r["genus"], species=r["species"],
+                        cultivar=r["cultivar"],
+                        common_name=r["common_name"]).display_name}
+        for r in conn.execute(
+            "SELECT id, genus, species, cultivar, common_name FROM plants "
+            "ORDER BY genus, species, cultivar"
+        ).fetchall()
+    ]
+
+
 def _neighbour(conn, obs_id: int) -> dict | None:
     """The run, zone, and frame timestamp of an existing observation, to
     anchor a "add a plant near here" form (T-29a). None if not found or it
@@ -105,6 +123,7 @@ def manual_add_form(
     conn = connect(get_settings().db_path)
     try:
         zones = _zones(conn)
+        plants = _plant_options(conn)
         near = _neighbour(conn, near_obs) if near_obs is not None else None
     finally:
         conn.close()
@@ -114,7 +133,7 @@ def manual_add_form(
             detail=f"observation {near_obs} has no video frame to anchor to",
         )
     return render(request, "manual_add.html", zones=zones, candidates=None,
-                  photo_token=None, near=near)
+                  photo_token=None, near=near, plants=plants)
 
 
 @router.post("/manual-add/identify", response_class=HTMLResponse,
@@ -147,17 +166,19 @@ async def manual_add_identify(
     conn = connect(settings.db_path)
     try:
         zones = _zones(conn)
+        plants = _plant_options(conn)
     finally:
         conn.close()
     return render(request, "manual_add.html", zones=zones,
                   candidates=candidates, photo_token=token + suffix,
-                  identify_error=error, near=None)
+                  identify_error=error, near=None, plants=plants)
 
 
 @router.post("/manual-add", name="manual_add")
 async def manual_add(
     location_id: int = Form(...),
-    genus: str = Form(...),
+    plant_id: int | None = Form(default=None),
+    genus: str | None = Form(default=None),
     species: str | None = Form(default=None),
     cultivar: str | None = Form(default=None),
     common_name: str | None = Form(default=None),
@@ -169,6 +190,9 @@ async def manual_add(
     """Create the manual observation, `source='manual'`,
     `status='auto_confirm'`.
 
+    Identity is either an existing `plant_id` (picked) or a typed
+    genus/species/cultivar/common_name; the picked plant wins if both given.
+
     Two modes:
     - Plain: on the shared sentinel run; an optional uploaded photo becomes
       the frame.
@@ -177,8 +201,10 @@ async def manual_add(
       the video frame and it behaves like a real mention.
     """
     genus = (genus or "").strip()
-    if not genus:
-        raise HTTPException(status_code=422, detail="genus is required")
+    if plant_id is None and not genus:
+        raise HTTPException(
+            status_code=422,
+            detail="pick an existing plant or enter a genus")
     if count < 1:
         raise HTTPException(status_code=422, detail="count must be at least 1")
     if timestamp_s is not None and timestamp_s < 0:
@@ -204,12 +230,20 @@ async def manual_add(
                                     detail=f"no run {run_id}")
         else:
             run_id = _manual_run_id(conn)
-        plant_id = _get_or_create_enriched(
-            conn, genus,
-            (species or "").strip() or None,
-            (cultivar or "").strip() or None,
-            (common_name or "").strip() or None,
-        )
+        # A picked existing plant wins; otherwise look up / create by name.
+        if plant_id is not None:
+            if conn.execute(
+                "SELECT 1 FROM plants WHERE id = ?", (plant_id,)
+            ).fetchone() is None:
+                raise HTTPException(status_code=404,
+                                    detail=f"no plant {plant_id}")
+        else:
+            plant_id = _get_or_create_enriched(
+                conn, genus,
+                (species or "").strip() or None,
+                (cultivar or "").strip() or None,
+                (common_name or "").strip() or None,
+            )
         cur = conn.execute(
             "INSERT INTO plant_observations(run_id, plant_id, location_id, "
             "count, timestamp_s, source, status, identification_confidence, "

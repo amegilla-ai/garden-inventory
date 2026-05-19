@@ -8,8 +8,8 @@
   {% if next_id %}<a id="next-plant" href="/plants/{{ next_id }}{{ locq }}">Next &rarr;</a>{% endif %}
 </nav>
 
-<p class="page-kind">Plant</p>
-<h1>
+<h1 class="obs-title">
+  <span class="page-kind">Plant:</span>
   <span class="sci-name">{{ display_name }}</span>
   {% if plant.common_name %}<span class="muted">({{ plant.common_name }})</span>{% endif %}
 </h1>

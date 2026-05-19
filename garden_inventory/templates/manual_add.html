@@ -87,14 +87,23 @@
         {% endfor %}
       </select>
     </label>
+    <label>Pick an existing plant
+      <select name="plant_id" id="f-plant">
+        <option value="" selected>- new plant, enter the name below -</option>
+        {% for p in plants %}
+        <option value="{{ p.id }}">{{ p.label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <p class="muted manual-or">or enter a new plant's name:</p>
     <label>Genus
-      <input type="text" name="genus" id="f-genus" required>
+      <input type="text" name="genus" id="f-genus">
     </label>
     <label>Species
       <input type="text" name="species" id="f-species">
     </label>
     <label>Cultivar
-      <input type="text" name="cultivar">
+      <input type="text" name="cultivar" id="f-cultivar">
     </label>
     <label>Common name
       <input type="text" name="common_name" id="f-common">
@@ -110,6 +119,8 @@
   // A PlantNet candidate button fills the name fields.
   document.querySelectorAll(".cand-pick").forEach(function (b) {
     b.addEventListener("click", function () {
+      document.getElementById("f-plant").value = "";
+      nameFields(false);
       document.getElementById("f-genus").value = b.dataset.genus || "";
       document.getElementById("f-species").value = b.dataset.species || "";
       document.getElementById("f-common").value = b.dataset.common || "";
@@ -117,6 +128,22 @@
         { behavior: "smooth" });
     });
   });
+
+  // Picking an existing plant and typing a new name are exclusive - greying
+  // the name fields when a plant is picked makes that obvious.
+  function nameFields(disabled) {
+    ["f-genus", "f-species", "f-cultivar", "f-common"].forEach(function (id) {
+      document.getElementById(id).disabled = disabled;
+    });
+  }
+  (function () {
+    var pick = document.getElementById("f-plant");
+    if (!pick) return;
+    pick.addEventListener("change", function () {
+      nameFields(pick.value !== "");
+    });
+    nameFields(pick.value !== "");
+  })();
 
   // Disable the submit on first click - a double-click would otherwise
   // create two observations for the one plant.

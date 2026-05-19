@@ -194,7 +194,10 @@ def zone_walk(
             JOIN runs r ON r.id = o.run_id
             LEFT JOIN placements pl ON pl.mention_id = o.mention_id
             WHERE o.location_id = ? AND o.status != 'superseded'
-            ORDER BY o.timestamp_s IS NULL, o.timestamp_s, o.id
+            -- Walk in video order: each run's observations in sequence by
+            -- timestamp, runs ordered by when they were recorded.
+            ORDER BY r.completed_at, o.run_id,
+                     o.timestamp_s IS NULL, o.timestamp_s, o.id
             """,
             (location_id,),
         ).fetchall()
