@@ -17,6 +17,7 @@ from fastapi.responses import HTMLResponse
 from garden_inventory import biodiversity
 from garden_inventory.config import get_settings
 from garden_inventory.db import connect
+from garden_inventory.frames import plant_frame_refs
 from garden_inventory.models import Plant
 from garden_inventory.routes.dashboard import _inventory_rows
 from garden_inventory.server import render
@@ -73,19 +74,10 @@ def threatened_list(request: Request) -> HTMLResponse:
     """
     conn = connect(get_settings().db_path)
     try:
+        frame_refs = plant_frame_refs(conn)
         rows = conn.execute(
             "SELECT DISTINCT p.id, p.genus, p.species, p.cultivar, "
-            "p.common_name, p.iucn_category, "
-            # A representative frame: the plant's most recent framed live
-            # observation, as "{run_id}/{ts_ms}" for the /frames route.
-            "(SELECT o.run_id || '/' || "
-            "        CAST(ROUND(COALESCE(pl.timestamp_s, o.timestamp_s) "
-            "                   * 1000) AS INTEGER) "
-            "   FROM plant_observations o "
-            "   LEFT JOIN placements pl ON pl.mention_id = o.mention_id "
-            "   WHERE o.plant_id = p.id AND o.status != 'superseded' "
-            "     AND COALESCE(pl.timestamp_s, o.timestamp_s) IS NOT NULL "
-            "   ORDER BY o.created_at DESC, o.id DESC LIMIT 1) AS frame_ref "
+            "p.common_name, p.iucn_category "
             "FROM plants p JOIN inventory_state i ON i.plant_id = p.id "
             f"WHERE p.iucn_category IN ({','.join('?' * len(_THREATENED))})",
             _THREATENED,
@@ -107,7 +99,7 @@ def threatened_list(request: Request) -> HTMLResponse:
                 "category": r["iucn_category"],
                 "category_label": _IUCN_LABEL.get(
                     r["iucn_category"], r["iucn_category"]),
-                "frame_ref": r["frame_ref"],
+                "frame_ref": frame_refs.get(r["id"]),
             }
             for r in rows
         ),

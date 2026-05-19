@@ -22,6 +22,11 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from garden_inventory import biodiversity
 from garden_inventory.config import get_settings
 from garden_inventory.db import connect
+from garden_inventory.frames import (
+    plant_frame_refs,
+    shuffle_plant_thumbnail,
+    shuffle_zone_thumbnail,
+)
 from garden_inventory.models import Plant
 from garden_inventory.server import render
 from garden_inventory.stages.inventory import recompute_inventory
@@ -57,6 +62,7 @@ def _location_rows(conn, location_id: int) -> list[dict]:
     The `notes` field is the most recent observation's notes for that
     plant+location - inventory_state itself carries no notes.
     """
+    frame_refs = plant_frame_refs(conn)
     rows = []
     for r in conn.execute(
         """
@@ -66,19 +72,7 @@ def _location_rows(conn, location_id: int) -> list[dict]:
                (SELECT o.notes FROM plant_observations o
                  WHERE o.plant_id = i.plant_id AND o.location_id = i.location_id
                    AND o.notes IS NOT NULL
-                 ORDER BY o.created_at DESC, o.id DESC LIMIT 1) AS notes,
-               -- The plant's most recent framed observation in this zone, as
-               -- "{run_id}/{ts_ms}" for the /frames route.
-               (SELECT o.run_id || '/' ||
-                       CAST(ROUND(COALESCE(pl.timestamp_s, o.timestamp_s)
-                                  * 1000) AS INTEGER)
-                  FROM plant_observations o
-                  LEFT JOIN placements pl ON pl.mention_id = o.mention_id
-                  WHERE o.plant_id = i.plant_id
-                    AND o.location_id = i.location_id
-                    AND o.status != 'superseded'
-                    AND COALESCE(pl.timestamp_s, o.timestamp_s) IS NOT NULL
-                  ORDER BY o.created_at DESC, o.id DESC LIMIT 1) AS frame_ref
+                 ORDER BY o.created_at DESC, o.id DESC LIMIT 1) AS notes
         FROM inventory_state i
         JOIN plants p ON p.id = i.plant_id
         LEFT JOIN plant_presence pp
@@ -98,7 +92,7 @@ def _location_rows(conn, location_id: int) -> list[dict]:
             "common_name": r["common_name"],
             "presence": r["presence"] or "visible",
             "notes": r["notes"],
-            "frame_ref": r["frame_ref"],
+            "frame_ref": frame_refs.get(r["plant_id"]),
         })
     return sorted(rows, key=lambda x: x["display_name"])
 
@@ -341,6 +335,46 @@ def _plant_neighbours(
             ids[i + 1] if i < len(ids) - 1 else None)
 
 
+@router.post("/plants/{plant_id}/shuffle-photo", name="plant_shuffle_photo")
+async def plant_shuffle_photo(
+    plant_id: int, redirect_to: str | None = Form(default=None)
+) -> RedirectResponse:
+    """Pick a new random thumbnail for this plant (T-60)."""
+    conn = connect(get_settings().db_path)
+    try:
+        if conn.execute(
+            "SELECT 1 FROM plants WHERE id = ?", (plant_id,)
+        ).fetchone() is None:
+            raise HTTPException(status_code=404, detail=f"no plant {plant_id}")
+        shuffle_plant_thumbnail(conn, plant_id)
+        conn.commit()
+    finally:
+        conn.close()
+    return RedirectResponse(redirect_to or f"/plants/{plant_id}",
+                            status_code=303)
+
+
+@router.post("/locations/{location_id}/shuffle-photo",
+             name="zone_shuffle_photo")
+async def zone_shuffle_photo(
+    location_id: int, redirect_to: str | None = Form(default=None)
+) -> RedirectResponse:
+    """Pick a new random thumbnail for this zone (T-60)."""
+    conn = connect(get_settings().db_path)
+    try:
+        if conn.execute(
+            "SELECT 1 FROM locations WHERE id = ?", (location_id,)
+        ).fetchone() is None:
+            raise HTTPException(status_code=404,
+                                detail=f"no location {location_id}")
+        shuffle_zone_thumbnail(conn, location_id)
+        conn.commit()
+    finally:
+        conn.close()
+    return RedirectResponse(redirect_to or f"/locations/{location_id}",
+                            status_code=303)
+
+
 # Sort keys for the all-plants table. count/obs sort descending, names up.
 _PLANT_LIST_SORTS: dict[str, callable] = {
     "name": lambda p: p["display_name"].lower(),
@@ -374,6 +408,7 @@ def plant_list(
         dir = "desc" if sort in _PLANT_LIST_DEFAULT_DESC else "asc"
     conn = connect(get_settings().db_path)
     try:
+        frame_refs = plant_frame_refs(conn)
         plants = []
         for r in conn.execute(
             """
@@ -382,18 +417,7 @@ def plant_list(
                      WHERE o.plant_id = p.id AND o.status != 'superseded')
                      AS obs_count,
                    (SELECT COALESCE(SUM(i.count), 0) FROM inventory_state i
-                     WHERE i.plant_id = p.id) AS inv_count,
-                   -- One representative frame: the most recent live, framed
-                   -- observation; placement timestamp wins over the
-                   -- observation's own (a nudged frame).
-                   (SELECT o.run_id || '/' ||
-                           CAST(ROUND(COALESCE(pl.timestamp_s, o.timestamp_s)
-                                      * 1000) AS INTEGER)
-                      FROM plant_observations o
-                      LEFT JOIN placements pl ON pl.mention_id = o.mention_id
-                      WHERE o.plant_id = p.id AND o.status != 'superseded'
-                        AND COALESCE(pl.timestamp_s, o.timestamp_s) IS NOT NULL
-                      ORDER BY o.created_at DESC, o.id DESC LIMIT 1) AS frame_ref
+                     WHERE i.plant_id = p.id) AS inv_count
             FROM plants p
             """
         ).fetchall():
@@ -408,7 +432,7 @@ def plant_list(
                 "family": r["family"],
                 "obs_count": r["obs_count"],
                 "inv_count": r["inv_count"],
-                "frame_ref": r["frame_ref"],
+                "frame_ref": frame_refs.get(r["id"]),
             })
     finally:
         conn.close()

@@ -1345,13 +1345,18 @@ def mention_detail(
             "source": placement["source"],
         }
 
-    # The displayed frame is the placement's timestamp once set (a nudge moves
-    # it off the spoken time), otherwise the mention's spoken time.
+    # The displayed frame: the placement's timestamp once set (a nudge moves
+    # it off the spoken time), else the mention's spoken time, else the
+    # observation's own timestamp - a photo-upload manual-add has no
+    # placement and no spoken time but stores its photo at the observation's
+    # synthetic timestamp.
     frame_ts_s = None
     if placement and placement["timestamp_s"] is not None:
         frame_ts_s = placement["timestamp_s"]
     elif m["video_ts_s"] is not None:
         frame_ts_s = m["video_ts_s"]
+    elif obs_row is not None and obs_row["timestamp_s"] is not None:
+        frame_ts_s = obs_row["timestamp_s"]
     ts_ms = int(round(frame_ts_s * 1000)) if frame_ts_s is not None else None
 
     return render(

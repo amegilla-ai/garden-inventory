@@ -18,12 +18,13 @@ from __future__ import annotations
 
 import json
 
-from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse
+from fastapi import APIRouter, Form, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 from garden_inventory import biodiversity
 from garden_inventory.config import get_settings
 from garden_inventory.db import connect
+from garden_inventory.frames import shuffle_all_thumbnails, zone_frame_refs
 from garden_inventory.models import Plant
 from garden_inventory.server import render
 
@@ -105,30 +106,6 @@ def _attention_counts(conn) -> dict[str, int]:
     }
 
 
-def _zone_frames(conn) -> dict[int, str]:
-    """A representative frame per zone, as `{location_id: "run/ts_ms"}` for the
-    /frames route - the zone's most recent framed live observation. The
-    placement timestamp (a nudged frame) wins over the observation's own."""
-    frames: dict[int, str] = {}
-    for r in conn.execute(
-        """
-        SELECT o.location_id,
-               o.run_id || '/' ||
-               CAST(ROUND(COALESCE(pl.timestamp_s, o.timestamp_s) * 1000)
-                    AS INTEGER) AS frame_ref,
-               o.created_at, o.id
-        FROM plant_observations o
-        LEFT JOIN placements pl ON pl.mention_id = o.mention_id
-        WHERE o.status != 'superseded' AND o.location_id IS NOT NULL
-          AND COALESCE(pl.timestamp_s, o.timestamp_s) IS NOT NULL
-        ORDER BY o.created_at DESC, o.id DESC
-        """
-    ).fetchall():
-        # First row per location wins (query is newest-first).
-        frames.setdefault(r["location_id"], r["frame_ref"])
-    return frames
-
-
 @router.get("/", response_class=HTMLResponse, name="dashboard")
 def dashboard(
     request: Request,
@@ -147,7 +124,7 @@ def dashboard(
             "ORDER BY created_at DESC",
             _ACTIVE_JOB_STATUSES,
         ).fetchall()
-        zone_frames = _zone_frames(conn)
+        zone_frames = zone_frame_refs(conn)
     finally:
         conn.close()
 
@@ -196,3 +173,17 @@ def dashboard(
         visible_only=visible_only,
         min_conf=min_conf,
     )
+
+
+@router.post("/shuffle-photos", name="shuffle_all_photos")
+async def shuffle_all_photos(
+    redirect_to: str | None = Form(default=None),
+) -> RedirectResponse:
+    """Reshuffle every plant's and zone's thumbnail in one pass (T-60)."""
+    conn = connect(get_settings().db_path)
+    try:
+        shuffle_all_thumbnails(conn)
+        conn.commit()
+    finally:
+        conn.close()
+    return RedirectResponse(redirect_to or "/", status_code=303)

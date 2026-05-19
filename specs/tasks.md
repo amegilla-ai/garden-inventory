@@ -480,6 +480,26 @@ needs an httpx client + dir paths) and a click `main()`. This task adds a pure
 - `GET /locations/{id}/walk?i=N` - steps through the zone's live observations in video-time order; one card per observation (frame, plant identity, count, status) with Prev/Next and `[`/`]` keys. The card links to `/plants/{id}` and `/mentions/{id}` - the walk is a review flip-through, not a second editor.
 - "Walk this zone" link on the zone page.
 - Repeats are collapsed (2026-05-19): when a `full_survey` run re-counts a plant an earlier run already recorded in the zone, the walk shows that plant once - via its most recent observation. Earlier observations of the same `(plant, location)` are hidden. `add_or_update` observations are additive (each a distinct individual) and are never collapsed.
+
+### T-60 - Choose / shuffle the thumbnail photo per plant and zone [REQ-012] [x] done 2026-05-19
+> Added 2026-05-19. The plant and zone thumbnails default to the most recent
+> framed observation; this lets the user pick a different one.
+- Migration 0007 adds `plants.thumbnail_observation_id` and
+  `locations.thumbnail_observation_id` - nullable FKs to a `plant_observations`
+  row. NULL = use the default (most recent framed observation).
+- `garden_inventory/frames.py` is the single source for thumbnail selection:
+  `plant_frame_refs` / `zone_frame_refs` return `{id: "run/ts_ms"}`, honouring
+  the chosen observation when set and still a live framed observation, else
+  the default. Replaces the frame-ref subquery that was duplicated across the
+  dashboard, /plants, zone, diversity, and threatened-list routes.
+- `POST /plants/{id}/shuffle-photo` and `POST /locations/{id}/shuffle-photo`
+  pick a random framed observation (a different one from the current where
+  possible) and save it. `POST /shuffle-photos` reshuffles every plant and
+  zone at once.
+- "Shuffle thumbnail photo" buttons on the plant and zone pages; "Shuffle all
+  photos" on the dashboard.
+- A chosen observation that is later superseded or deleted falls back to the
+  default - the FK is not enforced-on-delete, the frame helper just skips it.
 ### T-26 - Edit segment boundaries [REQ-013, REQ-030]
 - `POST /segments/{id}/edit` - adjust `start_s` / `end_s`; recomputes mention -> segment alignment for affected mentions
 - **Acceptance:** shifting a segment boundary re-attributes mentions that cross it; inventory recomputes for both affected locations
