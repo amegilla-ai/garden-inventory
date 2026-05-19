@@ -923,10 +923,24 @@ POST /observations/{id}/move-zone         move an observation to a different zon
                                            offered on the plant page and the
                                            mention editor)
 POST /locations/{id}/rename     rename a zone; cascades + recompute
-GET  /manual-add                manual-add form (REQ-013)
-POST /manual-add/identify       PlantNet-identify the uploaded photo, re-render the form
-POST /manual-add                create the manual observation
+GET  /manual-add                manual-add form (REQ-013); ?near_obs={id} anchors
+                                it to a video frame next to an observation (T-29a)
+POST /manual-add/upload         stage an uploaded photo and show it back (no PlantNet)
+POST /manual-add/identify       PlantNet-identify an already-staged photo (by token)
+GET  /manual-add/staged/{token} serve a just-uploaded photo so the form can show it
+POST /manual-add                create the manual observation (identity, or a picked
+                                plant, or none = an Unidentified needs_id observation)
+POST /plants/{id}/shuffle-photo       pick a new random thumbnail for the plant (T-60)
+POST /locations/{id}/shuffle-photo    pick a new random thumbnail for the zone (T-60)
+POST /shuffle-photos                  reshuffle every plant and zone thumbnail (T-60)
 ```
+
+Thumbnail selection lives in `garden_inventory/frames.py` -
+`plant_frame_refs` / `zone_frame_refs` give one representative frame per
+plant / zone for the dashboard, `/plants`, the zone page, the diversity
+page, and the threatened list. The default is the most recent framed
+observation; a `thumbnail_observation_id` saved on `plants` / `locations`
+(migration 0007) overrides it when the shuffle button is used.
 
 ### Upload + ingest flow
 

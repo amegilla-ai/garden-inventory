@@ -4,7 +4,7 @@
 > decision history lives in `specs/journal.md`, the task list in
 > `specs/tasks.md`.
 
-Last updated: 2026-05-18.
+Last updated: 2026-05-19.
 
 ---
 
@@ -55,53 +55,61 @@ daemon-thread worker, the CLI, the FastAPI server.
 
 **Web app** (`routes/` + `templates/`, green-forward visual design):
 
-- `/` dashboard - count tiles, the diversity scorecard, the zone table,
-  the actions line, a plant-photo masthead strip
+- `/` dashboard - count tiles, the diversity scorecard, the zone table
+  (each zone with a photo thumbnail), the actions line, a masthead strip,
+  a "shuffle all photos" control
 - `/scorecard` - the collection scored against institutional benchmarks;
-  `/scorecard/threatened` lists the threatened plants
-- `/plants` - the sortable master plant table (family / genus / species /
-  common / count / obs); `/plants/{id}` plant detail with a photo gallery
-- `/locations`, `/locations/{id}` (zone page, rename, "walk this zone"),
-  `/locations/{id}/walk` - the zone walkthrough
-- `/diversity/regions` - the 9 botanical continents drill-down
+  `/scorecard/threatened` lists the threatened plants with thumbnails
+- `/plants` - the sortable master plant table with a photo thumbnail
+  column; `/plants/{id}` plant detail with a photo gallery and a
+  "shuffle thumbnail photo" button
+- `/locations`, `/locations/{id}` (zone page with thumbnails, rename,
+  "walk this zone", "shuffle thumbnail photo"), `/locations/{id}/walk` -
+  the zone walkthrough; walk cards carry a `return_to` so editing an
+  observation lands you back on the same card
+- `/diversity/regions` - the 9 botanical continents drill-down, with
+  thumbnails
 - `/upload` (ingest, with a duplicate-video warning), `/jobs`, `/jobs/{id}`
-- `/manual-add` - add a plant the pipeline missed (photo + PlantNet)
+- `/manual-add` - add a plant the pipeline missed: upload a photo (shown
+  back) then optionally run PlantNet, or attach to an existing plant, or
+  add an unknown; `?near_obs={id}` anchors the add to a video frame next
+  to an existing observation (T-29a)
 - `/glance`, `/review`, `/unknown` - the three review queues
-- `/mentions/{id}` - the per-mention editor: pick a candidate, redraw the
-  bbox + re-run PlantNet, pick a PlantNet candidate, mark unknown,
-  re-attribute, edit identity
+- `/mentions/{id}` - the per-observation editor: a Plant vs Observation
+  layout, pick a candidate, redraw the crop box + re-run PlantNet,
+  nudge the frame (T-27c), pick a PlantNet candidate, mark unknown,
+  re-attribute, move zone, edit count
 - `/search` - find plants by name or note
 - A PlantNet daily-quota warning banner; an ingest-running banner
 
-**Editor tools** - pick-candidate, redraw bbox + re-run PlantNet (T-27a),
+**Editor tools** - pick-candidate, redraw crop box (T-27a, save and
+re-run-PlantNet are separate steps), nudge a mention's frame (T-27c),
 mark still unknown (T-27b), re-attribute, bulk re-attribute, manual add
-(T-29), rename zones, move an observation's zone, edit a plant's identity
-and family.
+(T-29) incl. video-frame-anchored (T-29a), rename zones, move an
+observation's zone, edit a plant's identity and family, shuffle the
+thumbnail photo (T-60).
 
-256 tests pass; the repo is ruff-clean. `main` is on
+293 tests pass; the repo is ruff-clean. `main` is on
 `github.com/amegilla-ai/garden-inventory`. Licensed PolyForm Noncommercial
 1.0.0 (source-available - see `LICENSE.md`).
 
-**Docs** - all current as of 2026-05-18: `README.md`, `LICENSE.md`,
-`STATUS.md`, `docs/user-guide.md` (new - concepts + task walkthroughs for the
-gardener), `docs/runbook.md`, `docs/glossary.md`, and `specs/design.md` were
-refreshed together against the built system (the dropped render pipeline
-removed, editor tools and new pages added).
+**Docs** - current as of 2026-05-19: `README.md`, `LICENSE.md`, `STATUS.md`,
+`docs/user-guide.md`, `docs/runbook.md`, `docs/glossary.md`, and
+`specs/design.md` refreshed against the built system.
 
 ---
 
 ## What is next
 
-**Pick up here:** the documentation refresh (T-37, T-50) is finished and
-committed - nothing is mid-flight. Start the next session by picking one
-backlog item below from `specs/tasks.md`; specs before code, as usual.
+**Pick up here:** the 2026-05-19 editor / UX / thumbnails pass is finished and
+committed on branch `ui-review-and-cleanup` (T-29, T-29a, T-27c, T-60 all
+done); nothing is mid-flight. Open a PR for that branch, or pick a backlog
+item below from `specs/tasks.md`; specs before code, as usual.
 
 The notable open items:
 
-- **T-29 manual-add** - the photo+PlantNet slice is built; the spec's
-  video-position picker and dashboard entry point remain.
-- Editor: **T-27c** frame nudge, **T-26** edit segment boundaries, **T-23b**
-  archive plants, **T-22d/e/g**.
+- Editor: **T-26** edit segment boundaries, **T-23b** archive plants,
+  **T-22d/e/g**.
 - **T-54** zone page lists the family names (small).
 - **T-45/46** scorecard recommendations + a publishable report card.
 - **T-34** run history + delete.

@@ -169,6 +169,48 @@ Quick lookup for what's in this journal. Search the section heading + entry titl
 
 ## 1. Decisions
 
+### 2026-05-19 - Editor and UX pass: manual-add reworked, walk keeps your place, photo thumbnails
+
+A run of related editor and presentation changes, all the same day.
+
+**Manual-add observations get a synthetic mention.** A manually-added
+observation had no `mention_id`, so it could not flow through the
+mention-keyed editor - its queue card had no edit link and an unknown one
+could not be identified. Manual-add now creates a lightweight mention
+(`spoken_text='(manually added)'`); the observation behaves like any other
+everywhere. The alternative - an observation-id-keyed editor route - was
+rejected: every editor path (queue cards, prev/next, re-attribute, redraw,
+nudge) keys off `mention_id`, so a second-class mention-less observation
+would break in many places. One small row is cheaper than branching all of
+that. Adding with no identity is now valid and means "unknown" - the
+observation points at the `Unidentified` sentinel, `status='needs_id'`.
+
+**T-29a - add a plant anchored to a neighbour.** T-29 dropped the free
+run+scrub video-position picker. The narrower form that earns its place:
+"add a plant near an existing observation". The neighbour fixes the run with
+no ambiguity (each observation belongs to one run), so a missed plant is
+recovered into the right video without a run picker.
+
+**The zone walk keeps your place.** Leaving a walk to edit an observation
+stranded you with no way back. The walk card's edit link carries a
+`return_to` URL; the mention page threads it into every edit action, and the
+identity-decision routes (pick candidate / PlantNet / mark unknown /
+re-attribute) honour it - so you land back on the same walk card. The
+redraw page threads it on too. Intermediate tweaks (nudge frame, save crop
+box) stay on the observation page rather than jumping back - only finished
+decisions return to the walk.
+
+**Redraw split into two steps.** Saving the hand-drawn crop box and
+re-running PlantNet were one submit; split so the box can be saved without
+spending a PlantNet quota call.
+
+**T-60 - photo thumbnails, choosable.** Every photo-bearing page (dashboard
+zones, /plants, zone page, diversity regions, threatened list) shows a frame
+thumbnail. The default is the most recent framed observation; a "shuffle
+photo" button picks a different one and saves the choice (migration 0007).
+The frame-selection query, which had been copy-pasted across five routes, is
+now one shared module `frames.py`.
+
 ### 2026-05-19 - T-29 manual-add: video-position picker and extra entry points dropped; task closed
 
 The 2026-05-18 entry below split T-29 into a built photo-upload slice and a

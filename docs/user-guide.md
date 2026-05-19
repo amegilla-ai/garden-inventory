@@ -179,20 +179,29 @@ You do not have to clear Glance. It is a skim, not a queue to empty.
    - **Edit the identity** directly (the collapsed identity form) if you know
      the name.
 
-### Redraw the bounding box and re-run PlantNet
+### Redraw the crop box and re-run PlantNet
 
 Use this when the frame is right but PlantNet boxed the wrong plant in it.
 
-1. On the mention page, open the redraw tool.
-2. Drag a box around the correct plant in the frame and save.
-3. PlantNet re-runs on just that crop. The fresh results appear in the
-   **PlantNet candidates** section, which jumps above the resolver's
-   Candidates list.
+1. On the mention page, open **Redraw box / Re-run PlantNet**.
+2. **Step 1** - drag a box around the correct plant and **Save crop box**.
+   Saving the box does not cost a PlantNet request.
+3. **Step 2** - **Re-run PlantNet on the saved box**. The fresh results
+   appear in the **PlantNet image matches** section, which jumps above the
+   resolver's Candidates list.
 4. Press **Use this identity** on the right candidate.
 
 The redraw does not re-run the resolver - the top Candidates list is
-unchanged by design. Always check the PlantNet candidates section after a
+unchanged by design. Always check the PlantNet matches section after a
 redraw.
+
+### Nudge a mention's frame
+
+Sometimes the spoken time is right but the camera reached the plant a moment
+later, so the frame shows the previous plant. On the mention page, the frame
+has a slider spanning five seconds either side - drag it until the frame
+shows the right plant, then **Save this frame**. Saving stays on the
+observation page so you can carry on (redraw the box, re-run PlantNet).
 
 ### Mark an observation as still unknown
 
@@ -202,23 +211,40 @@ waits until someone gives it a name.
 
 ### Add a plant the pipeline missed
 
-1. Go to `/manual-add`.
-2. Optional: upload a photo and press **Identify with PlantNet** - pick one
-   of its candidates to fill the name fields.
-3. Choose the **zone**, fill in genus (required), species, cultivar, common
-   name, and count.
-4. Press **Add plant** once - the button disables itself so a double-click
-   does not create two observations.
+From the **Add plant** nav link:
 
-If you uploaded a photo it becomes the new observation's thumbnail.
+1. Upload a photo of the plant - it is shown back on the form.
+2. Optional: **Run PlantNet on this photo** to identify it; pick a candidate
+   to fill the name (each candidate has GBIF and Wikipedia links to check).
+   You can skip this and type the name, or pick an existing plant from the
+   collection instead.
+3. Choose the **zone** and a count.
+4. Press **Add plant**. Leaving the name blank records it as an unknown,
+   which then shows in the Unknown queue to identify later.
+
+**Add a plant near an existing one** - from a zone walk card or a mention
+page, **Add a plant near here** opens the form anchored to that
+observation's video: it joins the same run and zone, and a slider lets you
+land on the frame where the new plant appears. Use this to recover a plant
+the parser merged or dropped, into the right place in the video.
 
 ### Walk a zone
 
 1. From a zone page (`/locations/{id}`), press **Walk this zone**.
 2. `/locations/{id}/walk` shows one observation at a time - frame, name,
-   count - with **Prev** / **Next** and a jump-to list.
+   family/genus/species, count - with **Prev** / **Next** and a jump-to list.
+   Observations are in video order, run by run.
 3. Use `[` and `]` to step through, like flipping through the zone in person.
-4. Each card links to the plant page and to the mention page for editing.
+4. **Edit observation** opens the mention page; when you finish editing you
+   land back on the same walk card, so you keep your place.
+
+### Choose a plant or zone photo
+
+The dashboard, plant table, zone pages, and the diversity and threatened
+lists each show one representative photo per plant or zone - by default the
+most recent one. **Shuffle thumbnail photo** on a plant or zone page picks a
+different photo and keeps it; **Shuffle all photos** on the dashboard
+re-rolls every thumbnail at once.
 
 ### Rename a zone
 

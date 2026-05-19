@@ -95,13 +95,13 @@
     {% for j in active_jobs %}
     <a href="/jobs/{{ j.id }}" class="urgent">Job #{{ j.id }} &middot; {{ j.status }}</a>
     {% endfor %}
+    <form method="post" action="/shuffle-photos" class="actions-form">
+      <input type="hidden" name="redirect_to" value="/">
+      <button type="submit">Shuffle all photos</button>
+    </form>
   </p>
 </div>
 <div class="zones-wrap">
-  <form method="post" action="/shuffle-photos" class="shuffle-photo shuffle-all">
-    <input type="hidden" name="redirect_to" value="/">
-    <button type="submit">Shuffle all photos</button>
-  </form>
   <table class="zones zones-with-thumbs">
     <thead>
       <tr>

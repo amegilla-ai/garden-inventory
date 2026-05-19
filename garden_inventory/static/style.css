@@ -504,6 +504,18 @@ progress { width: 100%; height: 1rem; }
 }
 .actions-line a:hover { color: var(--moss); }
 .actions-line a.urgent { color: var(--bloom-deep); font-weight: 600; }
+/* A POST action ("shuffle all photos") sitting inline with the link
+   actions - a bare button styled to match the links, same size. */
+.actions-line .actions-form { display: inline; margin: 0; }
+.actions-line .actions-form button {
+  font: inherit;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+.actions-line .actions-form button:hover { color: var(--moss); }
 .actions-label {
   font-family: var(--font-mono);
   font-size: 0.78rem;
@@ -820,7 +832,6 @@ table.zones a:hover { color: var(--bloom); }
   cursor: pointer;
 }
 .shuffle-photo button:hover { border-color: var(--leaf); }
-.shuffle-all { margin: 0 0 0.6rem; }
 .zone-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; }
 
 /* The uploaded photo shown back, and the run-PlantNet step beneath it. */
