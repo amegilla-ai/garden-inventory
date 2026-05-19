@@ -56,17 +56,17 @@ daemon-thread worker, the CLI, the FastAPI server.
 **Web app** (`routes/` + `templates/`, green-forward visual design):
 
 - `/` dashboard - count tiles, the diversity scorecard, the zone table
-  (each zone with a photo thumbnail), the actions line, a masthead strip,
-  a "shuffle all photos" control
+  (each zone with a photo thumbnail), the actions line (which includes a
+  "shuffle all photos" action that reshuffles every plant and zone
+  thumbnail in one pass), a masthead strip
 - `/scorecard` - the collection scored against institutional benchmarks;
   `/scorecard/threatened` lists the threatened plants with thumbnails
 - `/plants` - the sortable master plant table with a photo thumbnail
-  column; `/plants/{id}` plant detail with a photo gallery and a
-  "shuffle thumbnail photo" button
+  column; `/plants/{id}` plant detail with a photo gallery
 - `/locations`, `/locations/{id}` (zone page with thumbnails, rename,
-  "walk this zone", "shuffle thumbnail photo"), `/locations/{id}/walk` -
-  the zone walkthrough; walk cards carry a `return_to` so editing an
-  observation lands you back on the same card
+  "walk this zone"), `/locations/{id}/walk` - the zone walkthrough; walk
+  cards carry a `return_to` so editing an observation lands you back on
+  the same card
 - `/diversity/regions` - the 9 botanical continents drill-down, with
   thumbnails
 - `/upload` (ingest, with a duplicate-video warning), `/jobs`, `/jobs/{id}`
@@ -86,8 +86,8 @@ daemon-thread worker, the CLI, the FastAPI server.
 re-run-PlantNet are separate steps), nudge a mention's frame (T-27c),
 mark still unknown (T-27b), re-attribute, bulk re-attribute, manual add
 (T-29) incl. video-frame-anchored (T-29a), rename zones, move an
-observation's zone, edit a plant's identity and family, shuffle the
-thumbnail photo (T-60).
+observation's zone, edit a plant's identity and family, reshuffle all
+thumbnail photos from the dashboard (T-60).
 
 293 tests pass; the repo is ruff-clean. `main` is on
 `github.com/amegilla-ai/garden-inventory`. Licensed PolyForm Noncommercial
@@ -105,6 +105,25 @@ thumbnail photo (T-60).
 committed on branch `ui-review-and-cleanup` (T-29, T-29a, T-27c, T-60 all
 done); nothing is mid-flight. Open a PR for that branch, or pick a backlog
 item below from `specs/tasks.md`; specs before code, as usual.
+
+**Tomorrow's focus - packaging.** Two distinct things to think through:
+
+1. **Public repo.** What needs to leave / be reshaped before a public release:
+   licence already done (PolyForm Noncommercial 1.0.0). Likely work: scrub
+   personal identifiers, decide what `data/` / `videos/` / `backups/` policy
+   says, the `experiments/` history, the screenshots (`*.png` in the repo
+   root), whether the `tests/` dir stays local-only (it's gitignored by
+   policy - see journal 2026-05-16) or ships, the WIKIPEDIA_CONTACT default.
+2. **Consumer output - a viewer for someone without the hardware.**
+   After an ingest the recipient has a populated `data/garden.db` and the
+   uploads / cached frames, but no GPU and no LLM. What they need to
+   *read* the garden is far less than what we need to *build* it: the
+   FastAPI app browses the database read-only (no PlantNet, no models). A
+   read-only mode that disables ingest, manual-add, and shuffle would be
+   the minimum; the bigger question is the bundle - DB + frames +
+   thumbnails - and whether it's an exported zip, a snapshot DB, or a
+   pre-rendered static site. REQ-047/048 already mark this v2 territory
+   ("export a garden + LLM-less viewer") - revisit those.
 
 The notable open items:
 

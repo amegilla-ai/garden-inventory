@@ -238,13 +238,14 @@ the parser merged or dropped, into the right place in the video.
 4. **Edit observation** opens the mention page; when you finish editing you
    land back on the same walk card, so you keep your place.
 
-### Choose a plant or zone photo
+### Reshuffle the thumbnail photos
 
 The dashboard, plant table, zone pages, and the diversity and threatened
 lists each show one representative photo per plant or zone - by default the
-most recent one. **Shuffle thumbnail photo** on a plant or zone page picks a
-different photo and keeps it; **Shuffle all photos** on the dashboard
-re-rolls every thumbnail at once.
+most recent one. **Shuffle all photos** on the dashboard actions line picks
+a new random thumbnail for every plant and zone in one pass and keeps each
+choice. The masthead strip at the top of every page also picks up the new
+selections where the chosen frame is already cached.
 
 ### Rename a zone
 
