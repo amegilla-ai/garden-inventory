@@ -378,6 +378,24 @@ def test_edit_with_return_to_redirects_back_to_walk():
         assert resp.headers["location"] == walk
 
 
+def test_nudge_frame_with_return_to_stays_on_mention_page():
+    """Saving a frame is an intermediate tweak - it returns to the mention
+    page (carrying return_to), not jumping back to the walk."""
+    _seed()
+    with TestClient(create_app()) as client:
+        resp = client.post(
+            "/observations/1/nudge-frame",
+            data={"timestamp_s": 21.5,
+                  "return_to": "/locations/1/walk?i=3"},
+            follow_redirects=False,
+        )
+        assert resp.status_code == 303
+        loc = resp.headers["location"]
+        assert loc.startswith("/mentions/1")      # stayed on the obs page
+        assert "return_to" in loc                 # walk context preserved
+        assert "/locations/1/walk" not in loc.split("?")[0]  # did not jump
+
+
 def test_pick_candidate_with_return_to_redirects_back_to_walk():
     _seed()
     walk = "/locations/1/walk?i=3"

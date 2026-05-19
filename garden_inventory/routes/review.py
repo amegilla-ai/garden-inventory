@@ -1038,7 +1038,7 @@ async def redraw_bbox(obs_id: int) -> RedirectResponse:
 async def nudge_frame(
     obs_id: int,
     timestamp_s: float = Form(...),
-    redirect_to: str | None = Form(default=None),
+    return_to: str | None = Form(default=None),
 ) -> RedirectResponse:
     """Move the placement's frame timestamp to `timestamp_s` (T-27c).
 
@@ -1047,6 +1047,10 @@ async def nudge_frame(
     bbox and `source` are left alone, and `mentions.video_ts_s` (the spoken
     time) is not touched. No PlantNet re-run - this is a frame fix, not an
     identity change.
+
+    Saving a frame is an intermediate tweak: it returns to the mention page
+    (not the walk), but carries any `return_to` through so the "back to the
+    walk" link survives.
     """
     if timestamp_s < 0:
         raise HTTPException(status_code=422, detail="timestamp_s must be >= 0")
@@ -1064,8 +1068,10 @@ async def nudge_frame(
         mention_id = pl["mention_id"]
     finally:
         conn.close()
-    return RedirectResponse(redirect_to or f"/mentions/{mention_id}",
-                            status_code=303)
+    url = f"/mentions/{mention_id}"
+    if return_to:
+        url += f"?return_to={quote_plus(return_to)}"
+    return RedirectResponse(url, status_code=303)
 
 
 # --- T-22c: mention detail page (REQ-037, REQ-005, REQ-013) ---

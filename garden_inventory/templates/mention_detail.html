@@ -58,7 +58,11 @@
              step="0.25" value="{{ frame_ts_s }}">
       <span class="nudge-readout" id="nudge-readout">{{ '%.2f'|format(frame_ts_s) }}s</span>
       <input type="hidden" name="timestamp_s" id="nudge-ts" value="{{ frame_ts_s }}">
-      {{ return_field() }}
+      {# Saving a frame is an intermediate tweak - it stays on the observation
+         page; return_to is carried only to keep the back-to-walk link. #}
+      {% if return_to %}
+      <input type="hidden" name="return_to" value="{{ return_to }}">
+      {% endif %}
       <button type="submit" id="nudge-save" disabled>Save this frame</button>
     </form>
     {% endif %}
