@@ -914,9 +914,13 @@ POST /observations/{id}/mark-unknown  status -> needs_id
 POST /observations/{id}/pick-candidate    pick one of the resolver's candidates
 POST /observations/{id}/pick-plantnet     pick one of the PlantNet candidates (after a redraw)
 POST /observations/{id}/redraw-bbox       save a new bbox, re-run PlantNet on the crop (REQ-005)
+POST /observations/{id}/nudge-frame       move the placement frame timestamp (T-27c; no re-ID)
 POST /observations/{id}/reattribute       re-point to a different plant identity
 POST /observations/bulk-reattribute       re-point several observations at once
 POST /observations/{id}/move-zone         move an observation to a different zone
+                                          (form: location_id, optional redirect_to;
+                                           offered on the plant page and the
+                                           mention editor)
 POST /locations/{id}/rename     rename a zone; cascades + recompute
 GET  /manual-add                manual-add form (REQ-013)
 POST /manual-add/identify       PlantNet-identify the uploaded photo, re-render the form
@@ -987,7 +991,7 @@ Notes that are not obvious from `.env.example`:
 
 - `VLM_BASE_URL` / `VLM_MODEL` fall back to the `LLM_*` values when unset.
 - The three resolver score knobs (`AUTO_CONFIRM_SCORE_MULTI`, `AUTO_CONFIRM_SCORE_SOLO`, `REVIEW_FLOOR`) are the only resolver constants exposed as env vars. The reconsider gates (`RECONSIDER_SKIP_CONFIDENCE`, `RECONSIDER_LOW_CONFIDENCE`, `RECONSIDER_PLANTNET_STRONG`) and `PLANTNET_FLOOR` are code-only calibration in `pipeline/resolve.py` - see REQ-016 and journal 2026-05-15.
-- `WHISPER_MODEL` is a GGML filename (whisper.cpp), not a faster-whisper model id - see journal 2026-05-15.
+- `WHISPER_MODEL` carries a GGML-style filename that `whisper_model_name()` maps to a whisper-timestamped checkpoint (`ggml-large-v3-turbo.bin` -> `large-v3`) - see journal 2026-05-16.
 
 ### Launching the model server
 

@@ -40,7 +40,7 @@ Listed here so future sessions know what is already built and where it lives. Al
 ## Phase 1 - App scaffolding + ingest persistence
 
 ### T-01 - Project scaffolding [REQ-014, REQ-015, REQ-016] [x]
-- `pyproject.toml` with deps: `fastapi`, `uvicorn`, `pydantic`, `pydantic-settings`, `httpx`, `python-multipart`, `jinja2`, `rich`, `click`, `numpy`, `metaphone`, `pillow`, `pytest`, `ruff` (no `faster-whisper` - transcription is whisper.cpp, see T-05 / journal 2026-05-15)
+- `pyproject.toml` with deps: `fastapi`, `uvicorn`, `pydantic`, `pydantic-settings`, `httpx`, `python-multipart`, `jinja2`, `rich`, `click`, `numpy`, `metaphone`, `pillow`, `whisper-timestamped`, `pytest`, `ruff` (transcription is whisper-timestamped, which pulls in `torch` + `openai-whisper` - see T-05 / journal 2026-05-16)
 - Directory layout per design.md section 8, including `pipeline/` at project root and `garden_inventory/stages/` as thin wrappers
 - `.gitignore`: `videos/`, `plant-labels/`, `data/`, `.env`, `__pycache__/`, `.venv/`, `*.egg-info/`, `experiments/*/raw/`, `pipeline/outputs/`
 - `.env.example` with every env var from REQ-016: standard pipeline vars plus the 3 resolver score knobs (`AUTO_CONFIRM_SCORE_MULTI`, `AUTO_CONFIRM_SCORE_SOLO`, `REVIEW_FLOOR`). Reconsider gates and `PLANTNET_FLOOR` are code-only, not env vars - see REQ-016 / journal 2026-05-15.
@@ -75,11 +75,12 @@ Listed here so future sessions know what is already built and where it lives. Al
 
 ### T-05 - Hash + transcribe stage [REQ-001, REQ-002, REQ-010] [x]
 - `garden_inventory/stages/hash.py` - sha256
-- `garden_inventory/stages/transcribe.py` - thin wrapper around the proven
-  whisper.cpp transcriber in `pipeline/transcribe/run.py`. ffmpeg audio
-  extraction and the repetition-loop mitigation (`-mc 0`) are inherited from
-  there. (Reversed 2026-05-15 from a faster-whisper wrapper - see journal;
-  the experiments settled on whisper.cpp and we keep what worked.)
+- `garden_inventory/stages/transcribe.py` - thin wrapper around the
+  transcriber in `pipeline/transcribe/run.py`. ffmpeg audio extraction and the
+  repetition-loop mitigation (`condition_on_previous_text=False`) are inherited
+  from there. (The transcriber is whisper-timestamped - chosen in E-14,
+  2026-05-16; an earlier faster-whisper wrapper was dropped 2026-05-15. See
+  journal.)
 - **Acceptance:** integration test transcribes a 5 s fixture, asserts segment count > 0
 
 ### T-06 - Parse stage wrapper [REQ-003, REQ-004, REQ-035] [x]
@@ -478,6 +479,7 @@ needs an httpx client + dir paths) and a click `main()`. This task adds a pure
 ### T-59 - Zone walkthrough [REQ-013, REQ-037] [x] 2026-05-18
 - `GET /locations/{id}/walk?i=N` - steps through the zone's live observations in video-time order; one card per observation (frame, plant identity, count, status) with Prev/Next and `[`/`]` keys. The card links to `/plants/{id}` and `/mentions/{id}` - the walk is a review flip-through, not a second editor.
 - "Walk this zone" link on the zone page.
+- Repeats are collapsed (2026-05-19): when a `full_survey` run re-counts a plant an earlier run already recorded in the zone, the walk shows that plant once - via its most recent observation. Earlier observations of the same `(plant, location)` are hidden. `add_or_update` observations are additive (each a distinct individual) and are never collapsed.
 ### T-26 - Edit segment boundaries [REQ-013, REQ-030]
 - `POST /segments/{id}/edit` - adjust `start_s` / `end_s`; recomputes mention -> segment alignment for affected mentions
 - **Acceptance:** shifting a segment boundary re-attributes mentions that cross it; inventory recomputes for both affected locations
@@ -501,12 +503,11 @@ needs an httpx client + dir paths) and a click `main()`. This task adds a pure
 - `POST /observations/{id}/mark-unknown` - re-points the observation at the `Unidentified` sentinel plant (resolver's UNIDENTIFIED_GENUS, a real shared genus-only row - not a null plant_id, which would break joins) and sets `status='needs_id'`. Recomputes the location and auto-advances via `_next_after_pick`.
 - "None of these - mark still unknown" button below the candidates on the mention page, shown unless the observation is already `needs_id`.
 
-### T-27c - Nudge a mention's frame [REQ-013, REQ-030, REQ-037]
+### T-27c - Nudge a mention's frame [REQ-013, REQ-030, REQ-037] [x] done 2026-05-19
 > Added 2026-05-16 after E-14. whisper-timestamped puts 11/12 mention frames on the right plant; the remaining miss class is "speaker named the plant before the camera reached it" (the grapevine case - word timed correctly at 305.5s, camera arrives ~307s). The timestamp is not wrong, so a re-transcribe cannot fix it - the user corrects the frame by hand. This is distinct from T-27a (redraw bbox = wrong box on the right frame); T-27c = wrong frame.
-- On the mention detail page (T-22c), frame-nudge controls beside the displayed frame: step the shown frame backward / forward (e.g. -1s, -0.5s, +0.5s, +1s, and single-frame steps), re-served via the existing `GET /frames/{run_id}/{ts_ms}` route (extracts on demand at any millisecond).
-- `POST /observations/{id}/nudge-frame` - body: new `timestamp_s`. Updates `placements.timestamp_s` for the mention (the placement frame the locate/validate/render stages key on); leaves `bbox_*` and `source` unchanged - this corrects *which frame*, not the box.
-- A nudged placement keeps `source='vlm'` (or `'manual'` if also redrawn). The mention's `video_ts_s` is the spoken time and is NOT changed - only the placement's frame timestamp.
-- Optional: after a nudge, offer "redraw bbox on this frame" (hand-off to T-27a) since a new frame likely needs a new box.
+- On the mention detail page (T-22c), a frame-nudge slider beside the displayed frame: a range input spanning +/-5s of the current frame time (step 0.25s). Built as a slider rather than the spec's discrete step buttons - one control, drag to any position. Dragging re-points the `<img>` via the existing `GET /frames/{run_id}/{ts_ms}` route (extracts on demand at any millisecond) and arms a "Save this frame" button.
+- `POST /observations/{id}/nudge-frame` - body: new `timestamp_s`. Updates `placements.timestamp_s` for the mention; leaves `bbox_*` and `source` unchanged - this corrects *which frame*, not the box.
+- A nudged placement keeps `source='vlm'` (or `'manual'` if also redrawn). The mention's `video_ts_s` is the spoken time and is NOT changed - only the placement's frame timestamp. The mention page's displayed frame reads `placements.timestamp_s` when set, falling back to `video_ts_s`.
 - **Acceptance:** on the grapevine observation (frame at the mention timestamp shows the previous plant), nudge the frame forward ~1.5s; the displayed frame updates to show the grapevine; the placement's `timestamp_s` is saved; the mention detail page and any later render use the corrected frame; `mentions.video_ts_s` is untouched.
 
 ### T-28 - Count conflict resolution [REQ-011, REQ-013, REQ-030] [OBSOLETE]
@@ -514,21 +515,24 @@ needs an httpx client + dir paths) and a click `main()`. This task adds a pure
 ~~- `GET /conflicts` list view~~
 **Obsolete (2026-05-16, see journal).** REQ-011 changed to latest-run-wins for counts: a differing count between runs is not a conflict, so `recompute_inventory` no longer writes `count_conflicts` rows. There is nothing for a `/conflicts` resolution UI to act on. The `count_conflicts` table is retained empty in the schema (no migration) in case a future feature needs a user-reconciliation prompt. The attention-panel conflict counter was removed (`routes/jobs.py`, `job_detail.html`).
 
-### T-29 - Manual add [REQ-013, REQ-030]
-> Scope extended 2026-05-16 with an optional video-position picker. The parse
-> LLM occasionally merges or drops a plant (e.g. "I'm not sure what that is, I'm
-> not sure what that is, another finger lime" parsed as 2 mentions, not 3 - the
-> second unknown swallowed). Rather than build pause-detection to fix that one
-> failure mode, manual-add is the general recovery: any plant the parser missed
-> is added by hand, and can be pinned to where it appears in the video.
-- An "Add new" affordance (dashboard, location page, and from a run's mention list) opens a manual-add form.
-- The form takes the plant identity (genus / species? / cultivar? / common_name?, or an existing-plant pick) and an **optional video position**: the user picks a run + a timestamp by scrubbing the video (a frame is shown via the existing `GET /frames/{run_id}/{ts_ms}` route). When set, the observation gets that `run_id`, `timestamp_s`, `location_id` (from the segment the timestamp falls in), and a frame - so it behaves like a real mention. When not set, it is a plain manual observation with no video link.
-- `POST /manual-add` - new observation with `source='manual'`, `status='auto_confirm'`, no `mention_id`. Body: the identity, and optionally `run_id` + `timestamp_s`.
-- Optional photo upload to `data/uploads/<obs_id>.jpg` (for a manual-add with no video position).
-- Runs `recompute_inventory` for the affected location.
-- **Acceptance:**
-  - Add a manual observation with no video position: appears on the dashboard, recompute runs.
-  - Add a manual observation *with* a video position (pick a run, scrub to a timestamp): the observation has that `run_id` / `timestamp_s` / `location_id`, the frame at that timestamp is viewable, and it sits in sequence with the run's other observations. This recovers a plant the parser merged or dropped - e.g. adding the missed unknown plant at ~110s of the finger-lime sequence.
+### T-29 - Manual add [REQ-013, REQ-030] [x] done 2026-05-19
+> Scoped down 2026-05-19: the optional video-position picker and the extra
+> dashboard / mention-list entry points are dropped (journal 2026-05-19). The
+> built photo-upload flow is the whole of T-29. The motivating failure mode
+> (parser merges or drops a plant) is recovered by adding the plant by hand
+> with a photo; pinning it to a video timestamp was never used and is not
+> worth the scrub UI.
+- The `/manual-add` form (reached from the "Add plant" nav link) takes the
+  plant identity (genus / species? / cultivar? / common_name?, or an
+  existing-plant pick) and an optional photo.
+- `POST /manual-add/identify` - PlantNet-identifies the uploaded photo and
+  re-renders the form with the candidates to pick from.
+- `POST /manual-add` - new observation with `source='manual'`,
+  `status='auto_confirm'`, no `mention_id`, on the shared "Manual additions"
+  sentinel run. The uploaded photo becomes the observation's frame.
+- Runs `recompute_inventory` for the affected zone.
+- **Acceptance:** add a manual observation - it appears in the chosen zone,
+  `source='manual'`, and `recompute_inventory` runs. `tests/test_manual_add.py`.
 
 ---
 

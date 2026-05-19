@@ -169,6 +169,25 @@ Quick lookup for what's in this journal. Search the section heading + entry titl
 
 ## 1. Decisions
 
+### 2026-05-19 - T-29 manual-add: video-position picker and extra entry points dropped; task closed
+
+The 2026-05-18 entry below split T-29 into a built photo-upload slice and a
+deferred remainder: the optional video-position picker (scrub a run to a
+timestamp, pin the observation there) and "Add new" entry points on the
+dashboard and run mention-list.
+
+Both are dropped, and T-29 is closed as done. The photo-upload flow is how
+the feature is actually used - upload a photo of the missed plant, PlantNet
+identifies it, confirm and save. The video-position picker was never
+exercised; pinning a manual add to a video timestamp is a polish nicety
+(the observation sits in a run's sequence with a real frame) for the
+heaviest remaining piece of UI. The extra entry points are redundant - the
+"Add plant" nav link reaches the form from anywhere.
+
+What was added to close it properly: `tests/test_manual_add.py`, the one
+acceptance test the slice never had. If video-scrub position-pinning earns
+its place later, reopen with a fresh task.
+
 ### 2026-05-18 - License: PolyForm Noncommercial 1.0.0 - source-available, not open source
 
 The README long carried "open-source release is a future goal" and T-39 said
