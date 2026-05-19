@@ -952,8 +952,12 @@ table.zones a:hover { color: var(--bloom); }
 /* Each family/region is its own table - fix the Plant column so the
    Common name column aligns down the whole page. */
 .diversity-group table.plants { table-layout: fixed; }
-.diversity-group table.plants th:first-child,
-.diversity-group table.plants td:first-child { width: 22rem; }
+/* The Plant name column is wide; with a leading thumbnail column it is the
+   2nd cell, otherwise the 1st. */
+.diversity-group table.plants:not(.plants-with-thumbs) th:first-child,
+.diversity-group table.plants:not(.plants-with-thumbs) td:first-child { width: 22rem; }
+.diversity-group table.plants-with-thumbs th:nth-child(2),
+.diversity-group table.plants-with-thumbs td:nth-child(2) { width: 22rem; }
 .region-num {
   display: inline-block;
   width: 1.6rem;

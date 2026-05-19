@@ -23,6 +23,27 @@ from garden_inventory.taxonomy import _TDWG_LEVEL1
 router = APIRouter()
 
 
+def _plant_frames(conn) -> dict[int, str]:
+    """A representative frame per plant, as `{plant_id: "run/ts_ms"}` for the
+    /frames route - the plant's most recent framed live observation."""
+    frames: dict[int, str] = {}
+    for r in conn.execute(
+        """
+        SELECT o.plant_id,
+               o.run_id || '/' ||
+               CAST(ROUND(COALESCE(pl.timestamp_s, o.timestamp_s) * 1000)
+                    AS INTEGER) AS frame_ref
+        FROM plant_observations o
+        LEFT JOIN placements pl ON pl.mention_id = o.mention_id
+        WHERE o.status != 'superseded'
+          AND COALESCE(pl.timestamp_s, o.timestamp_s) IS NOT NULL
+        ORDER BY o.created_at DESC, o.id DESC
+        """
+    ).fetchall():
+        frames.setdefault(r["plant_id"], r["frame_ref"])
+    return frames
+
+
 @router.get("/diversity/regions", response_class=HTMLResponse,
             name="diversity_regions")
 def diversity_regions(request: Request) -> HTMLResponse:
@@ -30,6 +51,7 @@ def diversity_regions(request: Request) -> HTMLResponse:
     conn = connect(get_settings().db_path)
     try:
         rows = _inventory_rows(conn, visible_only=False, min_conf=0.0)
+        plant_frames = _plant_frames(conn)
     finally:
         conn.close()
 
@@ -37,6 +59,7 @@ def diversity_regions(request: Request) -> HTMLResponse:
     # locations counts once per region.
     groups: dict[str, dict[int, dict]] = {}
     for r in rows:
+        r["frame_ref"] = plant_frames.get(r["plant_id"])
         for region in r["native_regions"] or []:
             groups.setdefault(region, {})[r["plant_id"]] = r
 

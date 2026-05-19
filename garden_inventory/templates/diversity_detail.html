@@ -11,13 +11,24 @@
     {% else %}<span class="muted">&middot; {{ m.plants|length }} plant{{ '' if m.plants|length == 1 else 's' }}</span>{% endif %}
   </h2>
   {% if not m.missing %}
-  <table class="plants">
+  <table class="plants plants-with-thumbs">
     <thead>
-      <tr><th>Plant</th><th>Common name</th></tr>
+      <tr><th class="thumb-col" aria-label="Photo"></th>
+          <th>Plant</th><th>Common name</th></tr>
     </thead>
     <tbody>
       {% for p in m.plants %}
       <tr>
+        <td class="thumb-col">
+          <a class="plant-thumb" href="/plants/{{ p.plant_id }}">
+            {% if p.frame_ref %}
+            <img src="/frames/{{ p.frame_ref }}" loading="lazy"
+                 alt="{{ p.display_name }}">
+            {% else %}
+            <span class="plant-thumb-none" aria-hidden="true">&#127807;</span>
+            {% endif %}
+          </a>
+        </td>
         <td><a class="sci-name" href="/plants/{{ p.plant_id }}">{{ p.display_name }}</a></td>
         <td class="muted">{{ p.common_name or '-' }}</td>
       </tr>
