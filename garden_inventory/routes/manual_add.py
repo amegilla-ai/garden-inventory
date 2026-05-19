@@ -46,9 +46,7 @@ def manual_add_staged(token: str) -> FileResponse:
     at `data/uploads/staged_{token}`. The token is rejected if it contains a
     path separator, so it cannot escape the uploads directory.
     """
-    if "/" in token or "\\" in token or ".." in token:
-        raise HTTPException(status_code=400, detail="bad token")
-    path = _uploads_dir() / f"staged_{token}"
+    path = _uploads_dir() / f"staged_{_safe_token(token)}"
     if not path.is_file():
         raise HTTPException(status_code=404, detail="no staged photo")
     return FileResponse(path, media_type="image/jpeg")
@@ -155,19 +153,50 @@ def manual_add_form(
                   photo_token=None, near=near, plants=plants)
 
 
+def _safe_token(token: str) -> str:
+    """Reject a photo_token that could escape the uploads directory."""
+    if "/" in token or "\\" in token or ".." in token:
+        raise HTTPException(status_code=400, detail="bad photo token")
+    return token
+
+
+@router.post("/manual-add/upload", response_class=HTMLResponse,
+             name="manual_add_upload")
+async def manual_add_upload(
+    request: Request, photo: UploadFile
+) -> HTMLResponse:
+    """Step 1: stage the uploaded photo and re-render the form showing it.
+
+    No PlantNet call - the user can then run PlantNet on the photo, or skip
+    it and type the name. The staged file is keyed by `photo_token`.
+    """
+    suffix = Path(photo.filename or "photo.jpg").suffix or ".jpg"
+    token = uuid.uuid4().hex + suffix
+    staged = _uploads_dir() / f"staged_{token}"
+    with staged.open("wb") as out:
+        shutil.copyfileobj(photo.file, out)
+
+    conn = connect(get_settings().db_path)
+    try:
+        zones = _zones(conn)
+        plants = _plant_options(conn)
+    finally:
+        conn.close()
+    return render(request, "manual_add.html", zones=zones, candidates=None,
+                  photo_token=token, near=None, plants=plants)
+
+
 @router.post("/manual-add/identify", response_class=HTMLResponse,
              name="manual_add_identify")
 async def manual_add_identify(
-    request: Request, photo: UploadFile
+    request: Request, photo_token: str = Form(...)
 ) -> HTMLResponse:
-    """Save the uploaded photo and PlantNet-identify it; re-render the form
-    with the candidates so the user can pick an identity."""
+    """Step 2: PlantNet-identify an already-uploaded photo (by `photo_token`)
+    and re-render the form with the candidates to pick from."""
     settings = get_settings()
-    suffix = Path(photo.filename or "photo.jpg").suffix or ".jpg"
-    token = uuid.uuid4().hex
-    staged = _uploads_dir() / f"staged_{token}{suffix}"
-    with staged.open("wb") as out:
-        shutil.copyfileobj(photo.file, out)
+    staged = _uploads_dir() / f"staged_{_safe_token(photo_token)}"
+    if not staged.is_file():
+        raise HTTPException(status_code=404, detail="no staged photo")
 
     from pipeline.plantnet.run import identify, summarise
 
@@ -189,7 +218,7 @@ async def manual_add_identify(
     finally:
         conn.close()
     return render(request, "manual_add.html", zones=zones,
-                  candidates=candidates, photo_token=token + suffix,
+                  candidates=candidates, photo_token=photo_token,
                   identify_error=error, near=None, plants=plants)
 
 

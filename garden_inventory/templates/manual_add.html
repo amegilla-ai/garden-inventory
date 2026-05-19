@@ -33,23 +33,34 @@
   PlantNet, or just type the name.
 </p>
 
-{# Step 1 - upload a photo to identify. #}
+{# Photo section - upload first (shows the photo), then optionally run
+   PlantNet on it. Skipping PlantNet and typing the name is fine. #}
 <section>
-  <h2>Identify from a photo</h2>
-  <form method="post" action="/manual-add/identify" class="obs-edit"
+  <h2>Photo</h2>
+  {% if not photo_token %}
+  <p class="muted">Upload a photo of the plant. You can then run PlantNet to
+    identify it, or just type the name below.</p>
+  <form method="post" action="/manual-add/upload" class="obs-edit"
         enctype="multipart/form-data">
     <label>Photo
       <input type="file" name="photo" accept="image/*" required>
     </label>
-    <button type="submit">Identify with PlantNet</button>
+    <button type="submit">Upload photo</button>
   </form>
-  {% if identify_error %}<p class="warning">{{ identify_error }}</p>{% endif %}
-  {% if photo_token %}
-  {# The uploaded photo, shown back so the user sees what PlantNet matched. #}
+  {% else %}
+  {# The uploaded photo, shown back. #}
   <div class="frame-wrap manual-photo">
     <img src="/manual-add/staged/{{ photo_token }}" alt="uploaded photo">
   </div>
+  {% if not candidates %}
+  <form method="post" action="/manual-add/identify" class="manual-identify">
+    <input type="hidden" name="photo_token" value="{{ photo_token }}">
+    <button type="submit">Run PlantNet on this photo</button>
+  </form>
+  <p class="muted">Or skip identification and type the name below.</p>
   {% endif %}
+  {% endif %}
+  {% if identify_error %}<p class="warning">{{ identify_error }}</p>{% endif %}
   {% if candidates %}
   <p class="muted">PlantNet's candidates - pick one to fill the name, or
     type your own below. The GBIF and Wikipedia links open each candidate

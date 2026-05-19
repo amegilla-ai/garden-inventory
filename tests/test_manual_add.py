@@ -263,3 +263,28 @@ def test_manual_add_staged_photo_served():
         assert ok.headers["content-type"] == "image/jpeg"
         # An unknown token 404s rather than erroring.
         assert client.get("/manual-add/staged/nope.jpg").status_code == 404
+
+
+def test_manual_add_upload_stages_photo_without_plantnet():
+    """Step 1: uploading a photo stages it and shows it back, no PlantNet
+    call - the form re-renders with the photo and no candidates."""
+    _seed()
+    with TestClient(create_app()) as client:
+        r = client.post(
+            "/manual-add/upload",
+            files={"photo": ("p.jpg", b"\xff\xd8\xff fake jpeg", "image/jpeg")},
+        )
+        assert r.status_code == 200
+        body = r.text
+        # The staged photo is shown; a "Run PlantNet" step is offered.
+        assert "/manual-add/staged/" in body
+        assert "Run PlantNet" in body
+
+
+def test_manual_add_identify_rejects_unknown_token():
+    _seed()
+    with TestClient(create_app()) as client:
+        r = client.post("/manual-add/identify",
+                        data={"photo_token": "missing.jpg"},
+                        follow_redirects=False)
+        assert r.status_code == 404
