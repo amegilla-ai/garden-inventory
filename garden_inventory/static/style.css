@@ -762,6 +762,13 @@ table.zones a:hover { color: var(--bloom); }
   align-items: center;
   gap: 1rem;
 }
+/* The two redraw steps + the back link, laid out in a row. */
+.redraw-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.8rem 1rem;
+}
 
 .mark-unknown-form { margin-top: 0.75rem; }
 

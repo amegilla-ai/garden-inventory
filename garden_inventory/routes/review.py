@@ -889,21 +889,51 @@ def redraw_placement(request: Request, obs_id: int) -> HTMLResponse:
     )
 
 
-@router.post("/observations/{obs_id}/redraw-bbox", name="redraw_bbox")
-async def redraw_bbox(
+@router.post("/observations/{obs_id}/save-bbox", name="save_bbox")
+async def save_bbox(
     obs_id: int,
     bbox_x: float = Form(...),
     bbox_y: float = Form(...),
     bbox_w: float = Form(...),
     bbox_h: float = Form(...),
 ) -> RedirectResponse:
-    """Save a hand-drawn bounding box and re-run PlantNet on the new crop.
+    """Save a hand-drawn bounding box (step 1 of the redraw flow, T-27a).
 
-    Updates the `placements` row (`source='manual'`), supersedes the mention's
-    existing `plantnet_candidates`, crops the frame to the new box, calls
-    PlantNet, and inserts the fresh candidates (`bbox_source='manual_redraw'`).
-    The user then picks one on the mention page (the T-27 pick flow) - the
-    redraw does not re-run the resolver (see journal 2026-05-18).
+    Updates the `placements` row to the new box (`source='manual'`). No
+    PlantNet call and no quota use - re-running PlantNet on the saved box is
+    the separate `redraw-bbox` step. Returns to the redraw page.
+    """
+    box = (bbox_x, bbox_y, bbox_w, bbox_h)
+    if not all(0.0 <= v <= 1.0 for v in box) or bbox_w <= 0 or bbox_h <= 0:
+        raise HTTPException(status_code=422, detail="bbox must be normalised 0..1")
+
+    conn = connect(get_settings().db_path)
+    try:
+        pl = _observation_placement(conn, obs_id)
+        if pl is None:
+            raise HTTPException(status_code=404, detail=f"no observation {obs_id}")
+        conn.execute(
+            "UPDATE placements SET bbox_x = ?, bbox_y = ?, bbox_w = ?, "
+            "bbox_h = ?, source = 'manual', updated_at = datetime('now') "
+            "WHERE mention_id = ?",
+            (*box, pl["mention_id"]),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return RedirectResponse(f"/observations/{obs_id}/placement",
+                            status_code=303)
+
+
+@router.post("/observations/{obs_id}/redraw-bbox", name="redraw_bbox")
+async def redraw_bbox(obs_id: int) -> RedirectResponse:
+    """Re-run PlantNet on the observation's current crop box (step 2, T-27a).
+
+    Uses the box already saved on the `placements` row (see `save-bbox`),
+    supersedes the mention's existing `plantnet_candidates`, crops the frame
+    to that box, calls PlantNet, and inserts the fresh candidates
+    (`bbox_source='manual_redraw'`). The user then picks one on the mention
+    page; the redraw does not re-run the resolver (see journal 2026-05-18).
     """
     from garden_inventory.stages.validate import (
         _persist_candidates,
@@ -913,16 +943,17 @@ async def redraw_bbox(
     )
     from pipeline.plantnet.run import extract_frame_at, identify
 
-    box = (bbox_x, bbox_y, bbox_w, bbox_h)
-    if not all(0.0 <= v <= 1.0 for v in box) or bbox_w <= 0 or bbox_h <= 0:
-        raise HTTPException(status_code=422, detail="bbox must be normalised 0..1")
-
     settings = get_settings()
     conn = connect(settings.db_path)
     try:
         pl = _observation_placement(conn, obs_id)
         if pl is None:
             raise HTTPException(status_code=404, detail=f"no observation {obs_id}")
+        if pl["bbox"] is None:
+            raise HTTPException(
+                status_code=409,
+                detail="draw and save a crop box before re-running PlantNet.",
+            )
         if quota_remaining(conn, settings.plantnet_daily_limit) < 1:
             raise HTTPException(
                 status_code=409,
@@ -932,14 +963,8 @@ async def redraw_bbox(
         if video is None or not video.exists():
             raise HTTPException(status_code=404, detail="video not available")
 
-        # Update the placement to the hand-drawn box.
-        conn.execute(
-            "UPDATE placements SET bbox_x = ?, bbox_y = ?, bbox_w = ?, "
-            "bbox_h = ?, source = 'manual', updated_at = datetime('now') "
-            "WHERE mention_id = ?",
-            (*box, pl["mention_id"]),
-        )
-        # Crop the frame to the new box and re-identify.
+        box = pl["bbox"]
+        # Crop the frame to the saved box and re-identify.
         cache = (Path(settings.output_dir).parent / "data" / "frames"
                  / str(pl["run_id"]) / "glance")
         ts_ms = int(round(pl["timestamp_s"] * 1000))

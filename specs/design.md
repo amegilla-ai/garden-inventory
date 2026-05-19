@@ -913,7 +913,8 @@ POST /observations/{id}/looks-wrong   demote auto_confirm -> needs_review
 POST /observations/{id}/mark-unknown  status -> needs_id
 POST /observations/{id}/pick-candidate    pick one of the resolver's candidates
 POST /observations/{id}/pick-plantnet     pick one of the PlantNet candidates (after a redraw)
-POST /observations/{id}/redraw-bbox       save a new bbox, re-run PlantNet on the crop (REQ-005)
+POST /observations/{id}/save-bbox         save a hand-drawn crop box (redraw step 1)
+POST /observations/{id}/redraw-bbox       re-run PlantNet on the saved crop box (redraw step 2, REQ-005)
 POST /observations/{id}/nudge-frame       move the placement frame timestamp (T-27c; no re-ID)
 POST /observations/{id}/reattribute       re-point to a different plant identity
 POST /observations/bulk-reattribute       re-point several observations at once

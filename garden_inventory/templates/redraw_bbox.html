@@ -1,11 +1,12 @@
 {% extends "base.html" %}
 {% block title %}Redraw bounding box - garden-inventory{% endblock %}
 {% block content %}
-<h1>Redraw the bounding box</h1>
+<h1>Redraw the crop box</h1>
 <p class="muted">
-  Drag a box around the plant, then re-run PlantNet on that crop. A tighter
-  box gives PlantNet a cleaner image to identify. Re-running uses one
-  PlantNet request from today's quota.
+  Two steps. First drag a box around the plant and <strong>save the crop
+  box</strong> - a tighter box gives PlantNet a cleaner image. Then
+  <strong>re-run PlantNet</strong> on that crop; re-running uses one PlantNet
+  request from today's quota.
 </p>
 
 <div class="redraw-stage" id="stage">
@@ -16,17 +17,34 @@
        data-w="{{ bbox[2] }}" data-h="{{ bbox[3] }}"{% endif %}></div>
 </div>
 
-<form method="post" action="/observations/{{ obs_id }}/redraw-bbox"
-      id="redraw-form" class="redraw-form">
-  <input type="hidden" name="bbox_x" id="f-x">
-  <input type="hidden" name="bbox_y" id="f-y">
-  <input type="hidden" name="bbox_w" id="f-w">
-  <input type="hidden" name="bbox_h" id="f-h">
-  <button type="submit" id="redraw-submit" disabled>
-    Re-run PlantNet on this crop
-  </button>
-  <a href="/mentions/{{ mention_id }}">Cancel</a>
-</form>
+<div class="redraw-actions">
+  <form method="post" action="/observations/{{ obs_id }}/save-bbox"
+        id="redraw-form" class="redraw-form">
+    <input type="hidden" name="bbox_x" id="f-x">
+    <input type="hidden" name="bbox_y" id="f-y">
+    <input type="hidden" name="bbox_w" id="f-w">
+    <input type="hidden" name="bbox_h" id="f-h">
+    <button type="submit" id="redraw-submit" disabled>
+      Step 1 - Save crop box
+    </button>
+  </form>
+
+  <form method="post" action="/observations/{{ obs_id }}/redraw-bbox"
+        class="redraw-form">
+    <button type="submit" {% if not bbox %}disabled{% endif %}>
+      Step 2 - Re-run PlantNet on the saved box
+    </button>
+  </form>
+
+  <a href="/mentions/{{ mention_id }}">Done / back to observation</a>
+</div>
+
+{% if bbox %}
+<p class="muted">A saved crop box is in place. Adjust and save it again, or
+  re-run PlantNet on it.</p>
+{% else %}
+<p class="muted">No crop box saved yet - draw one and save it first.</p>
+{% endif %}
 
 <script>
 (function () {
