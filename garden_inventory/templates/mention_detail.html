@@ -7,7 +7,9 @@
   {% if prev_id %}<a id="prev-m" href="/mentions/{{ prev_id }}{{ q }}">&larr; Prev</a>{% endif %}
   {% if position %}<span class="mention-pos">{{ position[0] }} of {{ position[1] }}</span>{% endif %}
   {% if next_id %}<a id="next-m" href="/mentions/{{ next_id }}{{ q }}">Next &rarr;</a>{% endif %}
-  {% if from_queue %}
+  {% if return_to %}
+  <a class="back-link" href="{{ return_to }}">&larr; back to the walk</a>
+  {% elif from_queue %}
   <a class="back-link" href="/{{ from_queue }}">back to {{ from_queue }}</a>
   {% endif %}
 </nav>
@@ -16,6 +18,10 @@
   <span class="page-kind">Observation: {{ m.id }}</span>
   "{{ m.spoken_text }}"
 </h1>
+
+{# When the page was opened from the zone walk, every edit action carries
+   the walk URL back so the user lands on the same card after editing. #}
+{% macro return_field() %}{% if return_to %}<input type="hidden" name="redirect_to" value="{{ return_to }}">{% endif %}{% endmacro %}
 
 <div class="mention-detail">
 
@@ -52,6 +58,7 @@
              step="0.25" value="{{ frame_ts_s }}">
       <span class="nudge-readout" id="nudge-readout">{{ '%.2f'|format(frame_ts_s) }}s</span>
       <input type="hidden" name="timestamp_s" id="nudge-ts" value="{{ frame_ts_s }}">
+      {{ return_field() }}
       <button type="submit" id="nudge-save" disabled>Save this frame</button>
     </form>
     {% endif %}
@@ -123,6 +130,7 @@
         <input type="hidden" name="timestamp_s"
                value="{% if observation.timestamp_s is not none %}{{ observation.timestamp_s }}{% endif %}">
         <input type="hidden" name="notes" value="{{ observation.notes or '' }}">
+        {{ return_field() }}
         <label for="count-input">Count</label>
         <input type="number" id="count-input" class="count-input"
                name="count" min="0" required value="{{ observation.count }}">
@@ -132,7 +140,8 @@
     {% set current_zone = (zone_options | selectattr('id', 'equalto', observation.location_id) | first) %}
     <form method="post" action="/observations/{{ obs_id }}/move-zone"
           class="quick-edit-row move-zone" id="move-zone-form">
-      <input type="hidden" name="redirect_to" value="/mentions/{{ m.id }}">
+      <input type="hidden" name="redirect_to"
+             value="{{ return_to or ('/mentions/' ~ m.id) }}">
       <label for="zone-select">Zone</label>
       <select name="location_id" id="zone-select" aria-label="Zone"
               data-current="{{ observation.location_id }}">
@@ -175,6 +184,7 @@
           class="cand-action">
       <input type="hidden" name="plantnet_id" value="{{ p.id }}">
       {% if from_queue %}<input type="hidden" name="from" value="{{ from_queue }}">{% endif %}
+      {{ return_field() }}
       <button type="submit">Use this identity</button>
     </form>
   </div>
@@ -226,6 +236,7 @@
           class="cand-action">
       <input type="hidden" name="candidate_id" value="{{ c.id }}">
       {% if from_queue %}<input type="hidden" name="from" value="{{ from_queue }}">{% endif %}
+      {{ return_field() }}
       <button type="submit">Pick this identity</button>
     </form>
     {% endif %}
@@ -237,6 +248,7 @@
   <form method="post" action="/observations/{{ obs_id }}/mark-unknown"
         class="mark-unknown-form">
     {% if from_queue %}<input type="hidden" name="from" value="{{ from_queue }}">{% endif %}
+    {{ return_field() }}
     <button type="submit">None of these - mark still unknown</button>
   </form>
   {% endif %}
@@ -272,6 +284,7 @@
     </ul>
     <form method="post" action="/observations/{{ obs_id }}/reattribute"
           class="obs-edit">
+      {{ return_field() }}
       <label>Pick an existing plant
         <select name="plant_id">
           <option value="">- new identity below -</option>

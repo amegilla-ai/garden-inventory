@@ -36,9 +36,12 @@
         {% if current.common_name %}
         <span class="walk-common muted">{{ current.common_name }}</span>{% endif %}
       </p>
+      {# Edits carry the walk URL back so editing returns to this card. #}
+      {% set walk_url = '/locations/' ~ location.id ~ '/walk?i=' ~ index %}
       <span class="walk-head-links">
         {% if current.mention_id is not none %}
-        <a class="walk-edit" href="/mentions/{{ current.mention_id }}">Edit observation</a>
+        <a class="walk-edit"
+           href="/mentions/{{ current.mention_id }}?return_to={{ walk_url | urlencode }}">Edit observation</a>
         <span class="walk-link-sep" aria-hidden="true">|</span>
         {% endif %}
         <a class="walk-edit" href="/manual-add?near_obs={{ current.obs_id }}">Add a plant near here</a>

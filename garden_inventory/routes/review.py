@@ -135,6 +135,7 @@ async def pick_candidate(
     obs_id: int,
     candidate_id: int = Form(...),
     from_queue: str | None = Form(default=None, alias="from"),
+    redirect_to: str | None = Form(default=None),
 ) -> RedirectResponse:
     """Confirm an observation's identity by picking one of its mention's
     candidates (T-27, REQ-013/030/037/040).
@@ -247,6 +248,9 @@ async def pick_candidate(
     finally:
         conn.close()
 
+    # An explicit return target (the walk, say) wins over queue auto-advance.
+    if redirect_to:
+        return RedirectResponse(url=redirect_to, status_code=303)
     if next_id is not None:
         url = f"/mentions/{next_id}"
         if from_queue:
@@ -260,6 +264,7 @@ async def pick_candidate(
 async def mark_unknown(
     obs_id: int,
     from_queue: str | None = Form(default=None, alias="from"),
+    redirect_to: str | None = Form(default=None),
 ) -> RedirectResponse:
     """Mark an observation as genuinely unidentified (T-27b, REQ-037).
 
@@ -302,6 +307,8 @@ async def mark_unknown(
     finally:
         conn.close()
 
+    if redirect_to:
+        return RedirectResponse(url=redirect_to, status_code=303)
     if next_id is not None:
         url = f"/mentions/{next_id}"
         if from_queue:
@@ -316,6 +323,7 @@ async def pick_plantnet(
     obs_id: int,
     plantnet_id: int = Form(...),
     from_queue: str | None = Form(default=None, alias="from"),
+    redirect_to: str | None = Form(default=None),
 ) -> RedirectResponse:
     """Confirm an observation's identity from a PlantNet candidate (T-27a).
 
@@ -368,6 +376,8 @@ async def pick_plantnet(
         conn.commit()
     finally:
         conn.close()
+    if redirect_to:
+        return RedirectResponse(url=redirect_to, status_code=303)
     url = f"/mentions/{obs['mention_id']}" if obs["mention_id"] else "/"
     if from_queue and obs["mention_id"]:
         url += f"?from={from_queue}"
@@ -523,6 +533,7 @@ async def reattribute(
     species: str | None = Form(default=None),
     cultivar: str | None = Form(default=None),
     common_name: str | None = Form(default=None),
+    redirect_to: str | None = Form(default=None),
 ) -> RedirectResponse:
     """Re-attribute an observation to a different plant (T-23a, REQ-013/030/040).
 
@@ -605,6 +616,8 @@ async def reattribute(
     finally:
         conn.close()
 
+    if redirect_to:
+        return RedirectResponse(url=redirect_to, status_code=303)
     if mention_id is not None:
         return RedirectResponse(url=f"/mentions/{mention_id}", status_code=303)
     return RedirectResponse(url="/", status_code=303)
@@ -1025,6 +1038,7 @@ async def redraw_bbox(obs_id: int) -> RedirectResponse:
 async def nudge_frame(
     obs_id: int,
     timestamp_s: float = Form(...),
+    redirect_to: str | None = Form(default=None),
 ) -> RedirectResponse:
     """Move the placement's frame timestamp to `timestamp_s` (T-27c).
 
@@ -1050,7 +1064,8 @@ async def nudge_frame(
         mention_id = pl["mention_id"]
     finally:
         conn.close()
-    return RedirectResponse(f"/mentions/{mention_id}", status_code=303)
+    return RedirectResponse(redirect_to or f"/mentions/{mention_id}",
+                            status_code=303)
 
 
 # --- T-22c: mention detail page (REQ-037, REQ-005, REQ-013) ---
@@ -1116,6 +1131,7 @@ def mention_detail(
     request: Request,
     mention_id: int,
     from_queue: str | None = Query(default=None, alias="from"),
+    return_to: str | None = Query(default=None),
 ) -> HTMLResponse:
     """Per-mention evidence audit: frame + bbox, candidates, parse output,
     discourse anchor, raw artefacts. The `?from=` query param sets the
@@ -1333,5 +1349,6 @@ def mention_detail(
         plantnet_raw=plantnet_raw,
         plantnet_redrawn=plantnet_redrawn,
         from_queue=from_queue,
+        return_to=return_to,
         prev_id=prev_id, next_id=next_id, position=position,
     )
