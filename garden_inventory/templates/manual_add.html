@@ -44,9 +44,16 @@
     <button type="submit">Identify with PlantNet</button>
   </form>
   {% if identify_error %}<p class="warning">{{ identify_error }}</p>{% endif %}
+  {% if photo_token %}
+  {# The uploaded photo, shown back so the user sees what PlantNet matched. #}
+  <div class="frame-wrap manual-photo">
+    <img src="/manual-add/staged/{{ photo_token }}" alt="uploaded photo">
+  </div>
+  {% endif %}
   {% if candidates %}
   <p class="muted">PlantNet's candidates - pick one to fill the name, or
-    type your own below.</p>
+    type your own below. The GBIF and Wikipedia links open each candidate
+    for a closer look.</p>
   <ul class="manual-candidates">
     {% for c in candidates %}
     <li>
@@ -58,6 +65,12 @@
         {% if c.common_name %}<span class="muted">({{ c.common_name }})</span>{% endif %}
         <span class="cand-score">{{ '%.2f'|format(c.score) }}</span>
       </button>
+      <span class="cand-links">
+        <a href="https://www.gbif.org/species/search?q={{ c.scientific_name|urlencode }}"
+           target="_blank" rel="noopener">GBIF</a>
+        <a href="https://en.wikipedia.org/w/index.php?search={{ c.scientific_name|urlencode }}"
+           target="_blank" rel="noopener">Wikipedia</a>
+      </span>
     </li>
     {% endfor %}
   </ul>

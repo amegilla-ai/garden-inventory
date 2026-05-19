@@ -793,12 +793,34 @@ table.zones a:hover { color: var(--bloom); }
 
 /* Manual-add PlantNet candidate picker (T-29). */
 .manual-candidates { list-style: none; padding: 0; margin: 0.5rem 0; }
-.manual-candidates li { margin: 0.35rem 0; }
+.manual-candidates li {
+  margin: 0.35rem 0;
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+}
+.manual-candidates .cand-links {
+  display: flex;
+  gap: 0.7rem;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+.manual-candidates .cand-links a { color: var(--jade); text-decoration: none; }
+.manual-candidates .cand-links a:hover { text-decoration: underline; }
+/* The uploaded photo shown back after PlantNet identify. */
+.manual-photo { margin: 0.8rem 0; }
+.manual-photo img {
+  display: block;
+  max-width: 100%;
+  max-height: 18rem;
+  width: auto;
+  border-radius: var(--radius-soft);
+}
 .cand-pick {
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  width: 100%;
+  flex: 1;
   text-align: left;
   padding: 0.5rem 0.8rem;
   background: var(--cream);

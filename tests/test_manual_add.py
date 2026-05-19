@@ -19,6 +19,9 @@ from garden_inventory.server import create_app
 def _isolated_db(tmp_path, monkeypatch):
     monkeypatch.setenv("DB_PATH", str(tmp_path / "garden.db"))
     monkeypatch.setenv("VIDEOS_DIR", str(tmp_path / "videos"))
+    # OUTPUT_DIR's parent holds data/uploads - isolate it so a test writing a
+    # staged photo does not touch the real uploads directory.
+    monkeypatch.setenv("OUTPUT_DIR", str(tmp_path / "out" / "plant-labels"))
     monkeypatch.setenv("PLANTNET_API_KEY", "test-key")
     get_settings.cache_clear()
     migrate(get_settings().db_path)
@@ -247,3 +250,16 @@ def test_manual_add_unknown_location_404():
                         data={"location_id": 999, "genus": "Acer"},
                         follow_redirects=False)
         assert r.status_code == 404
+
+
+def test_manual_add_staged_photo_served():
+    """A staged upload is served back so the form can show the photo."""
+    from garden_inventory.routes.manual_add import _uploads_dir
+    staged = _uploads_dir() / "staged_abc123.jpg"
+    staged.write_bytes(b"\xff\xd8\xff fake jpeg")
+    with TestClient(create_app()) as client:
+        ok = client.get("/manual-add/staged/abc123.jpg")
+        assert ok.status_code == 200
+        assert ok.headers["content-type"] == "image/jpeg"
+        # An unknown token 404s rather than erroring.
+        assert client.get("/manual-add/staged/nope.jpg").status_code == 404

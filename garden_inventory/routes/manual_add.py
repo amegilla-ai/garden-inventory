@@ -16,7 +16,7 @@ import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
 from garden_inventory.config import get_settings
 from garden_inventory.db import connect
@@ -36,6 +36,22 @@ def _uploads_dir() -> Path:
     d = Path(get_settings().output_dir).parent / "data" / "uploads"
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+@router.get("/manual-add/staged/{token}", name="manual_add_staged")
+def manual_add_staged(token: str) -> FileResponse:
+    """Serve a just-uploaded manual-add photo so the form can show it.
+
+    `token` is the `photo_token` (a hex id + suffix); the staged file lives
+    at `data/uploads/staged_{token}`. The token is rejected if it contains a
+    path separator, so it cannot escape the uploads directory.
+    """
+    if "/" in token or "\\" in token or ".." in token:
+        raise HTTPException(status_code=400, detail="bad token")
+    path = _uploads_dir() / f"staged_{token}"
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="no staged photo")
+    return FileResponse(path, media_type="image/jpeg")
 
 
 def _manual_run_id(conn) -> int:
