@@ -452,13 +452,14 @@ def test_zone_walk_keeps_additive_observations():
         assert "of 2" in resp.text  # both additive observations kept
 
 
-def test_plant_shuffle_photo_picks_a_different_frame():
-    """Shuffle picks a framed observation as the plant's thumbnail; with two
-    framed observations it chooses the one not currently set."""
+def test_shuffle_all_photos_chooses_thumbnails():
+    """The single global shuffle picks a framed observation as each plant's
+    and zone's thumbnail."""
     _seed()
     conn = connect(get_settings().db_path)
     try:
-        # Plant 1 already has obs 1 (ts 12.0). Add a second framed obs.
+        # Plant 1 (obs 1, ts 12.0) is framed. Add a second framed obs so the
+        # shuffle has a choice.
         conn.execute(
             "INSERT INTO plant_observations(id, run_id, plant_id, "
             "location_id, count, timestamp_s, status, "
@@ -469,31 +470,17 @@ def test_plant_shuffle_photo_picks_a_different_frame():
     finally:
         conn.close()
     with TestClient(create_app()) as client:
-        r = client.post("/plants/1/shuffle-photo", follow_redirects=False)
+        r = client.post("/shuffle-photos", follow_redirects=False)
         assert r.status_code == 303
-    chosen = connect(get_settings().db_path).execute(
-        "SELECT thumbnail_observation_id FROM plants WHERE id = 1"
-    ).fetchone()[0]
-    assert chosen in (1, 50)
-
-
-def test_zone_shuffle_photo_sets_a_thumbnail():
-    _seed()
-    with TestClient(create_app()) as client:
-        r = client.post("/locations/2/shuffle-photo", follow_redirects=False)
-        assert r.status_code == 303
-    # Zone 2's only framed-ish obs is obs 2 (no ts) - it has no frame, so
-    # nothing is chosen. Zone 1 has obs 1 (framed).
-    with TestClient(create_app()) as client:
-        client.post("/locations/1/shuffle-photo", follow_redirects=False)
-    chosen = connect(get_settings().db_path).execute(
-        "SELECT thumbnail_observation_id FROM locations WHERE id = 1"
-    ).fetchone()[0]
-    assert chosen == 1
-
-
-def test_plant_shuffle_photo_404_for_unknown_plant():
-    _seed()
-    with TestClient(create_app()) as client:
-        r = client.post("/plants/999/shuffle-photo", follow_redirects=False)
-        assert r.status_code == 404
+    conn = connect(get_settings().db_path)
+    try:
+        plant = conn.execute(
+            "SELECT thumbnail_observation_id FROM plants WHERE id = 1"
+        ).fetchone()[0]
+        zone = conn.execute(
+            "SELECT thumbnail_observation_id FROM locations WHERE id = 1"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert plant in (1, 50)   # a framed observation of plant 1
+    assert zone in (1, 50)    # a framed observation in zone 1

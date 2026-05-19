@@ -930,8 +930,6 @@ POST /manual-add/identify       PlantNet-identify an already-staged photo (by to
 GET  /manual-add/staged/{token} serve a just-uploaded photo so the form can show it
 POST /manual-add                create the manual observation (identity, or a picked
                                 plant, or none = an Unidentified needs_id observation)
-POST /plants/{id}/shuffle-photo       pick a new random thumbnail for the plant (T-60)
-POST /locations/{id}/shuffle-photo    pick a new random thumbnail for the zone (T-60)
 POST /shuffle-photos                  reshuffle every plant and zone thumbnail (T-60)
 ```
 

@@ -22,11 +22,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from garden_inventory import biodiversity
 from garden_inventory.config import get_settings
 from garden_inventory.db import connect
-from garden_inventory.frames import (
-    plant_frame_refs,
-    shuffle_plant_thumbnail,
-    shuffle_zone_thumbnail,
-)
+from garden_inventory.frames import plant_frame_refs
 from garden_inventory.models import Plant
 from garden_inventory.server import render
 from garden_inventory.stages.inventory import recompute_inventory
@@ -333,46 +329,6 @@ def _plant_neighbours(
     i = ids.index(plant_id)
     return (ids[i - 1] if i > 0 else None,
             ids[i + 1] if i < len(ids) - 1 else None)
-
-
-@router.post("/plants/{plant_id}/shuffle-photo", name="plant_shuffle_photo")
-async def plant_shuffle_photo(
-    plant_id: int, redirect_to: str | None = Form(default=None)
-) -> RedirectResponse:
-    """Pick a new random thumbnail for this plant (T-60)."""
-    conn = connect(get_settings().db_path)
-    try:
-        if conn.execute(
-            "SELECT 1 FROM plants WHERE id = ?", (plant_id,)
-        ).fetchone() is None:
-            raise HTTPException(status_code=404, detail=f"no plant {plant_id}")
-        shuffle_plant_thumbnail(conn, plant_id)
-        conn.commit()
-    finally:
-        conn.close()
-    return RedirectResponse(redirect_to or f"/plants/{plant_id}",
-                            status_code=303)
-
-
-@router.post("/locations/{location_id}/shuffle-photo",
-             name="zone_shuffle_photo")
-async def zone_shuffle_photo(
-    location_id: int, redirect_to: str | None = Form(default=None)
-) -> RedirectResponse:
-    """Pick a new random thumbnail for this zone (T-60)."""
-    conn = connect(get_settings().db_path)
-    try:
-        if conn.execute(
-            "SELECT 1 FROM locations WHERE id = ?", (location_id,)
-        ).fetchone() is None:
-            raise HTTPException(status_code=404,
-                                detail=f"no location {location_id}")
-        shuffle_zone_thumbnail(conn, location_id)
-        conn.commit()
-    finally:
-        conn.close()
-    return RedirectResponse(redirect_to or f"/locations/{location_id}",
-                            status_code=303)
 
 
 # Sort keys for the all-plants table. count/obs sort descending, names up.

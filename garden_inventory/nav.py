@@ -88,25 +88,45 @@ def nav_strip_frames(conn: sqlite3.Connection, cache_root: Path) -> list[str]:
     over videos, not draining the newest). Only frames already extracted to
     the cache are returned, so the strip never shows a broken image; it does
     not extract on demand. Cheap enough for every page - one indexed query.
+
+    A plant's chosen thumbnail observation (T-60, the "shuffle photos"
+    button) is preferred when its frame is already cached, so reshuffling
+    visibly reaches the strip too.
     """
     rows = conn.execute(
-        "SELECT run_id, timestamp_s, plant_id FROM plant_observations "
+        "SELECT id, run_id, timestamp_s, plant_id FROM plant_observations "
         "WHERE status = 'auto_confirm' AND timestamp_s IS NOT NULL "
         "ORDER BY run_id DESC, id DESC"
     ).fetchall()
+    # The chosen thumbnail observation per plant, if any (T-60).
+    chosen = {
+        r["id"]: r["thumbnail_observation_id"]
+        for r in conn.execute(
+            "SELECT id, thumbnail_observation_id FROM plants "
+            "WHERE thumbnail_observation_id IS NOT NULL"
+        ).fetchall()
+    }
 
-    # One cached frame per plant; bucket the candidates by run.
-    seen_plants: set[int] = set()
-    by_run: dict[int, list[str]] = {}
+    def is_cached(run_id: int, ts_ms: int) -> bool:
+        return (cache_root / str(run_id) / "glance"
+                / f"frame_{ts_ms:07d}.jpg").exists()
+
+    # One cached frame per plant. A plant's chosen thumbnail observation wins
+    # when its frame is cached, so "shuffle photos" reaches the strip; else
+    # the most recent cached frame (rows are newest-first).
+    per_plant: dict[int, tuple[int, int]] = {}   # plant_id -> (run_id, ts_ms)
     for r in rows:
-        if r["plant_id"] in seen_plants:
-            continue
         ts_ms = int(r["timestamp_s"] * 1000)
-        cached = cache_root / str(r["run_id"]) / "glance" / f"frame_{ts_ms:07d}.jpg"
-        if not cached.exists():
+        if not is_cached(r["run_id"], ts_ms):
             continue
-        seen_plants.add(r["plant_id"])
-        by_run.setdefault(r["run_id"], []).append(f"/frames/{r['run_id']}/{ts_ms}")
+        plant = r["plant_id"]
+        is_chosen = r["id"] == chosen.get(plant)
+        if plant not in per_plant or is_chosen:
+            per_plant[plant] = (r["run_id"], ts_ms)
+
+    by_run: dict[int, list[str]] = {}
+    for run_id, ts_ms in per_plant.values():
+        by_run.setdefault(run_id, []).append(f"/frames/{run_id}/{ts_ms}")
 
     # Round-robin across runs so the strip is not all one video.
     urls: list[str] = []

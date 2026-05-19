@@ -492,12 +492,12 @@ needs an httpx client + dir paths) and a click `main()`. This task adds a pure
   the chosen observation when set and still a live framed observation, else
   the default. Replaces the frame-ref subquery that was duplicated across the
   dashboard, /plants, zone, diversity, and threatened-list routes.
-- `POST /plants/{id}/shuffle-photo` and `POST /locations/{id}/shuffle-photo`
-  pick a random framed observation (a different one from the current where
-  possible) and save it. `POST /shuffle-photos` reshuffles every plant and
-  zone at once.
-- "Shuffle thumbnail photo" buttons on the plant and zone pages; "Shuffle all
-  photos" on the dashboard.
+- `POST /shuffle-photos` reshuffles every plant's and zone's thumbnail in one
+  pass, each to a random framed observation (a different one from the current
+  where possible). A single "Shuffle all photos" action on the dashboard
+  actions line - no per-page buttons (dropped 2026-05-19 as clutter). The
+  reshuffle also reaches the nav photo strip, which prefers a plant's chosen
+  thumbnail when that frame is cached.
 - A chosen observation that is later superseded or deleted falls back to the
   default - the FK is not enforced-on-delete, the frame helper just skips it.
 ### T-26 - Edit segment boundaries [REQ-013, REQ-030]

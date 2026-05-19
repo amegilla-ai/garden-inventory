@@ -72,13 +72,6 @@
     </a>
     {% endfor %}
   </div>
-  {% if framed|length > 1 %}
-  <form method="post" action="/plants/{{ plant.id }}/shuffle-photo"
-        class="shuffle-photo">
-    <input type="hidden" name="redirect_to" value="/plants/{{ plant.id }}">
-    <button type="submit">Shuffle thumbnail photo</button>
-  </form>
-  {% endif %}
   {% endif %}
 </section>
 

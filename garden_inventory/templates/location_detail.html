@@ -10,15 +10,7 @@
 </p>
 
 {% if rows %}
-<p class="zone-actions">
-  <a class="cta" href="/locations/{{ location.id }}/walk">Walk this zone</a>
-  <form method="post" action="/locations/{{ location.id }}/shuffle-photo"
-        class="shuffle-photo">
-    <input type="hidden" name="redirect_to"
-           value="/locations/{{ location.id }}">
-    <button type="submit">Shuffle thumbnail photo</button>
-  </form>
-</p>
+<p><a class="cta" href="/locations/{{ location.id }}/walk">Walk this zone</a></p>
 {% endif %}
 
 <details class="rename-zone">

@@ -498,24 +498,27 @@ progress { width: 100%; height: 1rem; }
   margin: 0 0 1.5rem;
   font-size: 0.92rem;
 }
-.actions-line a {
-  color: var(--ink-soft);
-  text-decoration: none;
-}
-.actions-line a:hover { color: var(--moss); }
-.actions-line a.urgent { color: var(--bloom-deep); font-weight: 600; }
-/* A POST action ("shuffle all photos") sitting inline with the link
-   actions - a bare button styled to match the links, same size. */
-.actions-line .actions-form { display: inline; margin: 0; }
+/* Link actions and the one POST action ("shuffle all photos") are styled
+   identically - the button is fully reset so it reads as a plain action,
+   not a chrome button. The form uses display:contents so the button is a
+   direct flex child, sharing the row's gap and baseline. */
+.actions-line a,
 .actions-line .actions-form button {
   font: inherit;
+  margin: 0;
   padding: 0;
   border: none;
   background: none;
+  -webkit-appearance: none;
+  appearance: none;
   color: var(--ink-soft);
+  text-decoration: none;
   cursor: pointer;
 }
+.actions-line a:hover,
 .actions-line .actions-form button:hover { color: var(--moss); }
+.actions-line a.urgent { color: var(--bloom-deep); font-weight: 600; }
+.actions-line .actions-form { margin: 0; display: contents; }
 .actions-label {
   font-family: var(--font-mono);
   font-size: 0.78rem;
@@ -819,21 +822,6 @@ table.zones a:hover { color: var(--bloom); }
 }
 .manual-candidates .cand-links a { color: var(--jade); text-decoration: none; }
 .manual-candidates .cand-links a:hover { text-decoration: underline; }
-/* "Shuffle photo" - pick a new random thumbnail (T-60). A quiet secondary
-   button; it is a tweak, not a primary action. */
-.shuffle-photo { display: inline-block; margin: 0.5rem 0; }
-.shuffle-photo button {
-  font-size: 0.85rem;
-  padding: 0.35rem 0.8rem;
-  background: var(--cream);
-  color: var(--jade);
-  border: 1px solid var(--border-fine);
-  border-radius: var(--radius-soft);
-  cursor: pointer;
-}
-.shuffle-photo button:hover { border-color: var(--leaf); }
-.zone-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; }
-
 /* The uploaded photo shown back, and the run-PlantNet step beneath it. */
 .manual-identify { margin: 0.6rem 0; }
 .manual-photo { margin: 0.8rem 0; }
