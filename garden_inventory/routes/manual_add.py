@@ -279,6 +279,17 @@ async def manual_add(
         )
         obs_id = cur.lastrowid
 
+        # Video-anchored adds get a placement row (no bbox yet) so the redraw
+        # and frame-nudge tools have a row to act on - the editor expects one
+        # placement per mention.
+        if video_anchored:
+            conn.execute(
+                "INSERT INTO placements(mention_id, observation_id, "
+                "timestamp_s, source, created_at) "
+                "VALUES (?, ?, ?, 'manual', datetime('now'))",
+                (mention_id, obs_id, obs_ts),
+            )
+
         # If a photo was uploaded, make it the observation's frame: give the
         # observation a synthetic timestamp (the obs id, so it is unique on
         # the sentinel run) and save the photo where GET /frames/{run}/{ts_ms}

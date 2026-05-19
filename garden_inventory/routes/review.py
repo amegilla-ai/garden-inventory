@@ -899,8 +899,9 @@ async def save_bbox(
 ) -> RedirectResponse:
     """Save a hand-drawn bounding box (step 1 of the redraw flow, T-27a).
 
-    Updates the `placements` row to the new box (`source='manual'`). No
-    PlantNet call and no quota use - re-running PlantNet on the saved box is
+    Writes the new box (`source='manual'`) onto the observation's placement,
+    inserting a placement row if there is not one yet (a manually-added
+    observation may have none). No PlantNet call and no quota use - that is
     the separate `redraw-bbox` step. Returns to the redraw page.
     """
     box = (bbox_x, bbox_y, bbox_w, bbox_h)
@@ -909,15 +910,36 @@ async def save_bbox(
 
     conn = connect(get_settings().db_path)
     try:
-        pl = _observation_placement(conn, obs_id)
-        if pl is None:
+        obs = conn.execute(
+            "SELECT id, mention_id, timestamp_s FROM plant_observations "
+            "WHERE id = ?",
+            (obs_id,),
+        ).fetchone()
+        if obs is None:
             raise HTTPException(status_code=404, detail=f"no observation {obs_id}")
-        conn.execute(
-            "UPDATE placements SET bbox_x = ?, bbox_y = ?, bbox_w = ?, "
-            "bbox_h = ?, source = 'manual', updated_at = datetime('now') "
-            "WHERE mention_id = ?",
-            (*box, pl["mention_id"]),
-        )
+        if obs["mention_id"] is None:
+            raise HTTPException(
+                status_code=409,
+                detail="this observation has no frame to draw a box on")
+        existing = conn.execute(
+            "SELECT 1 FROM placements WHERE mention_id = ?",
+            (obs["mention_id"],),
+        ).fetchone()
+        if existing:
+            conn.execute(
+                "UPDATE placements SET bbox_x = ?, bbox_y = ?, bbox_w = ?, "
+                "bbox_h = ?, source = 'manual', updated_at = datetime('now') "
+                "WHERE mention_id = ?",
+                (*box, obs["mention_id"]),
+            )
+        else:
+            conn.execute(
+                "INSERT INTO placements(mention_id, observation_id, "
+                "timestamp_s, bbox_x, bbox_y, bbox_w, bbox_h, source, "
+                "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'manual', "
+                "datetime('now'))",
+                (obs["mention_id"], obs_id, obs["timestamp_s"], *box),
+            )
         conn.commit()
     finally:
         conn.close()

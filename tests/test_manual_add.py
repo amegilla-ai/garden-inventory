@@ -154,6 +154,70 @@ def test_manual_add_no_identity_creates_unknown_in_needs_id():
     assert obs[0]["mention_id"] is not None
 
 
+def _seed_run():
+    """Seed a real run + video so a video-anchored manual-add has somewhere
+    to attach (location 1 already exists from _seed)."""
+    conn = connect(get_settings().db_path)
+    try:
+        conn.executescript(
+            """
+            INSERT INTO videos(id, sha256, filename) VALUES (1,'vid','v.mp4');
+            INSERT INTO runs(id, video_id, mode, status, completed_at)
+              VALUES (1, 1, 'add_or_update', 'live', '2026-05-10');
+            """
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_manual_add_video_anchored_creates_placement():
+    """A video-anchored add (run_id + timestamp_s) gets a placement row, so
+    the redraw and nudge tools have something to act on."""
+    _seed()
+    _seed_run()
+    with TestClient(create_app()) as client:
+        r = client.post(
+            "/manual-add",
+            data={"location_id": 1, "genus": "Acer", "run_id": 1,
+                  "timestamp_s": 42.0},
+            follow_redirects=False,
+        )
+        assert r.status_code == 303
+    obs = _q("SELECT id, mention_id, run_id, timestamp_s "
+             "FROM plant_observations")[0]
+    assert obs["run_id"] == 1
+    assert obs["timestamp_s"] == 42.0
+    pl = _q("SELECT timestamp_s, source FROM placements WHERE mention_id = ?",
+            (obs["mention_id"],))
+    assert len(pl) == 1
+    assert pl[0]["timestamp_s"] == 42.0
+    assert pl[0]["source"] == "manual"
+
+
+def test_save_bbox_inserts_placement_when_missing():
+    """save-bbox on an observation with no placement row inserts one rather
+    than silently doing nothing."""
+    _seed()
+    _seed_run()
+    with TestClient(create_app()) as client:
+        # A plain add (no run/timestamp) - it gets a mention but no placement.
+        client.post("/manual-add", data={"location_id": 1, "genus": "Acer"},
+                    follow_redirects=False)
+        obs_id = _q("SELECT id FROM plant_observations")[0]["id"]
+        assert _q("SELECT count(*) n FROM placements")[0]["n"] == 0
+        r = client.post(
+            f"/observations/{obs_id}/save-bbox",
+            data={"bbox_x": 0.1, "bbox_y": 0.2, "bbox_w": 0.3, "bbox_h": 0.4},
+            follow_redirects=False,
+        )
+        assert r.status_code == 303
+    pl = _q("SELECT bbox_x, bbox_y, bbox_w, bbox_h, source FROM placements")
+    assert len(pl) == 1
+    assert (pl[0]["bbox_x"], pl[0]["bbox_y"]) == (0.1, 0.2)
+    assert pl[0]["source"] == "manual"
+
+
 def test_manual_add_pick_existing_plant():
     """Posting plant_id attaches the observation to that plant, no new row."""
     _seed()
