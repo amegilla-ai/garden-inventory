@@ -505,21 +505,21 @@ progress { width: 100%; height: 1rem; }
 .actions-line a,
 .actions-line .actions-form button {
   font: inherit;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: none;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: none !important;
   -webkit-appearance: none;
   appearance: none;
-  color: var(--ink-soft);
+  color: var(--ink-soft) !important;
   text-decoration: none;
   cursor: pointer;
 }
 .actions-line a:hover,
 .actions-line .actions-form button:hover {
-  color: var(--moss);
-  background: none;
+  color: var(--moss) !important;
+  background: none !important;
 }
 .actions-line a.urgent { color: var(--bloom-deep); font-weight: 600; }
 .actions-line .actions-form { margin: 0; padding: 0; }
