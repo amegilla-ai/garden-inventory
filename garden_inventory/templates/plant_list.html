@@ -25,9 +25,10 @@
         {% if sort == key %}class="sorted"{% endif %}>{{ label }}{%
         if sort == key %} {{ '▲' if dir == 'asc' else '▼' }}{% endif %}</a></th>
 {% endmacro %}
-<table class="plants">
+<table class="plants plants-with-thumbs">
   <thead>
     <tr>
+      <th class="thumb-col" aria-label="Photo"></th>
       {{ col('family', 'Family') }}
       {{ col('genus', 'Genus') }}
       {{ col('species', 'Species') }}
@@ -50,6 +51,16 @@
     {% endif %}
     {% set band.last = key %}
     <tr{% if key is not none and band.on %} class="band"{% endif %}>
+      <td class="thumb-col">
+        <a class="plant-thumb" href="/plants/{{ p.id }}">
+          {% if p.frame_ref %}
+          <img src="/frames/{{ p.frame_ref }}" loading="lazy"
+               alt="{{ p.display_name }}">
+          {% else %}
+          <span class="plant-thumb-none" aria-hidden="true">&#127807;</span>
+          {% endif %}
+        </a>
+      </td>
       <td class="sci-name muted">{{ p.family or '-' }}</td>
       <td class="sci-name">{{ p.genus or '-' }}</td>
       <td class="sci-name">{{ p.species or '-' }}</td>

@@ -107,6 +107,18 @@ def test_plant_detail_shows_observations_and_merge_history():
         assert "plant #2" in body  # merged_id
 
 
+def test_plant_list_shows_thumbnail_for_framed_plants():
+    # A plant whose observation has a timestamp gets a frame thumbnail;
+    # one without falls back to the placeholder.
+    _seed()
+    with TestClient(create_app()) as client:
+        body = client.get("/plants").text
+        # Plant 1 (obs 1, run 1, ts 12.0s) -> frame at 12000ms.
+        assert "/frames/1/12000" in body
+        # Plant 3 (obs 2) has no timestamp -> placeholder, not a frame img.
+        assert "plant-thumb-none" in body
+
+
 def test_plant_list_hides_plants_with_no_observations():
     # The all-plants list shows only plants with at least one live
     # observation; plants with none are dropped (T-56).

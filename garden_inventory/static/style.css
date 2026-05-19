@@ -995,6 +995,34 @@ table.plants th {
   font-weight: 500;
 }
 table.plants tbody tr:last-child td { border-bottom: none; }
+
+/* Thumbnail column on the /plants table - a small framed photo per plant. */
+table.plants .thumb-col { width: 4.5rem; padding: 0.3rem 0.5rem; }
+.plant-thumb {
+  display: block;
+  width: 3.6rem;
+  height: 2.7rem;            /* 4:3 */
+  border-radius: 4px;
+  overflow: hidden;
+  background: rgba(45, 110, 78, 0.08);
+}
+.plant-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.3s ease;
+}
+.plant-thumb:hover img { transform: scale(1.08); }
+.plant-thumb-none {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  font-size: 1.2rem;
+  opacity: 0.5;
+}
 table.plants tbody tr:hover td { background: rgba(184, 217, 74, 0.06); }
 /* Banded rows - consecutive rows sharing the sorted field's value. */
 table.plants tbody tr.band td { background: rgba(45, 110, 78, 0.07); }

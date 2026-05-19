@@ -369,7 +369,18 @@ def plant_list(
                      WHERE o.plant_id = p.id AND o.status != 'superseded')
                      AS obs_count,
                    (SELECT COALESCE(SUM(i.count), 0) FROM inventory_state i
-                     WHERE i.plant_id = p.id) AS inv_count
+                     WHERE i.plant_id = p.id) AS inv_count,
+                   -- One representative frame: the most recent live, framed
+                   -- observation; placement timestamp wins over the
+                   -- observation's own (a nudged frame).
+                   (SELECT o.run_id || '/' ||
+                           CAST(ROUND(COALESCE(pl.timestamp_s, o.timestamp_s)
+                                      * 1000) AS INTEGER)
+                      FROM plant_observations o
+                      LEFT JOIN placements pl ON pl.mention_id = o.mention_id
+                      WHERE o.plant_id = p.id AND o.status != 'superseded'
+                        AND COALESCE(pl.timestamp_s, o.timestamp_s) IS NOT NULL
+                      ORDER BY o.created_at DESC, o.id DESC LIMIT 1) AS frame_ref
             FROM plants p
             """
         ).fetchall():
@@ -384,6 +395,7 @@ def plant_list(
                 "family": r["family"],
                 "obs_count": r["obs_count"],
                 "inv_count": r["inv_count"],
+                "frame_ref": r["frame_ref"],
             })
     finally:
         conn.close()
