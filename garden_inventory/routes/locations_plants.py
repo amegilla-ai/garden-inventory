@@ -66,7 +66,19 @@ def _location_rows(conn, location_id: int) -> list[dict]:
                (SELECT o.notes FROM plant_observations o
                  WHERE o.plant_id = i.plant_id AND o.location_id = i.location_id
                    AND o.notes IS NOT NULL
-                 ORDER BY o.created_at DESC, o.id DESC LIMIT 1) AS notes
+                 ORDER BY o.created_at DESC, o.id DESC LIMIT 1) AS notes,
+               -- The plant's most recent framed observation in this zone, as
+               -- "{run_id}/{ts_ms}" for the /frames route.
+               (SELECT o.run_id || '/' ||
+                       CAST(ROUND(COALESCE(pl.timestamp_s, o.timestamp_s)
+                                  * 1000) AS INTEGER)
+                  FROM plant_observations o
+                  LEFT JOIN placements pl ON pl.mention_id = o.mention_id
+                  WHERE o.plant_id = i.plant_id
+                    AND o.location_id = i.location_id
+                    AND o.status != 'superseded'
+                    AND COALESCE(pl.timestamp_s, o.timestamp_s) IS NOT NULL
+                  ORDER BY o.created_at DESC, o.id DESC LIMIT 1) AS frame_ref
         FROM inventory_state i
         JOIN plants p ON p.id = i.plant_id
         LEFT JOIN plant_presence pp
@@ -86,6 +98,7 @@ def _location_rows(conn, location_id: int) -> list[dict]:
             "common_name": r["common_name"],
             "presence": r["presence"] or "visible",
             "notes": r["notes"],
+            "frame_ref": r["frame_ref"],
         })
     return sorted(rows, key=lambda x: x["display_name"])
 

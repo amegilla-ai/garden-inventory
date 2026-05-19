@@ -90,6 +90,15 @@ def test_location_detail_shows_plant_rows_and_truncated_notes():
         assert "..." in body
 
 
+def test_location_detail_shows_plant_thumbnails():
+    # The zone table carries a frame thumbnail per plant.
+    _seed()
+    with TestClient(create_app()) as client:
+        body = client.get("/locations/1").text
+        # Plant 1's observation in zone 1 is run 1, ts 12.0s -> frame URL.
+        assert "/frames/1/12000" in body
+
+
 def test_location_detail_404_for_missing_location():
     with TestClient(create_app()) as client:
         assert client.get("/locations/999").status_code == 404

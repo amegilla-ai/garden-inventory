@@ -641,6 +641,21 @@ table.zones th:first-child, table.zones td:first-child {
 table.zones th:not(:first-child), table.zones td:not(:first-child) {
   width: 6rem;
 }
+/* With a leading thumbnail column the zone name is the 2nd cell, not the
+   1st - re-point the name-column rules so it stays left-aligned, wide, and
+   in the display font (the position rules above assume name-first). */
+table.zones-with-thumbs th:first-child,
+table.zones-with-thumbs td:first-child { width: 4.5rem; }
+table.zones-with-thumbs th:nth-child(2),
+table.zones-with-thumbs td:nth-child(2) {
+  text-align: left;
+  width: auto;
+  white-space: nowrap;
+}
+table.zones-with-thumbs td:nth-child(2) {
+  font-family: var(--font-display);
+  font-size: 1rem;
+}
 table.zones tbody tr:last-child td { border-bottom: none; }
 table.zones tbody tr:hover td { background: rgba(184, 217, 74, 0.06); }
 /* Plants is the headline column - kept emphasised, same mono font. */
@@ -996,8 +1011,10 @@ table.plants th {
 }
 table.plants tbody tr:last-child td { border-bottom: none; }
 
-/* Thumbnail column on the /plants table - a small framed photo per plant. */
-table.plants .thumb-col { width: 4.5rem; padding: 0.3rem 0.5rem; }
+/* Thumbnail column - a small framed photo per row (the /plants and zone
+   tables, and the dashboard zone summary). */
+table.plants .thumb-col,
+table.zones .thumb-col { width: 4.5rem; padding: 0.3rem 0.5rem; }
 .plant-thumb {
   display: block;
   width: 3.6rem;

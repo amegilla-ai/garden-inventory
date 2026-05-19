@@ -105,6 +105,30 @@ def _attention_counts(conn) -> dict[str, int]:
     }
 
 
+def _zone_frames(conn) -> dict[int, str]:
+    """A representative frame per zone, as `{location_id: "run/ts_ms"}` for the
+    /frames route - the zone's most recent framed live observation. The
+    placement timestamp (a nudged frame) wins over the observation's own."""
+    frames: dict[int, str] = {}
+    for r in conn.execute(
+        """
+        SELECT o.location_id,
+               o.run_id || '/' ||
+               CAST(ROUND(COALESCE(pl.timestamp_s, o.timestamp_s) * 1000)
+                    AS INTEGER) AS frame_ref,
+               o.created_at, o.id
+        FROM plant_observations o
+        LEFT JOIN placements pl ON pl.mention_id = o.mention_id
+        WHERE o.status != 'superseded' AND o.location_id IS NOT NULL
+          AND COALESCE(pl.timestamp_s, o.timestamp_s) IS NOT NULL
+        ORDER BY o.created_at DESC, o.id DESC
+        """
+    ).fetchall():
+        # First row per location wins (query is newest-first).
+        frames.setdefault(r["location_id"], r["frame_ref"])
+    return frames
+
+
 @router.get("/", response_class=HTMLResponse, name="dashboard")
 def dashboard(
     request: Request,
@@ -123,6 +147,7 @@ def dashboard(
             "ORDER BY created_at DESC",
             _ACTIVE_JOB_STATUSES,
         ).fetchall()
+        zone_frames = _zone_frames(conn)
     finally:
         conn.close()
 
@@ -152,6 +177,7 @@ def dashboard(
         zone["rows"].append(row)
     for zone in zones.values():
         zone["counts"] = biodiversity.zone_counts(zone["rows"], min_conf)
+        zone["frame_ref"] = zone_frames.get(zone["id"])
     zone_list = sorted(zones.values(), key=lambda x: x["name"])
 
     return render(

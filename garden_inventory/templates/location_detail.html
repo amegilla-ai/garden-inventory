@@ -27,9 +27,10 @@
 <p>No plants recorded at this location yet.</p>
 {% else %}
 {% set qbase = '/locations/' ~ location.id ~ '?sort=' %}
-<table class="plants">
+<table class="plants plants-with-thumbs">
   <thead>
     <tr>
+      <th class="thumb-col" aria-label="Photo"></th>
       <th><a href="{{ qbase }}name"
             {% if sort == 'name' %}class="sorted"{% endif %}>Plant</a></th>
       <th><a href="{{ qbase }}family"
@@ -42,6 +43,16 @@
   <tbody>
     {% for row in rows %}
     <tr>
+      <td class="thumb-col">
+        <a class="plant-thumb" href="/plants/{{ row.plant_id }}?location={{ location.id }}">
+          {% if row.frame_ref %}
+          <img src="/frames/{{ row.frame_ref }}" loading="lazy"
+               alt="{{ row.display_name }}">
+          {% else %}
+          <span class="plant-thumb-none" aria-hidden="true">&#127807;</span>
+          {% endif %}
+        </a>
+      </td>
       <td>
         <a class="sci-name" href="/plants/{{ row.plant_id }}?location={{ location.id }}">{{ row.display_name }}</a>
         {% if row.common_name %}<span class="muted">({{ row.common_name }})</span>{% endif %}
