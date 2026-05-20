@@ -60,15 +60,39 @@
     </dl>
   </div>
 
-  {# Photo gallery sits in the whitespace beside the identity block. #}
-  {% if framed %}
-  <div class="plant-gallery">
-    {% for o in framed %}
+  {# Photo gallery - user uploads (REQ-049) and video-frame crops merged,
+     newest first. User photos sort by their captured_at; frame crops sort
+     by the observation's created_at. The two streams are interleaved by
+     building a unified list with comparable keys. #}
+  {% set gallery = [] %}
+  {% for ph in user_photos %}
+    {% set _ = gallery.append({
+      'kind': 'user',
+      'url': ph.url,
+      'href': '/mentions/' ~ (observations | selectattr('id', 'equalto', ph.observation_id) | map(attribute='mention_id') | first or ''),
+      'sort_key': ph.captured_at,
+      'is_pinned': ph.is_pinned,
+      'label': ph.captured_at,
+    }) %}
+  {% endfor %}
+  {% for o in framed %}
     {% set ts_ms = (o.timestamp_s * 1000)|round|int %}
-    <a class="gallery-frame"
-       href="{% if o.mention_id is not none %}/mentions/{{ o.mention_id }}{% else %}/frames/{{ o.run_id }}/{{ ts_ms }}{% endif %}">
-      <img src="/frames/{{ o.run_id }}/{{ ts_ms }}" loading="lazy"
-           alt="{{ display_name }} at {{ '%.1f'|format(o.timestamp_s) }}s">
+    {% set _ = gallery.append({
+      'kind': 'frame',
+      'url': '/frames/' ~ o.run_id ~ '/' ~ ts_ms,
+      'href': ('/mentions/' ~ o.mention_id) if o.mention_id is not none else ('/frames/' ~ o.run_id ~ '/' ~ ts_ms),
+      'sort_key': o.created_at,
+      'is_pinned': false,
+      'label': o.created_at,
+    }) %}
+  {% endfor %}
+  {% if gallery %}
+  <div class="plant-gallery">
+    {% for g in gallery | sort(attribute='sort_key', reverse=true) %}
+    <a class="gallery-frame{% if g.is_pinned %} gallery-pinned{% endif %}"
+       href="{{ g.href }}">
+      <img src="{{ g.url }}" loading="lazy"
+           alt="{{ display_name }} - {{ g.label }}">
     </a>
     {% endfor %}
   </div>

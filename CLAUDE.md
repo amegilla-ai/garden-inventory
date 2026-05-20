@@ -93,3 +93,12 @@ Never reintroduce automatic render at the end of ingest. The split was a deliber
 - Non-English transcription
 
 If a future task wants any of these, update the spec and journal first.
+
+## Do not guess
+
+Never guess about code, schema, file paths, function names, or what the user
+means. Read the relevant file or ask. If the user describes a feature in terms
+that map ambiguously onto the existing data model (e.g. "observation" vs
+"individual" vs "plant"), stop and ask which one - do not pick the most likely
+option and proceed. Saving the user a question is not worth building the
+wrong thing.

@@ -29,6 +29,7 @@ Quick lookup for what's in this journal. Search the section heading + entry titl
 
 ### Decisions
 
+- 2026-05-20 - User photos attach to observations; the schema does not track individuals (REQ-049)
 - 2026-05-18 - License: PolyForm Noncommercial, not MIT/Apache - source-available, not open source
 - 2026-05-18 - T-29 manual-add: photo-upload + PlantNet, not video-scrubbing
 - 2026-05-18 - T-27a redraw: user picks from the new PlantNet candidates, no resolver re-run
@@ -168,6 +169,39 @@ Quick lookup for what's in this journal. Search the section heading + entry titl
 ---
 
 ## 1. Decisions
+
+### 2026-05-20 - User photos attach to observations; the schema does not track individuals (REQ-049)
+
+The feature ask was "add a photo to a plant observation, capture it through
+the seasons". That phrasing hides a modelling question: an "individual plant"
+captured across seasons is a real-world entity, but the schema has no
+individual-plant identity. The three identity levels are `plants` (taxonomic
+identity - one row per genus/species/cultivar, not per tree), `plant_presence`
+(plant_id x location_id, the closest stable proxy for "the same plant in the
+same place"), and `plant_observations` (one row per sighting per run).
+
+The dominant use case - "this Frantoio olive in the front bed, photographed
+each season" - has no native key in any of those. `(plant_id, location_id)`
+is a sufficient proxy *only* while one specimen per (taxon, zone) holds; for
+zones with multiple specimens of the same taxon, no key disambiguates them.
+The fix would be an `individuals` table that every observation, presence,
+and inventory_state row references - a schema-wide change.
+
+Decision: do not introduce an individuals table. Attach user photos to
+`plant_observations` (the smallest existing unit), and reconstruct the
+across-seasons gallery at read time by joining on `plant_id`. The trade-off
+is honest and documented in REQ-049: photos are tied to a sighting event,
+not to a specific tree. For the user's collection (one specimen per species
+per zone in practice), the gallery is correct; for the future case of
+multiple specimens in one zone, photos pool by taxon+zone rather than by
+tree.
+
+The snapshot rule is *pin to win* - a user must explicitly pin a photo for
+it to override the existing video-frame thumbnail. The alternative
+("newest user photo wins automatically") was rejected: the user already has
+a thumbnail-choice mechanism (T-60 / `thumbnail_observation_id`) and adding
+a parallel automatic rule would create two competing pickers. One pinned
+photo per plant; a second pin clears the first.
 
 ### 2026-05-19 - Editor and UX pass: manual-add reworked, walk keeps your place, photo thumbnails
 
@@ -359,8 +393,8 @@ high-risk - layered rules average, port-and-trim).
 Parse-stage change: per the no-re-ingest rule it does not touch run 16's
 existing data. The user will re-record the affected walkthrough and ingest it
 as a `full_survey` replace of the zone, so the new run parses correctly. Not
-verified against the T-41 / E-15 parse eval (no harness yet) - a known risk;
-re-verify when E-15 lands.
+verified against a parse eval (no harness, and one is not planned) - the
+risk is accepted; re-verify by hand-checking the next ingest's parse output.
 
 The dashboard showed each zone as a stacked panel - a header (`N plants -
 M species`) plus that zone's full plant table. Two problems: a garden with
@@ -1248,7 +1282,7 @@ The run-9 mention "something that I don't know what that is" survived only becau
 
 Fix: the deictic block now emits **one rank-1 candidate** with a null identity (genus/species/cultivar all NULL) and `status=needs_id`, instead of returning `[]`. `write_inventory`'s JOIN then builds a `needs_id` observation; the mention's `count` is carried by `write_inventory` from `mentions.count`, so the count survives. The observation lands in the unknown queue for the user to identify.
 
-This is a resolver-side fix only. Whether parse *should* tag "N of whatever those things are" as `attach_to_previous` at all is a separate parse-prompt question, being investigated under experiment E-15 (the prompt is high-risk to change without an eval - STATUS.md). Open finding, not yet decided: run 9's "something I don't know what that is" resolved to a confident PlantNet ID (`Ficus pumila`) despite the speaker explicitly disclaiming it - arguably a speaker-disclaimed plant should stay `needs_id` rather than auto-confirm on PlantNet alone. That is a resolver-policy call, logged here, deferred.
+This is a resolver-side fix only. Whether parse *should* tag "N of whatever those things are" as `attach_to_previous` at all is a separate parse-prompt question; the fix is a single rule change, hand-checked against the next ingest's parse output (no eval harness planned). Open finding, not yet decided: run 9's "something I don't know what that is" resolved to a confident PlantNet ID (`Ficus pumila`) despite the speaker explicitly disclaiming it - arguably a speaker-disclaimed plant should stay `needs_id` rather than auto-confirm on PlantNet alone. That is a resolver-policy call, logged here, deferred.
 
 Lesson: a stage that "skips" an item must still emit the row the next stage joins on. An empty return from one stage becomes a silent data loss two stages later when the consumer is an inner JOIN. The skip should produce a placeholder row (here, a null-identity `needs_id` candidate), not nothing.
 

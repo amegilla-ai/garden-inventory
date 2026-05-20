@@ -116,7 +116,7 @@
         <td class="thumb-col">
           <a class="plant-thumb" href="/locations/{{ zone.id }}">
             {% if zone.frame_ref %}
-            <img src="/frames/{{ zone.frame_ref }}" loading="lazy"
+            <img src="{{ zone.frame_ref }}" loading="lazy"
                  alt="{{ zone.name }}">
             {% else %}
             <span class="plant-thumb-none" aria-hidden="true">&#127807;</span>

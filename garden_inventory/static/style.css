@@ -336,6 +336,74 @@ button.danger:hover { background: var(--fail); }
 .obs-edit-wrap summary { cursor: pointer; color: var(--accent); font-weight: 600; }
 .obs-edit-wrap .obs-edit { margin-top: 0.6rem; }
 
+/* File inputs - browsers default to system fonts for the picker button and
+   the displayed filename; align both to the app body font. */
+input[type="file"] {
+  font-family: inherit;
+  font-size: 0.9rem;
+  color: var(--ink);
+}
+input[type="file"]::file-selector-button {
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 500;
+  padding: 0.4rem 0.9rem;
+  margin-right: 0.7rem;
+  border: 1px solid transparent;
+  border-radius: 100px;
+  background: var(--jade);
+  color: #fff;
+  cursor: pointer;
+}
+input[type="file"]::file-selector-button:hover { background: var(--moss); }
+
+/* Photo upload + per-photo actions on the mention editor (T-61). */
+.obs-photos { margin-top: 1.5rem; }
+.obs-photo-list {
+  list-style: none; padding: 0; margin: 0.5rem 0 1rem;
+  display: flex; flex-wrap: wrap; gap: 1.4rem;
+}
+.obs-photo-item {
+  display: flex; flex-direction: column; gap: 0.4rem;
+  width: 8rem;
+}
+.obs-photo-thumb {
+  width: 8rem; height: 8rem; object-fit: cover; border-radius: 0.4rem;
+}
+.obs-photo-actions {
+  display: flex; flex-wrap: nowrap; gap: 0.3rem; align-items: center;
+}
+.obs-photo-actions .obs-photo-action { margin: 0; }
+.obs-photo-actions button { padding: 0.25rem 0.6rem; font-size: 0.8rem; }
+button.obs-photo-pinned {
+  padding: 0.25rem 0.6rem; font-size: 0.8rem; font-weight: 500;
+  border-radius: 100px; background: var(--moss); color: #fff;
+  white-space: nowrap; cursor: pointer; border: 1px solid transparent;
+}
+button.obs-photo-pinned:hover { background: var(--whisper); }
+.obs-photo-date { font-size: 0.75rem; }
+.obs-photo-upload { margin-top: 0.8rem; }
+.obs-photo-upload-btn {
+  display: inline-block;
+  padding: 0.4rem 0.9rem;
+  background: var(--jade);
+  color: #fff;
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 500;
+  border-radius: 100px;
+  cursor: pointer;
+  line-height: 1;
+}
+.obs-photo-upload-btn:hover { background: var(--moss); }
+.obs-photo-upload-btn input[type="file"] {
+  position: absolute;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px; overflow: hidden;
+  clip: rect(0, 0, 0, 0); border: 0;
+}
+.gallery-pinned { outline: 3px solid var(--jade); outline-offset: 2px; }
+
 /* Per-observation zone re-assignment on the plant detail page. */
 .move-zone { display: flex; gap: 0.3rem; align-items: center; }
 .move-zone select {
@@ -1147,6 +1215,7 @@ section { margin-top: 1.5rem; }
    mention page - the Plant is a shared record, the Observation a sighting. */
 .ref-label {
   display: inline-block;
+  font-family: var(--font-body);
   font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -1212,6 +1281,11 @@ section { margin-top: 1.5rem; }
   flex-direction: column;
   gap: 0.2rem;
 }
+.obs-fields-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
 
 /* Quick-edit rows: label, a compact field, and the save button inline. */
 .quick-edit-row {
@@ -1221,6 +1295,8 @@ section { margin-top: 1.5rem; }
   margin-top: 0.7rem;
 }
 .quick-edit-row label { font-size: 0.9rem; }
+.quick-edit-row input { font-size: 0.9rem; }
+.quick-edit-row button { font-size: 0.9rem; padding: 0.35rem 0.9rem; }
 .count-input { width: 4.5rem; }
 .quick-edit .move-zone select { flex: 0 1 12rem; }
 .zone-hint { margin: 0.35rem 0 0; font-size: 0.85rem; }

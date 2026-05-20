@@ -4,7 +4,7 @@
 > decision history lives in `specs/journal.md`, the task list in
 > `specs/tasks.md`.
 
-Last updated: 2026-05-19.
+Last updated: 2026-05-20.
 
 ---
 
@@ -87,7 +87,8 @@ re-run-PlantNet are separate steps), nudge a mention's frame (T-27c),
 mark still unknown (T-27b), re-attribute, bulk re-attribute, manual add
 (T-29) incl. video-frame-anchored (T-29a), rename zones, move an
 observation's zone, edit a plant's identity and family, reshuffle all
-thumbnail photos from the dashboard (T-60).
+thumbnail photos from the dashboard (T-60), upload user photos to an
+observation and pin one as the plant snapshot (T-61).
 
 293 tests pass; the repo is ruff-clean. `main` is on
 `github.com/amegilla-ai/garden-inventory`. Licensed PolyForm Noncommercial
@@ -143,19 +144,18 @@ Genuinely open (fixed bugs are in the journal, not here):
 - **Parse never extracts spoken notes.** `requirements.md` specs an
   observation `notes` slot ("anything else said about the plant"); the parse
   prompt never emits it, so `plant_observations.notes` / `mentions.notes` are
-  always NULL from ingest. The notes fields are manual-entry-only. Decided
-  2026-05-18 to leave them as manual fields rather than implement the parse
-  extraction (high-risk; wants the E-15 eval harness).
-- **Bug 1 - parse mis-tags a count.** "N of whatever those things are" can be
-  tagged `attach_to_previous` (a count-fold) when it is really N unidentified
-  plants. Wants experiment E-15 (a parse eval) before touching `parse.md`.
+  always NULL from ingest. Decided 2026-05-18 to leave them as
+  manual-entry-only.
+- **Parse mis-tags a count.** "N of whatever those things are" can be tagged
+  `attach_to_previous` (a count-fold) when it is really N unidentified plants.
+  One parse-prompt rule change; hand-check the next ingest's parse output.
 - **Run-9 finding.** A speaker-disclaimed plant ("something I don't know what
   that is") resolved to a confident PlantNet ID instead of `needs_id` - a
   resolver-policy question, undecided.
 - **The SSE job page may not update live** without a manual refresh - the
   mechanism reads correct on inspection; needs a live diagnosis.
 - **Family-rank can outrank genus-rank**, the resolver mangles "Callitris" -
-  resolver-scoring items, fix belongs with T-41 (needs the eval harness).
+  resolver-scoring fix; add a targeted unit test for the Callitris case.
 
 ---
 

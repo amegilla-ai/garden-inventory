@@ -500,6 +500,37 @@ needs an httpx client + dir paths) and a click `main()`. This task adds a pure
   thumbnail when that frame is cached.
 - A chosen observation that is later superseded or deleted falls back to the
   default - the FK is not enforced-on-delete, the frame helper just skips it.
+
+### T-61 - User photos on observations [REQ-049] [ ] not built
+> Added 2026-05-20. Attach user-uploaded photos to a plant_observations row;
+> pinned user photos win over the video-frame thumbnail for plant snapshots.
+- Migration 0008 adds `observation_photos(id, observation_id FK, file_path,
+  captured_at, uploaded_at, is_pinned_for_plant)` with an index on
+  `observation_id` and a partial unique index ensuring at most one pinned
+  photo per plant.
+- `POST /mentions/{id}/photos` (multipart) writes the image to
+  `data/uploads/observation_photos/` (filename `obs{observation_id}-{epoch}.{ext}`),
+  reads EXIF `DateTimeOriginal` via Pillow for `captured_at` (falls back to
+  `uploaded_at`), inserts the row. Returns to `/mentions/{id}`.
+- `POST /observation-photos/{id}/delete` deletes the row and the file.
+- `POST /observation-photos/{id}/pin` sets `is_pinned_for_plant=1` for this
+  row and clears it for every other photo of the same plant.
+- The mention editor template adds a "Photos" section: upload form, list of
+  this observation's user photos with delete + pin actions.
+- The plant detail template (`/plants/{id}`) gallery merges user photos
+  across all observations of the plant with the existing video-frame crops,
+  sorted by date.
+- `garden_inventory/frames.py` `plant_frame_refs` checks for a pinned
+  user photo first - if found, the plant's snapshot is the photo URL
+  (a new `/observation-photos/{id}` static-file route), else the existing
+  thumbnail behaviour. Zone, dashboard, scorecard, and regions snapshots
+  flow through the same picker.
+- **Acceptance:** `tests/test_observation_photos.py` - upload a photo for an
+  observation; assert the row exists, the file lands in
+  `data/uploads/observation_photos/`, the plant detail gallery query returns
+  it, the plant snapshot picker returns it after `pin` and reverts after
+  `delete`.
+
 ### T-26 - Edit segment boundaries [REQ-013, REQ-030]
 - `POST /segments/{id}/edit` - adjust `start_s` / `end_s`; recomputes mention -> segment alignment for affected mentions
 - **Acceptance:** shifting a segment boundary re-attributes mentions that cross it; inventory recomputes for both affected locations

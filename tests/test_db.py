@@ -8,9 +8,10 @@ EXPECTED_TABLES = {
     "known_corrections", "lookup_cache", "plant_observations",
     "plantnet_candidates", "plantnet_quota", "plantnet_queue",
     "plant_presence", "inventory_state", "count_conflicts", "plant_merges",
-    "placements", "jobs", "schema_version",
+    "placements", "jobs", "schema_version", "observation_photos",
     # renders / render_labels / compilations / compilation_items were created
     # in 0001 and dropped in 0006 (render pipeline cut, 2026-05-17).
+    # observation_photos added in 0008 (user photos on observations, T-61).
 }
 
 
@@ -25,7 +26,7 @@ def _table_names(conn):
 def test_migrate_creates_all_tables(tmp_path):
     db = tmp_path / "garden.db"
     applied = migrate(db)
-    assert applied == [1, 2, 3, 4, 5, 6, 7]
+    assert applied == [1, 2, 3, 4, 5, 6, 7, 8]
     conn = connect(db)
     try:
         assert _table_names(conn) == EXPECTED_TABLES
@@ -35,7 +36,7 @@ def test_migrate_creates_all_tables(tmp_path):
 
 def test_rerun_is_noop(tmp_path):
     db = tmp_path / "garden.db"
-    assert migrate(db) == [1, 2, 3, 4, 5, 6, 7]
+    assert migrate(db) == [1, 2, 3, 4, 5, 6, 7, 8]
     assert migrate(db) == []  # nothing new applied
 
 

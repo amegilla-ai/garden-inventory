@@ -1,14 +1,19 @@
-"""Representative-frame selection for plant and zone thumbnails (T-60).
+"""Representative-frame selection for plant and zone thumbnails (T-60, T-61).
 
-A thumbnail is one observation's video frame. Each plant and each zone has a
-*default* pick - its most recent framed live observation - and an optional
-*chosen* pick saved by the "shuffle photo" button. The chosen observation
-wins when it is set and still a live, framed observation; otherwise the
-default stands.
+A thumbnail is one observation's video frame *or* a user-pinned photo of
+that observation (REQ-049). Each plant has, in priority order:
 
-`frame_ref` is `"{run_id}/{ts_ms}"`, ready for the `GET /frames/...` route;
-the frame timestamp prefers the placement timestamp (a nudged frame) over the
-observation's own.
+1. A pinned user photo (`observation_photos.is_pinned_for_plant=1`) - serves
+   from `/observation-photos/{id}`.
+2. The `thumbnail_observation_id` chosen by the shuffle/pick UI - the video
+   frame for that observation, served from `/frames/{run}/{ts_ms}`.
+3. The default - the most recent framed live observation.
+
+The picker returns absolute URLs (not bare `run/ts_ms` refs) so a pinned
+photo and a video-frame crop can share the same value.
+
+Zones do not have user-uploaded photos in v1 - REQ-049 is per-observation,
+and zones do not own observations directly. Zones use only steps 2-3.
 """
 
 from __future__ import annotations
@@ -26,6 +31,10 @@ _FRAME_REF = (
 )
 
 
+def _frame_url(ref: str | None) -> str | None:
+    return f"/frames/{ref}" if ref else None
+
+
 def _ref_by_observation(conn, obs_id: int) -> str | None:
     """The frame_ref for one observation id, or None if it is not framed."""
     row = conn.execute(
@@ -38,9 +47,12 @@ def _ref_by_observation(conn, obs_id: int) -> str | None:
 
 
 def plant_frame_refs(conn) -> dict[int, str]:
-    """`{plant_id: frame_ref}` for every plant with a framed observation -
-    the chosen thumbnail observation when set and still valid, else the most
-    recent framed observation."""
+    """`{plant_id: snapshot_url}` for every plant with a usable snapshot.
+
+    Priority: a pinned user photo overrides; otherwise the chosen video-frame
+    thumbnail; otherwise the most recent framed observation. Values are
+    absolute URLs - `/observation-photos/{id}` or `/frames/{run}/{ts_ms}`.
+    """
     refs: dict[int, str] = {}
     # Default: most recent framed observation per plant.
     for r in conn.execute(
@@ -52,7 +64,7 @@ def plant_frame_refs(conn) -> dict[int, str]:
         ORDER BY o.created_at DESC, o.id DESC
         """
     ).fetchall():
-        refs.setdefault(r["plant_id"], r["ref"])
+        refs.setdefault(r["plant_id"], _frame_url(r["ref"]))
     # Override with the chosen thumbnail where one is set and still framed.
     for r in conn.execute(
         "SELECT id, thumbnail_observation_id FROM plants "
@@ -60,14 +72,25 @@ def plant_frame_refs(conn) -> dict[int, str]:
     ).fetchall():
         chosen = _ref_by_observation(conn, r["thumbnail_observation_id"])
         if chosen is not None:
-            refs[r["id"]] = chosen
+            refs[r["id"]] = _frame_url(chosen)
+    # Top priority: a pinned user photo (REQ-049).
+    for r in conn.execute(
+        "SELECT o.plant_id, op.id AS photo_id "
+        "FROM observation_photos op "
+        "JOIN plant_observations o ON o.id = op.observation_id "
+        "WHERE op.is_pinned_for_plant = 1 AND o.plant_id IS NOT NULL"
+    ).fetchall():
+        refs[r["plant_id"]] = f"/observation-photos/{r['photo_id']}"
     return refs
 
 
 def zone_frame_refs(conn) -> dict[int, str]:
-    """`{location_id: frame_ref}` for every zone with a framed observation -
-    the chosen thumbnail observation when set and still valid, else the most
-    recent framed observation in the zone."""
+    """`{location_id: snapshot_url}` for every zone with a framed observation.
+
+    The chosen thumbnail observation when set and still valid, else the most
+    recent framed observation in the zone. Zones have no user-uploaded photo
+    layer in v1.
+    """
     refs: dict[int, str] = {}
     for r in conn.execute(
         f"""
@@ -78,14 +101,14 @@ def zone_frame_refs(conn) -> dict[int, str]:
         ORDER BY o.created_at DESC, o.id DESC
         """
     ).fetchall():
-        refs.setdefault(r["location_id"], r["ref"])
+        refs.setdefault(r["location_id"], _frame_url(r["ref"]))
     for r in conn.execute(
         "SELECT id, thumbnail_observation_id FROM locations "
         "WHERE thumbnail_observation_id IS NOT NULL"
     ).fetchall():
         chosen = _ref_by_observation(conn, r["thumbnail_observation_id"])
         if chosen is not None:
-            refs[r["id"]] = chosen
+            refs[r["id"]] = _frame_url(chosen)
     return refs
 
 

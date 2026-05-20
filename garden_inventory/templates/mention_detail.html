@@ -29,7 +29,7 @@
 <div class="mention-top">
 
   <section class="frame-section">
-    <h2>Frame</h2>
+    <h2>Video Frame</h2>
     {% if ts_ms is not none %}
     <div class="frame-wrap">
       <img id="frame-img" class="frame-img" src="/frames/{{ m.run_id }}/{{ ts_ms }}"
@@ -120,8 +120,11 @@
     {% endif %}
 
     <div class="obs-fields">
-      <span class="ref-label">Observation</span>
-      {% if obs_status %}<span class="status status-{{ obs_status }}">{{ obs_status }}</span>{% endif %}
+      {% if obs_status and obs_status != 'auto_confirm' %}
+      <div class="obs-fields-head">
+        <span class="status status-{{ obs_status }}">{{ obs_status }}</span>
+      </div>
+      {% endif %}
 
       <form method="post" action="/observations/{{ obs_id }}/edit"
             class="quick-edit-row">
@@ -163,6 +166,86 @@
     </p>
     </div>
   </section>
+  {% endif %}
+
+  {% if observation %}
+  <section class="obs-photos" data-photos-section>
+    <h2>Photos</h2>
+    <p class="muted">
+      Your own photos of this plant, attached to this sighting. Pin one to
+      use it as the plant's snapshot across the app.
+    </p>
+
+    {% if obs_photos %}
+    <ul class="obs-photo-list">
+      {% for ph in obs_photos %}
+      <li class="obs-photo-item">
+        <img src="{{ ph.url }}" alt="" class="obs-photo-thumb">
+        <div class="obs-photo-actions">
+          {% if ph.is_pinned %}
+          <form method="post" action="/observation-photos/{{ ph.id }}/unpin"
+                class="obs-photo-action" data-photo-action>
+            <button type="submit" class="obs-photo-pinned"
+                    title="Pinned as plant snapshot - click to unpin">Pinned</button>
+          </form>
+          {% else %}
+          <form method="post" action="/observation-photos/{{ ph.id }}/pin"
+                class="obs-photo-action" data-photo-action>
+            <button type="submit" title="Pin as plant snapshot">Pin</button>
+          </form>
+          {% endif %}
+          <form method="post" action="/observation-photos/{{ ph.id }}/delete"
+                onsubmit="return confirm('Delete this photo?');"
+                class="obs-photo-action" data-photo-action>
+            <button type="submit" class="danger">Delete</button>
+          </form>
+        </div>
+        <div class="obs-photo-date muted" title="{{ ph.captured_at }}">
+          {{ ph.captured_at[:10] }}
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+
+    <form method="post" action="/mentions/{{ m.id }}/photos"
+          enctype="multipart/form-data" class="obs-photo-upload">
+      <label class="obs-photo-upload-btn">
+        Add a photo
+        <input type="file" name="photo" accept="image/*" required
+               onchange="this.form.submit()">
+      </label>
+    </form>
+  </section>
+
+  <script>
+  // Pin / unpin / delete without a full page reload - the redirect target is
+  // this same page, so we just re-fetch it and swap the Photos section.
+  // Delegated from document so the listener survives section replacement.
+  document.addEventListener('submit', async (event) => {
+    const form = event.target.closest('form[data-photo-action]');
+    if (!form) return;
+    const section = document.querySelector('[data-photos-section]');
+    if (!section) return;
+    event.preventDefault();
+    const resp = await fetch(form.action, {
+      method: 'POST',
+      headers: { 'X-Requested-With': 'fetch' },
+    });
+    if (!resp.ok && resp.status !== 303 && !resp.redirected) {
+      form.removeAttribute('data-photo-action');
+      form.submit();
+      return;
+    }
+    const html = await fetch(window.location.pathname, {
+      headers: { 'X-Requested-With': 'fetch' },
+    }).then(r => r.text());
+    const fresh = new DOMParser()
+      .parseFromString(html, 'text/html')
+      .querySelector('[data-photos-section]');
+    if (fresh) section.replaceWith(fresh);
+  });
+  </script>
   {% endif %}
 
 </div>

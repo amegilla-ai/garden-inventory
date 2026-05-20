@@ -21,10 +21,16 @@
 </nav>
 
 <article class="walk-card">
-  {% if current.ts_ms is not none %}
+  {% if current.snapshot_url %}
   <img class="walk-frame" loading="lazy"
-       src="/frames/{{ current.run_id }}/{{ current.ts_ms }}"
-       alt="frame at {{ '%.1f'|format(current.timestamp_s) }}s">
+       src="{{ current.snapshot_url }}"
+       alt="{{ current.display_name }}">
+  {% if current.snapshot_is_pinned and current.ts_ms is not none %}
+  <p class="walk-frame-source muted">
+    Showing pinned photo &middot;
+    <a href="/frames/{{ current.run_id }}/{{ current.ts_ms }}">view video frame</a>
+  </p>
+  {% endif %}
   {% else %}
   <div class="walk-frame walk-frame-none">no frame</div>
   {% endif %}

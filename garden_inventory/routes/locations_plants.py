@@ -231,12 +231,34 @@ def zone_walk(
     # has moved it; otherwise the observation's own timestamp.
     frame_ts = (r["frame_timestamp_s"]
                 if r["frame_timestamp_s"] is not None else r["timestamp_s"])
+    ts_ms = int(round(frame_ts * 1000)) if frame_ts is not None else None
+    # A pinned user photo for this plant becomes the walk image, in line with
+    # the plant snapshot rule (REQ-049 / T-61). Falls back to the video frame.
+    conn2 = connect(get_settings().db_path)
+    try:
+        from garden_inventory.routes.observation_photos import (
+            pinned_photo_for_plant,
+        )
+        pinned = (
+            pinned_photo_for_plant(conn2, r["plant_id"])
+            if r["plant_id"] is not None else None
+        )
+    finally:
+        conn2.close()
+    if pinned is not None:
+        snapshot_url = pinned["url"]
+    elif ts_ms is not None:
+        snapshot_url = f"/frames/{r['run_id']}/{ts_ms}"
+    else:
+        snapshot_url = None
     current = {
         "obs_id": r["id"],
         "mention_id": r["mention_id"],
         "run_id": r["run_id"],
         "timestamp_s": frame_ts,
-        "ts_ms": int(round(frame_ts * 1000)) if frame_ts is not None else None,
+        "ts_ms": ts_ms,
+        "snapshot_url": snapshot_url,
+        "snapshot_is_pinned": pinned is not None,
         "count": r["count"],
         "status": r["status"],
         "plant_id": r["plant_id"],
@@ -525,6 +547,11 @@ def plant_detail(
                 (plant_id,),
             ).fetchall()
         ]
+
+        # User-uploaded photos across every observation of this plant
+        # (REQ-049, T-61). Merged with video-frame thumbnails in the template.
+        from garden_inventory.routes.observation_photos import photos_for_plant
+        user_photos = photos_for_plant(conn, plant_id)
     finally:
         conn.close()
 
@@ -535,6 +562,7 @@ def plant_detail(
         merges=merges,
         all_locations=all_locations,
         other_plants=other_plants,
+        user_photos=user_photos,
         prev_id=prev_id, next_id=next_id,
         location_id=location, location_name=location_name,
     )

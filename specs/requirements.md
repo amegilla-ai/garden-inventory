@@ -780,6 +780,29 @@ Interlocks with REQ-047: in both, the unit is "a garden = a DB file".
 
 ---
 
+### REQ-049 - User photos on observations
+
+**As** a gardener
+**I want** to attach my own photos to a specific sighting of a plant
+**So that** the record carries a real photo I took, captured across seasons
+
+**Status:** planned 2026-05-20.
+
+**Grounding facts.**
+- The schema has no individual-plant identity. The smallest unit that can carry a photo is `plant_observations` - one row per sighting per ingest run. `(plant_id, location_id)` is the closest stable proxy for "the same plant in the same place across runs", used today by `plant_presence` and `inventory_state`.
+- Each observation already has a video-frame crop (the VLM bbox) via `placements`; that crop is the current snapshot source (see REQ-012, T-60).
+- The plant detail page (`/plants/{id}`) iterates a plant's observations; the snapshot picker in `garden_inventory/frames.py` reads one `thumbnail_observation_id` per plant and per zone.
+
+**Acceptance.**
+- A new table `observation_photos(id, observation_id FK plant_observations(id), file_path, captured_at, uploaded_at, is_pinned_for_plant)`. `captured_at` comes from the file's EXIF `DateTimeOriginal` when present, else from `uploaded_at`. `is_pinned_for_plant` is a boolean - at most one pinned photo per plant.
+- An upload form on `/mentions/{id}` accepts an image file. The file is written to `data/uploads/observation_photos/`; the row is inserted with the observation id derived from the mention. The mention editor lists the observation's existing user photos with a delete action and a "Pin for plant snapshot" action.
+- The plant detail page (`/plants/{id}`) gallery merges the plant's `observation_photos` (across all observations of that plant) with the existing video-frame crops, sorted by date - `captured_at` for user uploads, run created_at for video crops.
+- The plant snapshot picker prefers a pinned user photo when one exists for the plant; otherwise it falls back to the existing `thumbnail_observation_id` / most-recent-framed-observation behaviour. Zone, dashboard, scorecard, and regions snapshots use the same picker.
+- Pinning a photo for a plant unpins any previously-pinned photo for that plant (single pin per plant).
+- Out of scope: per-individual photo tracking (the schema does not model individuals - REQ-049 photos are bound to an observation, not to a specific tree). Cross-observation photo galleries are reconstructed at read time by joining on `plant_id`.
+
+---
+
 ### REQ-038 - Pipeline directory as source of truth
 
 **As** the maintainer

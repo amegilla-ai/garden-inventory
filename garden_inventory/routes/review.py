@@ -1185,6 +1185,14 @@ def mention_detail(
             (mention_id,),
         ).fetchone()
 
+        # User-uploaded photos attached to this observation (REQ-049, T-61).
+        from garden_inventory.routes.observation_photos import (
+            photos_for_observation,
+        )
+        obs_photos = (
+            photos_for_observation(conn, obs_row["id"]) if obs_row else []
+        )
+
         # The plant behind this observation - shown read-only on the page;
         # editing the plant happens on the plant page.
         plant = None
@@ -1378,6 +1386,7 @@ def mention_detail(
         cluster=cluster,
         plantnet_raw=plantnet_raw,
         plantnet_redrawn=plantnet_redrawn,
+        obs_photos=obs_photos,
         from_queue=from_queue,
         return_to=return_to,
         prev_id=prev_id, next_id=next_id, position=position,
