@@ -12,6 +12,7 @@ dependencies = [
     "uvicorn",
     "pydantic",
     "pydantic-settings",
+    "python-dotenv",
     "httpx",
     "python-multipart",
     "jinja2",

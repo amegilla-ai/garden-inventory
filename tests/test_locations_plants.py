@@ -298,6 +298,81 @@ def test_plant_edit_collision_returns_409():
         conn.close()
 
 
+def test_plant_edit_iucn_override_sets_category():
+    """A manual IUCN code lands on the plant row and shows on the detail page,
+    so the scorecard's threatened-list picks it up even when GBIF says NE."""
+    _seed()
+    with TestClient(create_app()) as client:
+        resp = client.post(
+            "/plants/3/edit",
+            data={"genus": "Salvia", "species": "officinalis", "cultivar": "",
+                  "common_name": "sage", "iucn_category": "EN", "notes": ""},
+            follow_redirects=False,
+        )
+        assert resp.status_code == 303
+        body = client.get("/plants/3").text
+        assert "<dt>IUCN</dt><dd>EN</dd>" in body
+    conn = connect(get_settings().db_path)
+    try:
+        assert conn.execute(
+            "SELECT iucn_category FROM plants WHERE id = 3"
+        ).fetchone()["iucn_category"] == "EN"
+    finally:
+        conn.close()
+
+
+def test_plant_edit_iucn_blank_clears_and_busts_cache():
+    """Clearing the override sets the column NULL AND drops the cached empty,
+    so the next enrich_plant call re-queries GBIF instead of seeing '' and
+    re-writing '' over the NULL."""
+    _seed()
+    conn = connect(get_settings().db_path)
+    try:
+        conn.execute(
+            "UPDATE plants SET species = 'officinalis', "
+            "iucn_category = 'EN' WHERE id = 3"
+        )
+        conn.execute(
+            "INSERT INTO lookup_cache(channel, query, response, fetched_at) "
+            "VALUES ('iucn', 'salvia officinalis', "
+            "'{\"category\": \"\"}', datetime('now'))"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    with TestClient(create_app()) as client:
+        resp = client.post(
+            "/plants/3/edit",
+            data={"genus": "Salvia", "species": "officinalis", "cultivar": "",
+                  "common_name": "sage", "iucn_category": "", "notes": ""},
+            follow_redirects=False,
+        )
+        assert resp.status_code == 303
+    conn = connect(get_settings().db_path)
+    try:
+        assert conn.execute(
+            "SELECT iucn_category FROM plants WHERE id = 3"
+        ).fetchone()["iucn_category"] is None
+        assert conn.execute(
+            "SELECT 1 FROM lookup_cache WHERE channel='iucn' AND "
+            "query='salvia officinalis'"
+        ).fetchone() is None
+    finally:
+        conn.close()
+
+
+def test_plant_edit_iucn_unknown_code_rejected():
+    _seed()
+    with TestClient(create_app()) as client:
+        resp = client.post(
+            "/plants/3/edit",
+            data={"genus": "Salvia", "species": "officinalis", "cultivar": "",
+                  "common_name": "", "iucn_category": "XX", "notes": ""},
+            follow_redirects=False,
+        )
+        assert resp.status_code == 422
+
+
 def test_plant_edit_missing_genus_rejected():
     _seed()
     with TestClient(create_app()) as client:

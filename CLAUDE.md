@@ -28,6 +28,12 @@ All non-trivial changes go through three docs before code:
 - `specs/design.md` - how it works (architecture, data model, pipelines)
 - `specs/tasks.md` - ordered, testable implementation steps (T-### IDs)
 
+The spec docs and the journal are shared across both sibling apps
+(garden-inventory and the planned bonsai-collection). Entries are grouped
+by app under `### garden-inventory` / `### bonsai-collection` sub-headings
+inside each file. Numbering is global to the repo - a high garden REQ
+number can follow the bonsai section.
+
 Every code change cites the REQ(s) it satisfies. If behaviour changes, update the spec first.
 
 ## Dev journal

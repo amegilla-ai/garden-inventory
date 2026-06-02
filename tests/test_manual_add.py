@@ -268,11 +268,18 @@ def test_manual_add_staged_photo_served():
 def test_manual_add_upload_stages_photo_without_plantnet():
     """Step 1: uploading a photo stages it and shows it back, no PlantNet
     call - the form re-renders with the photo and no candidates."""
+    import io as _io
+
+    from PIL import Image as _Image
+    buf = _io.BytesIO()
+    _Image.new("RGB", (32, 32), (50, 80, 50)).save(buf, format="JPEG")
+    real_jpeg = buf.getvalue()
+
     _seed()
     with TestClient(create_app()) as client:
         r = client.post(
             "/manual-add/upload",
-            files={"photo": ("p.jpg", b"\xff\xd8\xff fake jpeg", "image/jpeg")},
+            files={"photo": ("p.jpg", real_jpeg, "image/jpeg")},
         )
         assert r.status_code == 200
         body = r.text

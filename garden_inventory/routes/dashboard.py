@@ -125,11 +125,13 @@ def dashboard(
             _ACTIVE_JOB_STATUSES,
         ).fetchall()
         zone_frames = zone_frame_refs(conn)
+        from garden_inventory.settings_store import get_garden_area_sqm
+        garden_area_sqm = get_garden_area_sqm(conn)
     finally:
         conn.close()
 
     # Curatorial diversity metrics for the whole property.
-    div = biodiversity.metrics(rows, min_conf, settings.garden_area_sqm)
+    div = biodiversity.metrics(rows, min_conf, garden_area_sqm)
 
     # Plain count tiles - the taxonomic richness.
     kept = [r for r in rows if (r["identification_confidence"] is None
@@ -142,7 +144,7 @@ def dashboard(
     has_cultivars = total_cultivars > 0
 
     # Collection scorecard - the dashboard shows a summary, /scorecard the full page.
-    score = biodiversity.scorecard(rows, min_conf)
+    score = biodiversity.scorecard(rows, min_conf, garden_area_sqm)
 
     # Zone summary table: one row per location, with its per-zone breakdown.
     zones: dict[int, dict] = {}

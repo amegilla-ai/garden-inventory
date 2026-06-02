@@ -17,6 +17,14 @@ Single-user for now. Open-source release is a future goal, so no personally iden
 
 ## User stories and acceptance criteria
 
+> REQs are grouped by app. Sibling apps share `pipeline/` and this file, but
+> their inventory layers diverge - the REQs sit under separate headings so
+> each app's surface area reads as a contiguous block. Numbering is
+> chronological across the whole repo, so a high garden REQ number can
+> follow the bonsai section (e.g. REQ-038 was added late).
+
+### garden-inventory
+
 ### REQ-001 - Ingest a garden video
 
 **As** a gardener
@@ -802,6 +810,291 @@ Interlocks with REQ-047: in both, the unit is "a garden = a DB file".
 - Out of scope: per-individual photo tracking (the schema does not model individuals - REQ-049 photos are bound to an observation, not to a specific tree). Cross-observation photo galleries are reconstructed at read time by joining on `plant_id`.
 
 ---
+
+### REQ-050 - Bounding box on manual-add before PlantNet
+
+**As** a gardener adding a plant the pipeline missed
+**I want** to draw a box around the plant in my uploaded photo before identifying it
+**So that** PlantNet gets a tight crop and returns useful candidates rather than noise from a wide bed
+
+**Status:** planned 2026-05-20.
+
+**Grounding facts.**
+- Ingested observations already have a redraw + re-run-PlantNet flow keyed on `placements.mention_id` (T-27a, `redraw_bbox.html`, `/observations/{id}/save-bbox` and `/redraw-bbox`).
+- Manual-add today posts the *whole* uploaded photo to `pipeline.plantnet.run.identify`. A wide-bed photo with several species in frame returns mixed candidates.
+- Manual-add already creates a synthetic mention (journal 2026-05-19), so a `placements` row can hang off it the same way an ingest mention's does.
+
+**Acceptance.**
+- After photo upload on `/manual-add`, before any PlantNet call, the user can choose "Identify whole photo" (the current one-click path) or "Draw a box first" (the new path).
+- The "Draw a box first" path reuses the existing redraw canvas - drag a rectangle on the staged photo, save the four normalised floats.
+- The saved bbox is persisted as a `placements` row tied to the manual-add observation's mention. The placement `source` is `manual` (the value the existing T-27a redraw uses for hand-drawn boxes; the `placements.source` enum is `vlm | fallback | manual`).
+- When the user then runs Identify, the upload is cropped by the bbox (Pillow) and the crop is sent to PlantNet. Manual-add does not persist PlantNet candidates today, so the `bbox_source` distinction on `plantnet_candidates` is not used by this flow.
+- Re-opening the manual-added observation later shows its bbox the same way an ingested observation does - the redraw page works against the manual mention.
+- Out of scope: a separate "bbox required" gate. The whole-photo path stays available; choosing a box is the user's call when the photo demands it.
+
+---
+
+### REQ-051 - Settings page for per-installation values
+
+**As** a gardener
+**I want** one place in the UI to set the garden area and (optionally) my PlantNet API key
+**So that** the values are not buried in environment variables and the app can prompt me when they are missing
+
+**Status:** planned 2026-05-20.
+
+**Grounding facts.**
+- `garden_area_sqm` is currently env-only (`GARDEN_AREA_SQM`); it is needed for the species-density metric (REQ-012) and was effectively dormant after the dashboard simplification - REQ-052 brings it back as a scorecard row.
+- `plantnet_api_key` is currently env-only (`PLANTNET_API_KEY`); the planned bundled viewer (REQ-048) needs the recipient to be able to enable PlantNet without editing a file.
+- Both values are per-installation rather than per-observation or per-plant. Today they live alongside the one DB; under future multi-garden (REQ-047) they will naturally travel with the garden's DB.
+
+**Acceptance.**
+- New `app_settings` table - one row keyed by setting name, stores text values. Initially holds `garden_area_sqm` (number-as-text) and `plantnet_api_key` (text). Schema is `(key TEXT PRIMARY KEY, value TEXT, updated_at TEXT)`.
+- `GET /settings` renders a form for both values. Empty inputs mean unset.
+- `POST /settings` writes both values; empty string clears.
+- `garden_area_sqm` is read from `app_settings` on every request that needs it (`biodiversity.metrics`, the new scorecard row). The env var `GARDEN_AREA_SQM` is removed; the DB value is the single source of truth. First-run default is unset.
+- `plantnet_api_key` is read from `app_settings` on every PlantNet call site. The env var `PLANTNET_API_KEY` is removed (a one-time migration moves the existing dev value into `app_settings` on the first run after the migration).
+- The Settings link sits in the top navigation.
+- Out of scope: multiple user settings, per-garden settings (deferred to REQ-047), settings versioning.
+
+---
+
+### REQ-052 - Species density on the scorecard
+
+**As** a gardener
+**I want** to see how my collection's species-per-square-metre compares with institutional ex-situ collections
+**So that** the curatorial intensity of the garden has a numeric reading
+
+**Status:** planned 2026-05-20.
+
+**Grounding facts.**
+- Today `garden_area_sqm` is computed into `biodiversity.metrics()` as `density_per_sqm` but no template renders it - the value flows to nothing.
+- Domestic ex-situ collections (greenhouse + bonsai + intentional bed) run densely because the cultivated area is small; institutional botanical gardens spread far fewer species per m² because they include paths, lawns, and large-canopy trees over hectares.
+- Comparable published institutional figures (taxa counts divided by cultivated grounds area): RBG Kew ~50,000 taxa over ~132 ha (~0.038 species/m²); RBG Edinburgh ~13,500 taxa over ~28 ha (~0.048); Cambridge UBG ~8,000 taxa over ~16 ha (~0.05). Domestic ex-situ collections are not directly comparable - a higher density figure is mechanical (less area), not better or worse, so this row is *informational only*, not scored.
+
+**Acceptance.**
+- `biodiversity.scorecard()` includes a new benchmark row with key `density`, label "Species density".
+- Value: `n_species / garden_area_sqm`, formatted as `f"{value:.2f} species/m²"`. When `garden_area_sqm` is unset (REQ-051 not yet filled in), value is `"-"`.
+- The row's `met` field is `None` (no verdict). The scorecard renders an em-dash (or equivalent neutral marker) instead of the green tick / red cross.
+- `institutional` reference text on the row: "Kew ~0.04, Edinburgh ~0.05, Cambridge ~0.05 species/m² (institutional ex-situ figures). Domestic collections run far higher because cultivated area is much smaller."
+- When `garden_area_sqm` is unset, the row's `note` text invites the user to fill it in on the Settings page.
+- Out of scope: zone-level density, plant-density (individuals/m²) variants.
+
+---
+
+### bonsai-collection
+
+### REQ-053 - bonsai-collection: a sibling app for tracking individual bonsai trees
+
+**As** a bonsai keeper
+**I want** an inventory app that treats each tree as an individual (not a species count)
+**So that** I can record per-tree history, pot, photos, and work-done across rewalks of the same collection
+
+**Status:** planned 2026-05-20.
+
+**Audience and contrast with garden-inventory.** garden-inventory models a cultivated property as `(taxon, zone, count)` triples - one row per species per zone. A bonsai collection breaks that model: each tree is a specific living individual with its own pot, age, provenance, styling history, and time-series of work done. A bonsai keeper rewalks the same collection every few months and the *output of an ingest* is not a new inventory - it is fresh observations on known trees plus the occasional new tree.
+
+**Substrate.** Sibling Python package `bonsai_collection/` in the same repo as `garden_inventory/`. Both packages import `pipeline/` (transcribe / parse / resolve / locate / validate). The pipeline becomes the shared substrate; per-domain prompts and the inventory layer above the pipeline diverge. No code is shared between the two app layers - the schema, routes, templates, and editor mechanics differ enough that reuse would be more cost than benefit. The lift the shared substrate requires is a small refactor pass in `pipeline/` to verify it makes no garden-specific assumptions (zones, species observations, presence states).
+
+**Grounding facts.**
+- The schema diverges meaningfully. The bonsai variant has a real `trees` table where each row is one living organism; identity is the central key.
+- VLM-based image matching against per-tree reference photos is the rewalk identity mechanism. The spoken hint ("the Trident") narrows candidates by genus/species first; the VLM picks the individual from the small candidate set.
+- PlantNet stays available as a fallback identity channel for trees whose species the keeper is unsure of, but it is not the primary identifier.
+- The hardware story (DGX Spark, local llama.cpp Gemma 4, whisper-timestamped) is identical. The bonsai app reuses these directly.
+- The bonsai app inherits REQ-051 (`app_settings`) for per-installation values like PlantNet API key.
+
+**Out of scope (v1).**
+- Sharing data between gardens and bonsai collections - the two apps are independent.
+- Visual matching of individuals across species (the VLM matcher is narrowed by spoken hint; no general re-id model).
+- Sale / loan / show tracking beyond a "sold" log entry.
+- Multi-user / authorisation.
+- Auto-watering integrations.
+
+---
+
+### REQ-054 - trees schema with a fixed spine + attribute bag
+
+**As** a bonsai keeper
+**I want** a per-tree record that has the few fields the system actually uses plus an open-ended attribute bag
+**So that** the schema does not force a fixed shape on data that varies between collections
+
+**Status:** planned 2026-05-20.
+
+**Grounding facts.**
+- The system itself needs a small set of fields: enough taxonomy for VLM narrowing (genus, species, cultivar, family) and enough identity for the matcher (a display label + a reference photo).
+- Everything else - acquisition date, source, price, age, styling history, soil mix preference - varies between keepers and between collections. A fixed column per field bakes one keeper's vocabulary into the schema; a key/value bag does not.
+- The trade-off is documented in the journal entry 2026-05-20: queries on attribute-bag fields are harder, type safety is the app's job, no foreign-key safety for attributes that reference other rows.
+
+**Acceptance.**
+- `trees(id, label, genus, species, cultivar, family, current_pot_id, reference_photo_id, created_at, archived_at)`. The columns the system needs to function are real columns; nothing else lives here.
+- `tree_attributes(tree_id, key, value, value_type, updated_at, PRIMARY KEY (tree_id, key))`. One row per `(tree, key)`. `value_type` is one of `text | number | date | boolean` so the editor can render the right input and queries can cast when needed.
+- The tree editor renders the spine columns as named fields and the attribute bag as a key/value table with an "Add field" button. The user picks the type when adding a new key; subsequent edits keep the type.
+- Reading "what attributes does this tree have?" is one query keyed on `tree_id`. Reading "which trees have attribute X?" is one query on the `(key, value)` columns.
+- Out of scope: typed columns for any attribute (forces a migration per category); a JSON column for the whole bag (loses per-key indexing).
+
+---
+
+### REQ-055 - Pots as an independent entity with repot history
+
+**As** a bonsai keeper
+**I want** to track pots as their own records with their own metadata and history
+**So that** a repot moves a tree to a different pot row rather than overwriting fields, and a pot survives the tree
+
+**Status:** planned 2026-05-20.
+
+**Grounding facts.**
+- A pot has independent identity. It may outlive its current tree, be on loan, sit empty in storage, or hold a different tree later.
+- Pot metadata (maker, country, era, mark/seal, dimensions) varies and is sometimes unknown; an attribute bag pattern fits pots too.
+- Repotting is a discrete event with its own date and notes. It needs its own row; folding it into a column on `trees` loses the history.
+- "Pot mark database" lookup will be added later if a queryable source exists; v1 just stores the mark text and the user can search their own pots.
+
+**Acceptance.**
+- `pots(id, maker, country, era, mark, dimensions_cm, photo_id, created_at, archived_at)`. The columns the UI surfaces directly.
+- `pot_attributes(pot_id, key, value, value_type, updated_at, PRIMARY KEY (pot_id, key))`. Same pattern as `tree_attributes` for anything beyond the spine (kiln, signature, provenance).
+- `repots(id, tree_id, pot_id, repotted_at, soil_mix, notes, created_at)`. One row per repot event; the most-recent row's `pot_id` matches `trees.current_pot_id`.
+- A pot can exist with no current tree (`trees.current_pot_id` is nullable).
+- Out of scope (v1): pot mark lookup against an external database; pot photo gallery beyond a single `photo_id`; selling / loan tracking.
+
+---
+
+### REQ-056 - Log entries with parsed categories
+
+**As** a bonsai keeper
+**I want** the spoken commentary on a walkthrough to land as dated log entries against the right tree, tagged with the action category
+**So that** the rewalk's commentary becomes a queryable record - "what was done to this tree this year" reads cleanly
+
+**Status:** planned 2026-05-20.
+
+**Grounding facts.**
+- The keeper says things like "fed this with Green Dream last week", "pruned the apex", "wired the lower branches", "looks healthy". Each is a log entry on a specific tree.
+- The category vocabulary is settled - feed / prune / style / repot / defoliate / wire / water / pest / health / acquired / sold / note - and worth pinning in one place rather than scattered through the prompt and the editor.
+- The parse stage should attempt category extraction (the LLM picks a category and the body text); when no category fits confidently, the entry lands as `note` with the spoken text and the editor's re-tag dropdown lets the user fix it.
+- Parsing intent vs action is hard. "Needs a repot next year" is intent, not action; the parser should resist creating a log entry for future intent. The prompt makes this explicit.
+
+**Acceptance.**
+- New file `bonsai_collection/log_categories.json` is the single source of truth for category keys, display labels, and parse cue examples. Shape: `{"categories": [{"key": "...", "label": "...", "examples": [...]}, ...]}`. The MVP categories are listed in the journal entry 2026-05-20.
+- `log_entries(id, tree_id, entry_at, kind, body, photo_id, run_id, mention_id, created_at)`. `kind` is one of the category keys; `entry_at` is the entry's effective date (the keeper's "last week" parsed against the run date, falling back to the run date); `run_id` and `mention_id` are nullable so manual log entries are allowed.
+- The bonsai parse prompt loads the categories JSON at startup and renders each category's `label` and `examples` into a section the LLM consults. Adding a category requires no prompt change.
+- The log editor renders a `kind` dropdown populated from the same JSON. Re-tagging an entry updates `kind`; no schema migration.
+- The parser may emit `kind = "note"` for an utterance that does not fit any category. The editor flags `note` entries so the user can re-tag in bulk.
+- A repot log entry is the human-readable record of a repot; it does NOT create a `repots` row by itself. The user creates the structured repot from the repot screen, and the system links the two by `mention_id` where possible.
+- Out of scope (v1): structured action parsing (which branch, which tool, what wire gauge); auto-generation of `repots` rows from `repot` log entries.
+
+---
+
+### REQ-057 - Tree photo gallery with a chosen reference image
+
+**As** a bonsai keeper
+**I want** many photos per tree from different perspectives, with one flagged as the canonical reference image
+**So that** the gallery captures the tree across seasons and styling stages, and the VLM matcher has a stable reference to compare against
+
+**Status:** planned 2026-05-20.
+
+**Grounding facts.**
+- A bonsai is documented from multiple angles - front, back, sides, deadwood, nebari, pot detail. One photo per tree is too restrictive.
+- The VLM matcher (REQ-058) needs a single canonical image per tree to compare against. Multiple references would explode the compare cost; the user picks one.
+- After a walk, many frames bind to one tree (the user walks around it). The user should be able to pick the keepers from that haul rather than the system silently keeping everything.
+
+**Acceptance.**
+- `tree_photos(id, tree_id, file_path, captured_at, perspective, source, run_id, is_reference, created_at)`. `perspective` is freeform text (`front`, `back`, `nebari`, ...). `source` is `ingest` (extracted from a walk) or `upload` (added by hand). `is_reference` is a boolean - at most one per tree, enforced by app code (the table-level partial unique index does the heavy lifting where SQLite allows).
+- The tree detail page renders a gallery sorted by `captured_at`, with the reference image first and a "Set as reference" action on each other photo.
+- Photos uploaded directly bypass the walk and land with `source = 'upload'` and a captured_at default of upload time (EXIF when present, same helper as `garden_inventory.image_resize`).
+- A photo can be deleted; if the deleted photo was the reference, the most-recent remaining photo for that tree is promoted to reference.
+- Out of scope (v1): pot-only photos as their own row (covered by `pots.photo_id`); photo crops; photo annotation overlays.
+
+---
+
+### REQ-058 - Walkthrough mechanic and VLM identity matching
+
+**As** a bonsai keeper
+**I want** to walk the collection on video the same way garden-inventory does, and have the system match each spoken tree to the existing tree it refers to
+**So that** rewalks add observations to known trees rather than creating duplicates, while genuinely new trees are flagged for naming
+
+**Status:** planned 2026-05-20.
+
+**Grounding facts.**
+- The mechanic is unchanged from garden-inventory: record a walk, the pipeline transcribes / parses / locates the VLM bbox / writes inventory.
+- What differs is the *write* step. Garden ingests write new `(plant, zone)` rows. Bonsai ingests write a `tree_observations` row against a *known* tree where possible, and only create a new `trees` row when no match is found.
+- The matcher chain is: spoken identity narrows by genus/species, VLM compares the bbox crop to the candidate set's reference photos, the best-scoring candidate above a floor is the match. No candidates pass the floor → a new-tree candidate is queued for naming (REQ-059).
+- First walk has no references - every tree is a new tree, named by the keeper, and the first walk's chosen frames become the initial reference photos.
+
+**Acceptance.**
+- `tree_observations(id, tree_id, run_id, observation_ts, vlm_match_confidence, plantnet_match_confidence, status, created_at)`. One row per (tree, walk). `status` is `auto_confirm | needs_review | needs_id` - same vocabulary as garden's plant_observations.
+- Pipeline writes one `tree_observations` row per resolved tree per walk, linking to the existing `trees.id` where the matcher found one, and to a freshly-inserted `trees.id` otherwise.
+- The VLM matcher has its own prompt at `bonsai_collection/prompts/match.md` that compares one bbox crop to a candidate set of reference images and returns a per-candidate score + best-match key.
+- A spoken identity that fails the spoken-narrow step (no genus/species pre-filter) falls back to comparing against all reference photos within a hard candidate cap (e.g. 12). Above the cap, the resolver emits `needs_review` rather than guessing.
+- The first walk into a collection with no existing trees treats every parsed mention as a new tree; no VLM match attempted.
+- Out of scope (v1): visual matching without a spoken hint; cross-collection matching; matching across runs by audio voiceprint.
+
+---
+
+### REQ-059 - Per-tree image-selection UI after a walk
+
+**As** a bonsai keeper
+**I want** to see one card per tree from a walk - with every frame that bound to that tree and any new-tree candidates - and pick which photos to keep
+**So that** the gallery does not silently accumulate every frame, and new trees get named at the same moment
+
+**Status:** planned 2026-05-20.
+
+**Grounding facts.**
+- After a walk, `tree_observations` rows exist for matched trees and new-tree candidates. Every parsed mention has a placement (bbox crop) which is a candidate photo for the tree.
+- A walk produces many frames per tree - the keeper circles each tree commenting. Without a curation step the gallery accumulates noise; with one, the gallery stays meaningful.
+- Naming a new tree at curate time keeps the workflow tight - no follow-up trip back to a "name the unknown trees" page later.
+
+**Acceptance.**
+- After a walk's ingest finishes, `GET /walks/{run_id}/curate` renders one card per `tree_observations` row from that run. Matched-tree cards show the existing tree's label and reference; new-tree cards show a "name this tree" form (label, genus, species, cultivar - PlantNet identify available if a key is set).
+- Each card lists every frame the locate stage bound to that tree (the bbox crops). Each frame has a "keep" toggle (default off) and a "set as reference" action.
+- `POST /walks/{run_id}/curate` writes `tree_photos` rows for kept frames; promotes a chosen frame to reference (clearing the prior reference); finalises new-tree cards by inserting their `trees` row and re-keying their tree_observations row to it.
+- An unfinished curate step is reachable from `/walks/{run_id}` until completed. The dashboard surfaces a banner: "1 walk awaiting curation".
+- Out of scope (v1): bulk-promote ("keep front-perspective from every card"); cross-walk de-dup; auto-pick the best frame by VLM quality score.
+
+---
+
+### REQ-060 - Manual log entries, single and bulk
+
+**As** a bonsai keeper
+**I want** to record log entries against one tree or many trees at once, without recording a walk
+**So that** between-walk work (a Tuesday afternoon feeding all the pines, a single pruning session) becomes part of the record without the overhead of an ingest
+
+**Status:** planned 2026-05-20.
+
+**Grounding facts.**
+- The keeper does work between walks. Without a manual route the only way to log a feeding session would be to record a video of it - friction that loses entries.
+- Single-tree manual entries (prune, style) and multi-tree bulk entries (feed, water, pest treatment) have different shapes; one form can't comfortably do both.
+- Manual entries reuse the same `log_entries` table and the same `log_categories.json` vocabulary as parse-driven entries. The only difference is that `run_id` and `mention_id` are NULL on manual entries.
+
+**Acceptance.**
+- `GET /trees/{id}/log/new` renders a single-entry form: kind (dropdown from the categories JSON), entry_at (date input, defaults to today), body (textarea), optional photo upload.
+- `POST /trees/{id}/log` inserts one `log_entries` row with `run_id` and `mention_id` left NULL. Returns to the tree's detail page.
+- `GET /log/bulk` renders the bulk form: tree pickers (multi-select with checkbox per tree, with a search/filter), kind, entry_at, body. No photo on bulk - a photo belongs to a single tree, not many.
+- `POST /log/bulk` inserts N `log_entries` rows, one per picked tree, with the same kind / entry_at / body. Returns to the bulk form with a confirmation banner ("Logged feed for 14 trees").
+- An entry created by either path is indistinguishable from a parse-driven entry in the editor and on the tree detail page - they sort and re-tag the same way.
+- Out of scope (v1): templates ("repeat this entry every two weeks"); recurring schedules; bulk delete / bulk re-tag.
+
+---
+
+### REQ-061 - Manual tree add
+
+**As** a bonsai keeper
+**I want** to add a new tree to the collection without recording a walk
+**So that** a new acquisition is in the system the moment I bring it home, not the next time I walk the bench
+
+**Status:** planned 2026-05-20.
+
+**Grounding facts.**
+- Today's REQ-058/059 only create new `trees` rows as a side effect of an ingest (resolver creates a row when no match passes the floor; the curate step finalises new-tree candidates). That excludes the common case of bringing a new tree home between walks.
+- A tree without a reference photo is awkward (the gallery shows a placeholder, the matcher has nothing). Asking for a photo on create is friction the user accepts because they are adding the tree deliberately.
+- A tree without a current pot is technically allowed by REQ-055 (`trees.current_pot_id` is nullable), but a real bonsai is always in a pot - the form should let the user pick an existing pot or create one inline.
+
+**Acceptance.**
+- `GET /trees/new` renders the create form: label (required), genus / species / cultivar / family (optional spine fields), photo upload (optional, becomes the first `tree_photos` row with `is_reference = 1` and `source = 'upload'`), current_pot_id picker with a "new pot" link to `/pots/new?return_to=/trees/new`.
+- `POST /trees` inserts one `trees` row, the photo if present, and returns to the new tree's detail page so the user can add attributes / log entries.
+- A new tree with no photo is allowed; the next walk's curate step will offer to make a frame its reference.
+- A new tree with no pot is allowed; the user can repot it later.
+- Out of scope (v1): PlantNet identify on the photo at create time (the user knows what they bought; PlantNet on first upload can come back as a later enhancement); inline pot creation in the same form (a separate page is fine).
+
+---
+
+### garden-inventory (cont.)
 
 ### REQ-038 - Pipeline directory as source of truth
 

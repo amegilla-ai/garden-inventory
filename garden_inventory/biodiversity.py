@@ -131,7 +131,39 @@ def zone_counts(observations: Iterable[dict], min_confidence: float = 0.0) -> di
 _THREATENED_IUCN = frozenset({"NT", "VU", "EN", "CR", "EW", "EX"})
 
 
-def scorecard(observations, min_confidence: float = 0.0) -> dict:
+def _density_row(n_species: int, garden_area_sqm: float) -> dict:
+    """The species-density benchmark row (REQ-052). Informational only -
+    `met` is None so the scorecard renders a neutral em-dash, not a verdict.
+    A domestic ex-situ collection's density is mechanically higher than an
+    institutional botanical garden's because cultivated area is much smaller,
+    so a met/below comparison would be misleading.
+    """
+    if garden_area_sqm and garden_area_sqm > 0:
+        value = f"{n_species / garden_area_sqm:.2f}"
+        note = ("Distinct species per square metre of cultivated area. "
+                "Higher in dense ex-situ collections by design, lower in "
+                "institutional gardens that span hectares including paths "
+                "and lawns.")
+    else:
+        value = "-"
+        note = ("Distinct species per square metre. Set the garden area on "
+                "Settings to compute this.")
+    return {
+        "key": "density",
+        "label": "Species per m²",
+        "value": value,
+        "met": None,
+        "target": "-",
+        "institutional": (
+            "Kew ~0.04, Edinburgh ~0.05, Cambridge ~0.05 species/m² "
+            "(institutional ex-situ figures over their cultivated grounds)."
+        ),
+        "note": note,
+    }
+
+
+def scorecard(observations, min_confidence: float = 0.0,
+              garden_area_sqm: float = 0.0) -> dict:
     """Score the collection against botanical-institution benchmarks (REQ-042).
 
     Returns a dict with `benchmarks` - a list of one dict per scored row, each
@@ -139,6 +171,10 @@ def scorecard(observations, min_confidence: float = 0.0) -> dict:
     figure is undefined), target (home-collector target string), institutional
     (world-class benchmark string), note. Also returns the raw figures the
     dashboard summary uses.
+
+    `garden_area_sqm` drives the species-density row (REQ-052). When 0 (the
+    unset case) the row's value is `"-"` and the note invites the user to
+    set the area on the Settings page.
     """
     kept = _kept(observations, min_confidence)
     # `total_plants` counts every individual, the `Unidentified` sentinel
@@ -217,6 +253,13 @@ def scorecard(observations, min_confidence: float = 0.0) -> dict:
             "note": "Plants in an IUCN Red List threatened category "
                     "(NT/VU/EN/CR/EW/EX), via GBIF.",
         },
+        # Species density (REQ-052). Informational: domestic ex-situ
+        # collections are not directly comparable to institutional gardens
+        # (the institutional figures count taxa over hectares of cultivated
+        # grounds including paths, lawns, large-canopy trees, so the
+        # species/m² number is always far lower). The row shows the figure
+        # and the institutional reference but has no met/below verdict.
+        _density_row(n_species, garden_area_sqm),
     ]
 
     met = [b for b in benchmarks if b["met"] is True]

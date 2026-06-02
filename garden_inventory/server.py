@@ -50,6 +50,22 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     not interruptible mid-stage). The worker thread is a daemon, so the
     process can still exit even if the join is slow.
     """
+    # Load .env so bootstrap_from_env can see PLANTNET_API_KEY / GARDEN_AREA_SQM
+    # on a fresh install. `garden serve` is not launched through a shell that
+    # exports the .env, so without this the bootstrap below seeds nothing.
+    from dotenv import load_dotenv
+    load_dotenv(_PKG_DIR.parent / ".env")
+
+    # One-shot: seed app_settings rows from any legacy env vars on first run
+    # after migration 0009 (T-63 / REQ-051). After this, /settings is the only
+    # path that writes them.
+    from garden_inventory.settings_store import bootstrap_from_env
+    conn = connect(get_settings().db_path)
+    try:
+        bootstrap_from_env(conn)
+    finally:
+        conn.close()
+
     task = asyncio.create_task(worker_loop())
     app.state.worker_task = task
     try:
@@ -103,6 +119,7 @@ def create_app() -> FastAPI:
     from garden_inventory.routes import review as review_routes
     from garden_inventory.routes import scorecard as scorecard_routes
     from garden_inventory.routes import segments as segments_routes
+    from garden_inventory.routes import settings as settings_routes
 
     app.include_router(dashboard_routes.router)
     app.include_router(scorecard_routes.router)
@@ -113,6 +130,7 @@ def create_app() -> FastAPI:
     app.include_router(review_routes.router)
     app.include_router(manual_add_routes.router)
     app.include_router(observation_photos_routes.router)
+    app.include_router(settings_routes.router)
 
     @app.get("/healthz")
     def healthz() -> dict:

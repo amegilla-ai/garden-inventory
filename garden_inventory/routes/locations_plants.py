@@ -472,7 +472,8 @@ def plant_detail(
     conn = connect(get_settings().db_path)
     try:
         prow = conn.execute(
-            "SELECT id, genus, species, cultivar, common_name, family, notes "
+            "SELECT id, genus, species, cultivar, common_name, family, "
+            "iucn_category, notes "
             "FROM plants WHERE id = ?",
             (plant_id,),
         ).fetchone()
@@ -574,6 +575,11 @@ def _clean(value: str | None) -> str | None:
     return value or None
 
 
+_IUCN_OVERRIDE_VALUES = frozenset(
+    {"LC", "NT", "VU", "EN", "CR", "EW", "EX", "DD", "NE"}
+)
+
+
 @router.post("/plants/{plant_id}/edit", name="plant_edit")
 async def plant_edit(
     plant_id: int,
@@ -582,6 +588,7 @@ async def plant_edit(
     cultivar: str | None = Form(default=None),
     common_name: str | None = Form(default=None),
     family: str | None = Form(default=None),
+    iucn_category: str | None = Form(default=None),
     notes: str | None = Form(default=None),
     redirect_to: str | None = Form(default=None),
 ) -> RedirectResponse:
@@ -598,6 +605,13 @@ async def plant_edit(
     `family` is normally set by taxonomy enrichment (GBIF genus lookup); a
     value set here is a manual override. Enrichment only fills `family` when
     it is unset, so a hand-set family is not overwritten.
+
+    `iucn_category` is normally set by GBIF's IUCN mirror, but GBIF lags the
+    real Red List - a species the IUCN classifies as threatened can come back
+    as NOT_EVALUATED via GBIF and so cache as no category. A value set here
+    overrides the lookup (same blank-or-empty-means-unset rule). The blank
+    choice clears the override AND the cached empty, so the next enrichment
+    re-queries.
 
     Editing the genus/species/cultivar triple onto one that already exists is
     the merge case (the triple is UNIQUE) - that returns a clear error
@@ -638,13 +652,30 @@ async def plant_edit(
                 ),
             )
 
+        new_iucn = (iucn_category or "").strip().upper() or None
+        if new_iucn is not None and new_iucn not in _IUCN_OVERRIDE_VALUES:
+            raise HTTPException(
+                status_code=422,
+                detail=f"unknown IUCN category {new_iucn!r}",
+            )
+
         try:
             conn.execute(
                 "UPDATE plants SET genus = ?, species = ?, cultivar = ?, "
-                "common_name = ?, family = ?, notes = ? WHERE id = ?",
+                "common_name = ?, family = ?, iucn_category = ?, notes = ? "
+                "WHERE id = ?",
                 (genus, new_species, new_cultivar, _clean(common_name),
-                 _clean(family), _clean(notes), plant_id),
+                 _clean(family), new_iucn, _clean(notes), plant_id),
             )
+            if new_iucn is None:
+                # Clear the cached empty so the next enrichment re-queries
+                # this binomial. Without this, the SET-to-NULL above would be
+                # overwritten with '' again on the very next enrich_plant call.
+                conn.execute(
+                    "DELETE FROM lookup_cache WHERE channel = 'iucn' AND "
+                    "query = ?",
+                    (f"{genus} {new_species}".lower(),),
+                )
             conn.commit()
         except sqlite3.IntegrityError as e:  # the UNIQUE triple, belt-and-braces
             raise HTTPException(

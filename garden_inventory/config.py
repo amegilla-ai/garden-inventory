@@ -27,8 +27,9 @@ class Settings(BaseSettings):
     vlm_base_url: str = ""
     vlm_model: str = ""
 
-    # External services
-    plantnet_api_key: str = ""
+    # PlantNet API key moved to app_settings (T-63 / REQ-051). Read via
+    # garden_inventory.settings_store.get_plantnet_api_key.
+    #
     # Contact string for the Wikipedia API User-Agent (their policy asks for
     # one). A URL or email; keep personal addresses out of committed code.
     wikipedia_contact: str = "https://github.com/garden-inventory"
@@ -38,9 +39,8 @@ class Settings(BaseSettings):
     # -> large-v3) and the checkpoint downloads on first use.
     whisper_model: str = "ggml-large-v3-turbo.bin"
 
-    # Total garden area in square metres, for the Anthropogenic Density metric
-    # (REQ-012). 0.0 = unset; the dashboard then shows density as unavailable.
-    garden_area_sqm: float = 0.0
+    # Garden area moved to app_settings (T-63 / REQ-051). Read via
+    # garden_inventory.settings_store.get_garden_area_sqm.
 
     # Paths
     db_path: str = "data/garden.db"

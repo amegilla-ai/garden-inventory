@@ -32,13 +32,16 @@ def scorecard(
     min_conf: float = 0.0,
 ) -> HTMLResponse:
     """The collection scored against institutional benchmarks."""
-    conn = connect(get_settings().db_path)
+    settings = get_settings()
+    conn = connect(settings.db_path)
     try:
         rows = _inventory_rows(conn, visible_only=visible_only, min_conf=min_conf)
+        from garden_inventory.settings_store import get_garden_area_sqm
+        garden_area_sqm = get_garden_area_sqm(conn)
     finally:
         conn.close()
 
-    score = biodiversity.scorecard(rows, min_conf)
+    score = biodiversity.scorecard(rows, min_conf, garden_area_sqm)
     return render(
         request, "scorecard.html",
         score=score,

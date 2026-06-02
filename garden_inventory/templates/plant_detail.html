@@ -43,6 +43,22 @@
           <input type="text" name="family" value="{{ plant.family or '' }}"
                  placeholder="Botanical family">
         </label>
+        <label>IUCN Red List category
+          {% set ic = (plant.iucn_category or '')|upper %}
+          <select name="iucn_category">
+            <option value="" {% if not ic %}selected{% endif %}>
+              (use lookup - blank re-queries GBIF)</option>
+            <option value="LC" {% if ic == 'LC' %}selected{% endif %}>LC - Least Concern</option>
+            <option value="NT" {% if ic == 'NT' %}selected{% endif %}>NT - Near Threatened</option>
+            <option value="VU" {% if ic == 'VU' %}selected{% endif %}>VU - Vulnerable</option>
+            <option value="EN" {% if ic == 'EN' %}selected{% endif %}>EN - Endangered</option>
+            <option value="CR" {% if ic == 'CR' %}selected{% endif %}>CR - Critically Endangered</option>
+            <option value="EW" {% if ic == 'EW' %}selected{% endif %}>EW - Extinct in the Wild</option>
+            <option value="EX" {% if ic == 'EX' %}selected{% endif %}>EX - Extinct</option>
+            <option value="DD" {% if ic == 'DD' %}selected{% endif %}>DD - Data Deficient</option>
+            <option value="NE" {% if ic == 'NE' %}selected{% endif %}>NE - Not Evaluated</option>
+          </select>
+        </label>
         <label>Notes
           <textarea name="notes" rows="3"
                     placeholder="Condition, history, where it came from...">{{ plant.notes or '' }}</textarea>
@@ -56,6 +72,7 @@
       <dt>Cultivar</dt><dd>{{ plant.cultivar or '-' }}</dd>
       <dt>Common name</dt><dd>{{ plant.common_name or '-' }}</dd>
       {% if plant.family %}<dt>Family</dt><dd>{{ plant.family }}</dd>{% endif %}
+      {% if plant.iucn_category %}<dt>IUCN</dt><dd>{{ plant.iucn_category }}</dd>{% endif %}
       {% if plant.notes %}<dt>Notes</dt><dd>{{ plant.notes }}</dd>{% endif %}
     </dl>
   </div>

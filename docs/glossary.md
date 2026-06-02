@@ -142,10 +142,10 @@ a collection has one specimen per species.
 
 | Term | Definition |
 |------|------------|
-| **Curatorial Diversity Framework** | The way botanical institutions measure a collection, used here in place of ecological indices: Taxonomic Breadth, Geographical Span, Anthropogenic Density. Taxonomic Breadth (families) is reported via the collection scorecard; Geographical Span has its own `/diversity/regions` page; Density is a dashboard figure. |
+| **Curatorial Diversity Framework** | The way botanical institutions measure a collection, used here in place of ecological indices: Taxonomic Breadth, Geographical Span, Species Density. Taxonomic Breadth (families) is reported via the collection scorecard; Geographical Span has its own `/diversity/regions` page; Species Density is a scorecard row (REQ-052). |
 | **Taxonomic Breadth** | Count of distinct botanical **families** and **genera** in the inventory. More families = more separate branches of the plant evolutionary tree kept alive. |
 | **Geographical Span** | Count of distinct **native** origin regions the collection draws from, at TDWG Level 1 (the 9 botanical continents). The `/diversity/regions` page lists all 9, marking which the collection lacks. |
-| **Anthropogenic Density** | Distinct species per square metre of garden (`species / GARDEN_AREA_SQM`). How much variety is compressed into the space. |
+| **Species density** | Distinct species per square metre of cultivated garden area (`species / garden_area_sqm`). Reported as an informational row on the scorecard (REQ-052) - no met/below verdict because domestic ex-situ collections are not directly comparable to institutional gardens. The area lives in `app_settings`, edited on `/settings` (REQ-051). Previously called "Anthropogenic Density"; renamed 2026-05-20. |
 | **TDWG Level 1** | The coarsest tier of the World Geographical Scheme for Recording Plant Distributions - 9 botanical continents (Africa, Antarctic, Asia-Temperate, Asia-Tropical, Australasia, Europe, Northern America, Pacific, Southern America). |
 | **POWO** | Plants of the World Online - Kew's plant database. Source of the per-plant native distribution (`natives` vs `introduced`) behind Geographical Span. |
 | **Collection scorecard** | The `/scorecard` page (REQ-042). Scores the garden against botanical-institution benchmarks: taxa-to-plant ratio, phylogenetic families, pure-species share, threatened taxa. Descriptive only - nothing in the pipeline depends on it. |

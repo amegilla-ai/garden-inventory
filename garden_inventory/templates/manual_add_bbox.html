@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}Draw a box on the photo - garden-inventory{% endblock %}
+{% block content %}
+<h1>Draw a box around the plant</h1>
+<p class="muted">
+  Drag a box around the one plant you want PlantNet to identify, then save.
+  A tighter box gives cleaner candidates - the photo's surroundings stop
+  competing for attention.
+</p>
+
+<div class="redraw-stage" id="stage">
+  <img id="redraw-frame" src="/manual-add/staged/{{ photo_token }}"
+       alt="staged photo to draw a box on" draggable="false">
+  <div id="redraw-box"
+       {% if bbox %}data-x="{{ bbox[0] }}" data-y="{{ bbox[1] }}"
+       data-w="{{ bbox[2] }}" data-h="{{ bbox[3] }}"{% endif %}></div>
+</div>
+
+<div class="redraw-actions">
+  <form method="post" action="/manual-add/staged/{{ photo_token }}/save-bbox"
+        id="redraw-form" class="redraw-form">
+    <input type="hidden" name="bbox_x" id="f-x">
+    <input type="hidden" name="bbox_y" id="f-y">
+    <input type="hidden" name="bbox_w" id="f-w">
+    <input type="hidden" name="bbox_h" id="f-h">
+    <button type="submit" id="redraw-submit" disabled>
+      Save the crop box
+    </button>
+  </form>
+
+  <form method="post" action="/manual-add/identify" class="redraw-form">
+    <input type="hidden" name="photo_token" value="{{ photo_token }}">
+    <button type="submit" {% if not bbox %}disabled{% endif %}>
+      Identify with PlantNet on the saved box
+    </button>
+  </form>
+
+  <a href="/manual-add">Back to manual add</a>
+</div>
+
+{% if bbox %}
+<p class="muted">A crop box is saved. Adjust and re-save it, or run PlantNet
+  on it.</p>
+{% else %}
+<p class="muted">No crop box saved yet - draw one and save it first.</p>
+{% endif %}
+
+<script>
+(function () {
+  var stage = document.getElementById("stage");
+  var box = document.getElementById("redraw-box");
+  var submit = document.getElementById("redraw-submit");
+  var drag = null;
+
+  if (box.dataset.x !== undefined) {
+    box.style.left = (box.dataset.x * 100) + "%";
+    box.style.top = (box.dataset.y * 100) + "%";
+    box.style.width = (box.dataset.w * 100) + "%";
+    box.style.height = (box.dataset.h * 100) + "%";
+    box.style.display = "block";
+    sync();
+  }
+
+  function rel(e) {
+    var r = stage.getBoundingClientRect();
+    return {
+      x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)),
+      y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)),
+    };
+  }
+
+  function sync() {
+    var x = parseFloat(box.style.left) / 100;
+    var y = parseFloat(box.style.top) / 100;
+    var w = parseFloat(box.style.width) / 100;
+    var h = parseFloat(box.style.height) / 100;
+    document.getElementById("f-x").value = x.toFixed(4);
+    document.getElementById("f-y").value = y.toFixed(4);
+    document.getElementById("f-w").value = w.toFixed(4);
+    document.getElementById("f-h").value = h.toFixed(4);
+    submit.disabled = !(w > 0.01 && h > 0.01);
+  }
+
+  stage.addEventListener("pointerdown", function (e) {
+    var p = rel(e);
+    drag = { startX: p.x, startY: p.y };
+    box.style.display = "block";
+    box.style.left = (p.x * 100) + "%";
+    box.style.top = (p.y * 100) + "%";
+    box.style.width = "0%";
+    box.style.height = "0%";
+    stage.setPointerCapture(e.pointerId);
+  });
+
+  stage.addEventListener("pointermove", function (e) {
+    if (!drag) return;
+    var p = rel(e);
+    var x = Math.min(drag.startX, p.x), y = Math.min(drag.startY, p.y);
+    box.style.left = (x * 100) + "%";
+    box.style.top = (y * 100) + "%";
+    box.style.width = (Math.abs(p.x - drag.startX) * 100) + "%";
+    box.style.height = (Math.abs(p.y - drag.startY) * 100) + "%";
+  });
+
+  stage.addEventListener("pointerup", function () {
+    if (drag) { drag = null; sync(); }
+  });
+})();
+</script>
+{% endblock %}

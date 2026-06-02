@@ -29,6 +29,9 @@ Quick lookup for what's in this journal. Search the section heading + entry titl
 
 ### Decisions
 
+- 2026-05-24 - Manual IUCN-category override on plant detail (no new REQ): a select in the identity-edit form, validated against the 9 IUCN codes. Saving blank clears the column AND deletes the cached `iucn` lookup row for the binomial, so the next enrich_plant call re-queries. Patches around GBIF's IUCN-mirror lag without inventing a parallel data source.
+- 2026-05-20 - [bonsai] sibling app specced (REQ-053..061, T-65..78): individuals-first schema, spine+attribute bag, parsed log categories, VLM identity matching, curate-after-walk, manual updates first-class
+- 2026-05-20 - Three pre-export tasks specced: manual-add bbox (REQ-050), Settings page (REQ-051), species density on scorecard (REQ-052)
 - 2026-05-20 - User photos attach to observations; the schema does not track individuals (REQ-049)
 - 2026-05-18 - License: PolyForm Noncommercial, not MIT/Apache - source-available, not open source
 - 2026-05-18 - T-29 manual-add: photo-upload + PlantNet, not video-scrubbing
@@ -99,6 +102,7 @@ Quick lookup for what's in this journal. Search the section heading + entry titl
 
 ### Challenges
 
+- 2026-05-24 - GBIF reports IUCN-listed species as `NOT_EVALUATED`: a real Red List species (e.g. Disanthus cercidifolius, IUCN NT) came back from GBIF's `iucnRedListCategory` endpoint with `"category": "NOT_EVALUATED"`. Our `_GBIF_IUCN_TO_CODE` map didn't include NOT_EVALUATED, so the lookup returned None and we cached `{"category": ""}` against the binomial - the threatened-list filter then skipped the plant forever. Fix: manual IUCN-category override on the plant detail page; saving blank clears the column AND drops the cached empty so the next enrichment re-queries. Not a wider fix because GBIF's mirror lag is the upstream truth - we can't promote NE to a specific code from our side. Found by the user adding Disanthus cercidifolius via manual-add.
 - 2026-05-18 - Zone pages showed 0 families: the zone-page query (`_location_rows`) never selected `family`
 - 2026-05-17 - Resolver silently dropped a pure-deictic mention: it returned no candidate, so write_inventory's rank-1 JOIN built no observation and the sighting + count vanished. Fix: emit a needs_id empty-identity candidate. Found via run 10 m159 "two of whatever those things are". The run-9 case ("something I don't know what that is") survived only because parse tagged it attach_to_previous=false. Open finding: that run-9 mention then resolved to a confident PlantNet ID despite the speaker disclaiming it - a separate resolver-policy question, not yet decided.
 - 2026-05-17 - Ctrl-C left the terminal stuck: to_thread is not cancellable
@@ -169,6 +173,184 @@ Quick lookup for what's in this journal. Search the section heading + entry titl
 ---
 
 ## 1. Decisions
+
+> Entries are split by app. Sibling apps share `pipeline/` and this journal,
+> but their inventory layers, schemas, and editors diverge - the decisions
+> sit under separate headings so each app's narrative reads cleanly.
+
+### bonsai-collection
+
+### 2026-05-20 - bonsai-collection: a sibling app, shared pipeline, individuals-first schema
+
+A new domain to model alongside garden-inventory. Same hardware, same
+core mechanic (walk + transcribe + parse + locate + VLM + PlantNet), but
+the unit of inventory is individual trees rather than count-of-species
+in zones. Specced as REQ-053..059; T-65..76. Spec only, no code yet.
+
+**The substrate question first.** Three options were considered: a literal
+fork (new repo); a multi-mode codebase (one app with a `--domain` flag);
+or a shared substrate (one pipeline, two sibling apps). The third is the
+honest fit. `pipeline/` is already the production parse + resolve code
+and was promoted to a project-root package precisely so it could be the
+substrate. The bonsai variant becomes `bonsai_collection/` next to
+`garden_inventory/` in the same repo, both importing from `pipeline/`.
+The shared substrate needs a small audit pass (T-65) to verify it does
+not bake in garden-specific assumptions; per-domain prompts move into
+each domain's package.
+
+**The schema diverges, intentionally.** garden-inventory's central
+identity is taxonomic - one `plants` row per genus/species/cultivar; an
+observation is a sighting of *a species in a zone*. The schema does not
+model individual plants (this is documented in REQ-049's grounding facts
+and in the 2026-05-20 user-photos decision). For bonsai that model is
+wrong by default - each tree is a specific living organism with its own
+pot, age, provenance, styling history, and time-series of work done.
+The bonsai schema therefore has a real `trees` table where each row is
+one individual; rewalks attach `tree_observations` to known trees rather
+than creating new species-zone rows.
+
+**Spine plus attribute bag (REQ-054).** The fixed-vs-flexible question on
+the trees schema was deliberated. Pure flexibility (everything in
+key/value) loses foreign-key safety, query simplicity, and form
+shape-awareness. Pure fixed columns bake one keeper's vocabulary into
+the schema and force a migration per new field. The chosen middle:
+`trees` has a small spine of columns the system itself uses (genus /
+species / cultivar / family for VLM narrowing; current_pot_id and
+reference_photo_id for referential integrity; label for every UI to
+show *something* without a join). Everything else lives in
+`tree_attributes(tree_id, key, value, value_type)`. The user adds keys
+as they discover what their collection wants to track; the editor renders
+a typed key/value table. Same pattern for `pot_attributes`.
+
+**Pots are independent entities (REQ-055).** A pot can outlive a tree,
+be on loan, sit empty, or hold a new tree later. Modelling pots as their
+own rows (with their own attribute bag) and recording repots as a
+separate `repots` history table keeps that lifecycle honest. A repot is
+a discrete event with a date, a soil mix, notes; the most-recent
+`repots` row's `pot_id` is the tree's `current_pot_id`. Pot mark lookup
+against an external database is v2 - v1 stores the mark text and the
+user can search their own pots.
+
+**Log entries are parsed with categories from JSON (REQ-056).** The
+keeper's commentary on a walk is the most valuable signal a rewalk
+produces - "fed with Green Dream", "wired the lower branches", "looking
+weak". Capturing it as freeform text would lose half the value; trying
+to parse arbitrary structured actions ("which branch, which gauge") is
+brittle. The middle: the parser picks a *category* from a closed
+vocabulary (feed / prune / style / repot / defoliate / wire / water /
+pest / health / acquired / sold / note) and keeps the body text raw.
+When no category fits, the entry lands as `note` and the editor's
+re-tag dropdown lets the user fix it. The vocabulary lives in
+`bonsai_collection/log_categories.json` - keys, labels, parse cue
+examples. The parse prompt injects the labels and examples at startup,
+so adding a category is a JSON edit not a prompt edit. The editor's
+dropdown reads the same file. One source of truth.
+
+**MVP categories (REQ-056).** `feed`, `prune`, `style`, `repot`,
+`defoliate`, `wire`, `water`, `pest`, `health`, `acquired`, `sold`,
+`note`. The parser is told explicitly NOT to create entries for future
+intent ("needs a repot next year"); only past or just-now actions
+become entries. A `repot` log entry is the human-readable record; the
+structured `repots` row stays a deliberate user action on the repot
+screen (linked by `mention_id` where possible).
+
+**Multiple photos per tree, one canonical reference (REQ-057).** A
+bonsai is documented from many angles; one photo per tree is too
+restrictive. But the VLM matcher needs a single stable reference per
+tree to compare against - multiple references would explode compare
+cost and reduce match accuracy. The shape: many `tree_photos` per tree
+(any perspective; `source` is `ingest` or `upload`); exactly one
+flagged as `is_reference`; "set as reference" promotes any photo and
+clears the previous reference; deleting a reference auto-promotes the
+most-recent remaining photo.
+
+**Identity matching is spoken-narrow + VLM (REQ-058).** Physical labels
+were considered and rejected ("not a physical label"). The matcher
+chain is: the spoken hint pre-filters candidate trees by genus /
+species (the keeper usually says what it is); the VLM compares the
+bbox crop to the small candidate set's reference photos; the
+top-scoring candidate above a floor is the match. No candidates pass
+the floor -> a new-tree candidate is queued for naming during the curate
+step. First walk has no references so every tree seeds a new row; the
+curate step picks each tree's first reference photo. This is much more
+reliable than the garden variant's resolver because the candidate set
+is small and the VLM is comparing two real images.
+
+**Per-tree image-selection after a walk (REQ-059).** A walk produces
+many frames per tree (the keeper circles each tree). Without a curate
+step the gallery accumulates noise; with one, the gallery stays
+meaningful and the keeper names new trees while the context is fresh.
+The card per tree is the natural unit: matched-tree cards show the
+existing identity and the run's frames; new-tree cards show a name-it
+form above the same frame list. One submit per card.
+
+**Manual updates are first-class (REQ-060, REQ-061).** Between-walk work
+is the common case for a bonsai keeper - feeding everything on a Tuesday
+afternoon, pruning a tree on a weekend - and a system that only accepts
+input via a video walkthrough would lose half the data. So the spec
+adds explicit manual paths: `/trees/new` to add a tree without a walk
+(REQ-061), `/trees/{id}/log/new` for a single manual log entry and
+`/log/bulk` for an N-tree bulk entry (REQ-060). Manual entries and
+parse-driven entries are indistinguishable in the editor - same table,
+same kind vocabulary, same display - they differ only in that manual
+entries have NULL `run_id` and `mention_id`. The bulk path is the
+killer affordance: "feed all the pines" is one click, not 14.
+
+A small shape decision worth noting: the bulk form omits photo upload,
+because a photo belongs to a single tree, not many. Single-tree manual
+entries accept a photo; bulk entries do not.
+
+**What is explicitly out of scope (v1).** Sharing data between gardens
+and bonsai collections (independent apps). Visual matching of
+individuals without a spoken hint (the candidate set must be narrow).
+External pot-mark database lookup. Sale / loan / show tracking beyond
+a `sold` log entry. Auto-watering integrations. Multi-user. Cross-run
+voiceprint matching of the keeper.
+
+### garden-inventory
+
+### 2026-05-20 - Three pre-export tasks: manual-add bbox, Settings page, density on scorecard
+
+Three sibling tasks specced before the larger multi-garden / export effort
+(REQ-047 / REQ-048), because each is independently useful and clears the
+plumbing the export work will need.
+
+**T-62 - manual-add gains a bbox step (REQ-050).** Today manual-add posts
+the whole uploaded photo to PlantNet. A wide-bed photo with several
+species in frame returns noise. The ingest path already has a redraw +
+crop + re-identify flow (T-27a); manual-add never wired into it. The fix
+is to let the user *optionally* draw a box on the staged upload before
+Identify, persist the bbox as a `placements` row tied to the synthetic
+manual mention, and have Identify crop with Pillow before calling
+`pipeline.plantnet.run.identify`. The whole-photo button stays for cases
+where the photo is already tight - the bbox is a deliberate user choice,
+not a required gate.
+
+**T-63 - Settings page (REQ-051).** Two values that have to be
+configurable - garden area (for density) and the PlantNet API key (for
+the bundled viewer's optional Identify) - currently live in env vars.
+A bundled non-technical recipient can't edit `.env`, and a Settings page
+is the right UI affordance for both. A new `app_settings(key, value,
+updated_at)` table holds them; the env vars are removed entirely (the
+user said "I know the number" - clean break, no fallback). One small
+one-shot bootstrap on first run after the migration moves any existing
+env value into the table so today's setup isn't disrupted.
+
+**T-64 - species density returns to the scorecard (REQ-052).**
+`garden_area_sqm` has been silently dead - computed in
+`biodiversity.metrics` as `density_per_sqm`, never displayed. Bringing
+it back as a benchmark row on `/scorecard`, but framed honestly: domestic
+ex-situ collections aren't directly comparable to institutional gardens
+(Kew, Edinburgh, Cambridge sit around 0.04-0.05 species/m² over their
+*whole* cultivated grounds; a domestic bonsai-plus-greenhouse setup runs
+far higher because the area is far smaller). So the row shows the figure
+and the institutional reference but has no met/below verdict
+(`met = None`) - it's informational, not scored. The earlier alternative
+("score against a domestic target") was rejected because the target
+would be my invention, not from literature.
+
+The three tasks are ordered T-62, T-63, T-64. T-64 depends on T-63 (it
+reads `garden_area_sqm` via the new settings helper). T-62 is independent.
 
 ### 2026-05-20 - User photos attach to observations; the schema does not track individuals (REQ-049)
 
@@ -1260,6 +1442,12 @@ Gemma's location-segmentation win is the most operationally meaningful. Wrong lo
 
 ## 2. Challenges
 
+### bonsai-collection
+
+_None yet - the app is spec-only._
+
+### garden-inventory
+
 ### 2026-05-18 - Zone pages showed 0 families: the zone-page query never selected `family`
 
 T-52 made the zone page header show a families count, but every zone page
@@ -1483,6 +1671,12 @@ The experiments never hit this: `pipeline/resolve.py` was run directly with `--e
 
 ## 3. Workarounds
 
+### bonsai-collection
+
+_None yet - the app is spec-only._
+
+### garden-inventory
+
 ### 2026-05-15 - plantnet_queue needed a mention_id column
 
 design.md gave `plantnet_queue` only an `observation_id` FK, assuming the queue is fed by editor bbox-redraws (which act on existing observations). But ingest-time PlantNet runs per mention, before any observation exists - so an ingest-time quota-overflow row had nothing to point at (`observation_id` was being inserted NULL with no way back to the mention). Added a nullable `mention_id` column to `plantnet_queue`, mirroring `plantnet_candidates` which already carries both. Ingest overflow sets `mention_id`; editor-redraw overflow sets `observation_id`. Edited `0001_initial.sql` directly (no live DB). Surfaced building T-08.
@@ -1494,6 +1688,12 @@ design.md section 3 specifies `UNIQUE (spoken_normalised, phonetic_code, chosen_
 ---
 
 ## 4. Reversed decisions
+
+### bonsai-collection
+
+_None yet - the app is spec-only._
+
+### garden-inventory
 
 ### 2026-05-17 - add_or_update sums counts across runs, not "latest run wins"
 
@@ -1618,6 +1818,12 @@ Word-level whisper output fragments Latin names into BPE tokens, defeating subst
 ---
 
 ## 5. Lessons learned
+
+### bonsai-collection
+
+_None yet - the app is spec-only._
+
+### garden-inventory
 
 ### 2026-05-15 - A passing test suite did not catch a wholly disconnected stage
 

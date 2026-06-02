@@ -852,10 +852,18 @@ def frame(run_id: int, ts_ms: int) -> FileResponse:
 def _observation_placement(conn, obs_id: int) -> dict | None:
     """The observation, its mention, run, frame timestamp, and current bbox -
     everything the redraw page and handler need. None if the observation or
-    its placement is missing."""
+    its placement is missing.
+
+    Timestamp resolution order: a nudged placement timestamp > the mention's
+    spoken time > the observation's own timestamp. The last fallback is what
+    lets a manual-added observation use its synthetic photo timestamp (set by
+    manual-add when a photo was uploaded), so the redraw page works on photos
+    that were not part of an ingest run.
+    """
     row = conn.execute(
-        "SELECT o.id, o.mention_id, o.run_id, "
-        "pl.timestamp_s, pl.bbox_x, pl.bbox_y, pl.bbox_w, pl.bbox_h, "
+        "SELECT o.id, o.mention_id, o.run_id, o.timestamp_s AS obs_ts, "
+        "pl.timestamp_s AS pl_ts, "
+        "pl.bbox_x, pl.bbox_y, pl.bbox_w, pl.bbox_h, "
         "m.video_ts_s "
         "FROM plant_observations o "
         "LEFT JOIN placements pl ON pl.mention_id = o.mention_id "
@@ -865,7 +873,9 @@ def _observation_placement(conn, obs_id: int) -> dict | None:
     ).fetchone()
     if row is None or row["mention_id"] is None:
         return None
-    ts = row["timestamp_s"] if row["timestamp_s"] is not None else row["video_ts_s"]
+    ts = (row["pl_ts"] if row["pl_ts"] is not None
+          else row["video_ts_s"] if row["video_ts_s"] is not None
+          else row["obs_ts"])
     if ts is None:
         return None
     has_box = all(row[c] is not None
@@ -1009,22 +1019,35 @@ async def redraw_bbox(
                 status_code=409,
                 detail="PlantNet daily quota is used up - try again tomorrow.",
             )
-        video = _video_path_for_run(conn, pl["run_id"])
-        if video is None or not video.exists():
-            raise HTTPException(status_code=404, detail="video not available")
 
         box = pl["bbox"]
-        # Crop the frame to the saved box and re-identify.
+        # Crop the frame to the saved box and re-identify. The frame is
+        # usually already on disk (extracted at ingest, or written by
+        # manual-add). Fall back to extracting from the source video only
+        # when the cached frame is missing - manual-add observations have no
+        # source video, and that is fine: their photo IS the cached frame.
         cache = (Path(settings.output_dir).parent / "data" / "frames"
                  / str(pl["run_id"]) / "glance")
         ts_ms = int(round(pl["timestamp_s"] * 1000))
         frame = cache / f"frame_{ts_ms:07d}.jpg"
         if not frame.exists():
+            video = _video_path_for_run(conn, pl["run_id"])
+            if video is None or not video.exists():
+                raise HTTPException(
+                    status_code=404,
+                    detail="frame not cached and no source video available",
+                )
             extract_frame_at(video, pl["timestamp_s"], frame)
         crop = cache / f"redraw_{obs_id}_{ts_ms:07d}.jpg"
         crop_to_bbox(frame, box, crop)
-        response, _elapsed, _remaining = identify(crop, settings.plantnet_api_key,
-                                                  organs="auto")
+        from garden_inventory.settings_store import get_plantnet_api_key
+        api_key = get_plantnet_api_key(conn)
+        if api_key is None:
+            raise HTTPException(
+                status_code=409,
+                detail="PlantNet is not configured - set a key on Settings.",
+            )
+        response, _elapsed, _remaining = identify(crop, api_key, organs="auto")
         _record_quota_use(conn, 1)
 
         # Supersede the mention's old candidates, write the fresh ones.

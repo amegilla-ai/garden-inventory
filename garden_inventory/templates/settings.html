@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Settings - garden-inventory{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+<p class="muted">
+  Per-installation values. Both fields are optional; leave a field blank to
+  clear it.
+</p>
+
+<form method="post" action="/settings" class="settings-form">
+  <label class="settings-field">
+    <span class="settings-label">Garden area (square metres)</span>
+    <input type="number" name="garden_area_sqm" min="0" step="any"
+           value="{{ garden_area_sqm if garden_area_sqm is not none else '' }}"
+           placeholder="unset">
+    <span class="muted settings-hint">
+      Used for the "Species per m²" row on the
+      <a href="/scorecard">scorecard</a>. The cultivated area only - paths
+      and lawns are not part of the collection.
+    </span>
+  </label>
+
+  <label class="settings-field">
+    <span class="settings-label">PlantNet API key</span>
+    <span class="settings-input-row">
+      <input type="password" name="plantnet_api_key" id="plantnet-key"
+             value="{{ plantnet_api_key or '' }}"
+             placeholder="unset" autocomplete="off">
+      <button type="button" id="plantnet-key-toggle"
+              class="settings-secondary">Show</button>
+    </span>
+    <span class="muted settings-hint">
+      Optional. With a key set, the manual-add page can identify a plant
+      with PlantNet; without one, you type the name yourself. Get a key at
+      <a href="https://my.plantnet.org/" target="_blank"
+         rel="noopener">my.plantnet.org</a>.
+    </span>
+  </label>
+
+  <div class="settings-actions">
+    <button type="submit">Save settings</button>
+  </div>
+</form>
+
+<script>
+(function () {
+  var input = document.getElementById("plantnet-key");
+  var toggle = document.getElementById("plantnet-key-toggle");
+  if (!input || !toggle) return;
+  toggle.addEventListener("click", function () {
+    var hidden = input.type === "password";
+    input.type = hidden ? "text" : "password";
+    toggle.textContent = hidden ? "Hide" : "Show";
+  });
+})();
+</script>
+{% endblock %}

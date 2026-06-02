@@ -11,6 +11,7 @@ video-position picker is deferred (see journal 2026-05-18).
 
 from __future__ import annotations
 
+import json
 import shutil
 import uuid
 from pathlib import Path
@@ -160,6 +161,30 @@ def _safe_token(token: str) -> str:
     return token
 
 
+def _bbox_path(token: str) -> Path:
+    """The sidecar JSON next to a staged photo, holding its saved bbox (T-62).
+
+    Lives next to the staged file so a single token covers both. Removed
+    when the staged file is finalised.
+    """
+    return _uploads_dir() / f"staged_{_safe_token(token)}.bbox.json"
+
+
+def _read_bbox(token: str) -> tuple[float, float, float, float] | None:
+    """The saved bbox for a staged photo, or None if none was saved.
+
+    Returns the four normalised floats `(x, y, w, h)`.
+    """
+    path = _bbox_path(token)
+    if not path.is_file():
+        return None
+    try:
+        d = json.loads(path.read_text())
+        return (float(d["x"]), float(d["y"]), float(d["w"]), float(d["h"]))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 @router.post("/manual-add/upload", response_class=HTMLResponse,
              name="manual_add_upload")
 async def manual_add_upload(
@@ -168,13 +193,24 @@ async def manual_add_upload(
     """Step 1: stage the uploaded photo and re-render the form showing it.
 
     No PlantNet call - the user can then run PlantNet on the photo, or skip
-    it and type the name. The staged file is keyed by `photo_token`.
+    it and type the name. The staged file is keyed by `photo_token`. The
+    upload is downscaled to the shared cap (1600 px long edge, JPEG q85)
+    so phone photos do not sit at 3-8 MB on disk; see
+    garden_inventory.image_resize.
     """
-    suffix = Path(photo.filename or "photo.jpg").suffix or ".jpg"
-    token = uuid.uuid4().hex + suffix
+    from garden_inventory.image_resize import resize_and_save
+
+    raw = await photo.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="empty upload")
+    token = uuid.uuid4().hex + ".jpg"
     staged = _uploads_dir() / f"staged_{token}"
-    with staged.open("wb") as out:
-        shutil.copyfileobj(photo.file, out)
+    try:
+        resize_and_save(raw, staged)
+    except Exception as e:
+        raise HTTPException(
+            status_code=400, detail=f"could not read image: {e}",
+        ) from e
 
     conn = connect(get_settings().db_path)
     try:
@@ -183,7 +219,58 @@ async def manual_add_upload(
     finally:
         conn.close()
     return render(request, "manual_add.html", zones=zones, candidates=None,
-                  photo_token=token, near=None, plants=plants)
+                  photo_token=token, near=None, plants=plants,
+                  bbox=None)
+
+
+@router.get("/manual-add/staged/{token}/bbox",
+            response_class=HTMLResponse, name="manual_add_bbox")
+def manual_add_bbox_page(request: Request, token: str) -> HTMLResponse:
+    """Render the bbox-draw page against the staged photo (T-62, REQ-050).
+
+    Reuses the same drag-rectangle canvas as the ingest redraw flow; the
+    image source is the staged photo, not a video frame. A previously-saved
+    box is restored so the user can adjust it.
+    """
+    safe = _safe_token(token)
+    if not (_uploads_dir() / f"staged_{safe}").is_file():
+        raise HTTPException(status_code=404, detail="no staged photo")
+    bbox = _read_bbox(safe)
+    return render(
+        request, "manual_add_bbox.html",
+        photo_token=safe, bbox=bbox,
+    )
+
+
+@router.post("/manual-add/staged/{token}/save-bbox",
+             name="manual_add_save_bbox")
+async def manual_add_save_bbox(
+    token: str,
+    bbox_x: float = Form(...),
+    bbox_y: float = Form(...),
+    bbox_w: float = Form(...),
+    bbox_h: float = Form(...),
+) -> RedirectResponse:
+    """Persist a bbox drawn on the staged photo (T-62).
+
+    Validated as four normalised floats with non-zero width and height -
+    matches the validation on `/observations/{id}/save-bbox`. The bbox
+    lives in a sidecar JSON next to the staged file; it is read at Identify
+    time (to crop the photo) and at finalise time (to write a placements
+    row).
+    """
+    box = (bbox_x, bbox_y, bbox_w, bbox_h)
+    if not all(0.0 <= v <= 1.0 for v in box) or bbox_w <= 0 or bbox_h <= 0:
+        raise HTTPException(status_code=422, detail="bbox out of range")
+    safe = _safe_token(token)
+    if not (_uploads_dir() / f"staged_{safe}").is_file():
+        raise HTTPException(status_code=404, detail="no staged photo")
+    _bbox_path(safe).write_text(
+        json.dumps({"x": bbox_x, "y": bbox_y, "w": bbox_w, "h": bbox_h})
+    )
+    return RedirectResponse(
+        url=f"/manual-add/staged/{safe}/bbox", status_code=303,
+    )
 
 
 @router.post("/manual-add/identify", response_class=HTMLResponse,
@@ -192,24 +279,69 @@ async def manual_add_identify(
     request: Request, photo_token: str = Form(...)
 ) -> HTMLResponse:
     """Step 2: PlantNet-identify an already-uploaded photo (by `photo_token`)
-    and re-render the form with the candidates to pick from."""
+    and re-render the form with the candidates to pick from.
+
+    When a bbox has been saved for the staged photo (T-62, REQ-050), the
+    photo is cropped to the bbox before being sent to PlantNet so the
+    candidates are scored against the user's chosen plant, not the whole
+    photo's background.
+    """
     settings = get_settings()
-    staged = _uploads_dir() / f"staged_{_safe_token(photo_token)}"
+    safe = _safe_token(photo_token)
+    staged = _uploads_dir() / f"staged_{safe}"
     if not staged.is_file():
         raise HTTPException(status_code=404, detail="no staged photo")
 
     from pipeline.plantnet.run import identify, summarise
 
+    # If a bbox has been saved, crop the staged photo into a sibling file and
+    # identify against that. Otherwise identify the whole photo.
+    bbox = _read_bbox(safe)
+    target = staged
+    crop_path: Path | None = None
+    if bbox is not None:
+        try:
+            from PIL import Image
+            with Image.open(staged) as img:
+                w, h = img.size
+                left = int(bbox[0] * w)
+                top = int(bbox[1] * h)
+                right = int((bbox[0] + bbox[2]) * w)
+                bottom = int((bbox[1] + bbox[3]) * h)
+                # Guard against zero-size crops from bad input.
+                if right > left and bottom > top:
+                    crop_path = _uploads_dir() / f"staged_{safe}.crop.jpg"
+                    img.crop((left, top, right, bottom)).convert("RGB").save(
+                        crop_path, format="JPEG", quality=90,
+                    )
+                    target = crop_path
+        except Exception:  # noqa: BLE001 - fall back to whole photo
+            target = staged
+
+    # PlantNet key comes from the DB (T-63); when unset Identify is unavailable.
+    conn = connect(settings.db_path)
+    try:
+        from garden_inventory.settings_store import get_plantnet_api_key
+        api_key = get_plantnet_api_key(conn)
+    finally:
+        conn.close()
+
     candidates = []
     error = None
-    try:
-        response, _elapsed, _remaining = identify(
-            staged, settings.plantnet_api_key, organs="auto"
-        )
-        candidates = summarise(response)
-    except Exception:  # noqa: BLE001 - identify is best-effort here
-        error = ("PlantNet could not identify the photo - type the name "
-                 "below instead.")
+    if api_key is None:
+        error = ("PlantNet is not configured - set a PlantNet API key on "
+                 "Settings, or type the name below instead.")
+    else:
+        try:
+            response, _elapsed, _remaining = identify(
+                target, api_key, organs="auto"
+            )
+            candidates = summarise(response)
+        except Exception:  # noqa: BLE001 - identify is best-effort here
+            error = ("PlantNet could not identify the photo - type the name "
+                     "below instead.")
+    if crop_path is not None and crop_path.is_file():
+        crop_path.unlink()
 
     conn = connect(settings.db_path)
     try:
@@ -219,7 +351,8 @@ async def manual_add_identify(
         conn.close()
     return render(request, "manual_add.html", zones=zones,
                   candidates=candidates, photo_token=photo_token,
-                  identify_error=error, near=None, plants=plants)
+                  identify_error=error, near=None, plants=plants,
+                  bbox=bbox)
 
 
 @router.post("/manual-add", name="manual_add")
@@ -326,13 +459,18 @@ async def manual_add(
 
         # Video-anchored adds get a placement row (no bbox yet) so the redraw
         # and frame-nudge tools have a row to act on - the editor expects one
-        # placement per mention.
-        if video_anchored:
+        # placement per mention. A staged bbox (T-62) also triggers a
+        # placement, in either mode, so the bbox follows the observation
+        # into the editor.
+        staged_bbox = _read_bbox(photo_token) if photo_token else None
+        if video_anchored or staged_bbox is not None:
+            bx, by, bw, bh = staged_bbox if staged_bbox else (None, None, None, None)
             conn.execute(
                 "INSERT INTO placements(mention_id, observation_id, "
-                "timestamp_s, source, created_at) "
-                "VALUES (?, ?, ?, 'manual', datetime('now'))",
-                (mention_id, obs_id, obs_ts),
+                "timestamp_s, bbox_x, bbox_y, bbox_w, bbox_h, source, "
+                "created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, 'manual', datetime('now'))",
+                (mention_id, obs_id, obs_ts, bx, by, bw, bh),
             )
 
         # If a photo was uploaded, make it the observation's frame: give the
@@ -356,6 +494,12 @@ async def manual_add(
             # Keep a copy under uploads/ keyed on the observation too.
             shutil.copyfile(str(frame_dir / f"frame_{ts_ms:07d}.jpg"),
                             str(_uploads_dir() / f"obs_{obs_id}.jpg"))
+            # Remove the staged bbox sidecar - the bbox now lives on the
+            # placement row.
+            if photo_token:
+                bbox_side = _bbox_path(photo_token)
+                if bbox_side.is_file():
+                    bbox_side.unlink()
 
         recompute_inventory(
             conn, [location_id],

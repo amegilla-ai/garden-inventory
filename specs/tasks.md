@@ -501,7 +501,7 @@ needs an httpx client + dir paths) and a click `main()`. This task adds a pure
 - A chosen observation that is later superseded or deleted falls back to the
   default - the FK is not enforced-on-delete, the frame helper just skips it.
 
-### T-61 - User photos on observations [REQ-049] [ ] not built
+### T-61 - User photos on observations [REQ-049] [x] done 2026-05-20
 > Added 2026-05-20. Attach user-uploaded photos to a plant_observations row;
 > pinned user photos win over the video-frame thumbnail for plant snapshots.
 - Migration 0008 adds `observation_photos(id, observation_id FK, file_path,
@@ -530,6 +530,197 @@ needs an httpx client + dir paths) and a click `main()`. This task adds a pure
   `data/uploads/observation_photos/`, the plant detail gallery query returns
   it, the plant snapshot picker returns it after `pin` and reverts after
   `delete`.
+
+### T-62 - Bounding box on manual-add before PlantNet [REQ-050] [ ] not built
+> Added 2026-05-20. Lets the user crop the manual-add photo before Identify,
+> so PlantNet gets the same tight-crop input as ingested observations.
+- The staged-upload page on `/manual-add` gains a "Draw a box first" link
+  next to the existing "Identify with PlantNet" button.
+- "Draw a box first" navigates to a redraw page rendered against the staged
+  photo (not a video frame). Reuses the canvas JS from
+  `redraw_bbox.html`.
+- Save persists a `placements` row tied to the manual-add observation's
+  mention with `source='manual'` (the existing enum value for hand-drawn
+  boxes - see T-27a's save_bbox). The bbox uses normalised coordinates.
+- The Identify call crops the staged upload by the bbox (Pillow) before
+  sending to `pipeline.plantnet.run.identify`. Manual-add does not persist
+  PlantNet candidates to the DB, so no `bbox_source` write is involved.
+- An observation added through this path renders its bbox like any other
+  observation on the mention editor; the existing
+  `/observations/{id}/placement` redraw page works against it.
+- **Acceptance:** `tests/test_manual_add_bbox.py` - upload a photo, save a
+  bbox, run identify; assert a `placements` row exists for the manual
+  mention with `source='manual_redraw'`, assert PlantNet was called with a
+  cropped image (mock at the `identify` boundary), assert the mention page
+  later shows the bbox.
+
+### T-63 - Settings page [REQ-051] [ ] not built
+> Added 2026-05-20. One place to set the garden area and an optional
+> PlantNet API key. Replaces the env vars `GARDEN_AREA_SQM` and
+> `PLANTNET_API_KEY` with DB-backed values.
+- Migration 0009 adds `app_settings(key TEXT PRIMARY KEY, value TEXT,
+  updated_at TEXT)`.
+- `GET /settings` renders a form with two fields: garden area (number,
+  square metres) and PlantNet API key (text, masked by default). Both can
+  be empty.
+- `POST /settings` upserts both rows; empty input deletes the key.
+- A helper `garden_inventory/settings_store.py` reads/writes the table and
+  exposes `get_garden_area_sqm()` and `get_plantnet_api_key()` for
+  consumers. The dashboard, scorecard, and biodiversity metrics call
+  `get_garden_area_sqm()` instead of `settings.garden_area_sqm`. The
+  PlantNet call sites call `get_plantnet_api_key()` instead of
+  `settings.plantnet_api_key`.
+- Both env vars are removed from `garden_inventory/config.py` and
+  `.env.example`. A one-shot bootstrap on first run after migration 0009
+  reads any existing env value (last chance) and writes it into
+  `app_settings`, then logs a note.
+- A "Settings" link is added to the top navigation.
+- **Acceptance:** `tests/test_settings.py` - POST values via the form,
+  read back via the helpers, confirm the scorecard density row picks up
+  the new area; empty POST clears the key.
+
+### T-64 - Species density on the scorecard [REQ-052] [ ] not built
+> Added 2026-05-20. Brings the density metric back as a scorecard row,
+> framed honestly against ex-situ institutional references.
+- `biodiversity.scorecard()` appends a row with key `density`, label
+  "Species density". Value is `n_species / garden_area_sqm` formatted as
+  `"{:.2f} species/m²"` when area is set; `"-"` otherwise.
+- `met` is `None` for this row (informational, not scored).
+- Institutional reference text: "Kew ~0.04, Edinburgh ~0.05, Cambridge
+  ~0.05 species/m² (institutional ex-situ figures). Domestic collections
+  run far higher because cultivated area is much smaller."
+- When area is unset the row's `note` text invites the user to fill it in
+  on `/settings`.
+- The scorecard template handles `met = None` neutrally - no green tick,
+  no red cross, a muted em-dash or equivalent.
+- `garden_area_sqm` flows in via T-63's `settings_store.get_garden_area_sqm()`.
+- **Acceptance:** `tests/test_biodiversity.py` gets a new test - set the
+  area, build a scorecard, assert the density row's value, format, and
+  `met is None`; clear the area and assert the row's value is `"-"`.
+
+## bonsai-collection (sibling app) - planned 2026-05-20
+
+The bonsai variant is a sibling Python package `bonsai_collection/` in the
+same repo as `garden_inventory/`. It reuses `pipeline/` as a shared
+substrate; the schema, routes, templates, and prompts diverge. Tasks
+below are ordered to build the foundation first (pipeline neutrality,
+schema, CRUD) before adding the dependent flows (walkthrough match,
+curate UI). All planned, none built.
+
+### T-65 - Pipeline domain-neutrality pass [REQ-053] [ ] not built
+> A small audit of `pipeline/` confirming it makes no garden-specific
+> assumptions before the bonsai app starts importing it.
+- Grep `pipeline/` for symbols that name "zone", "location", "plant", "species" as if they were the only domain. Flag any that bake a garden-shape into the substrate.
+- Where a prompt under `pipeline/prompts/` is garden-specific, plan a domain prefix or move it under `garden_inventory/prompts/` and leave `pipeline/` prompt-free except for the generic resolver scaffolding.
+- No behaviour change; the deliverable is a short journal note listing what is shared, what is per-domain, and what (if anything) was renamed.
+- **Acceptance:** the existing garden tests pass unchanged; the journal entry documents what is now considered "substrate".
+
+### T-66 - bonsai_collection package scaffolding [REQ-053] [ ] not built
+> The new package alongside `garden_inventory/`. Lays down the import
+> surface, an empty FastAPI app, and a CLI entry point.
+- `bonsai_collection/__init__.py`, `bonsai_collection/server.py` (FastAPI app), `bonsai_collection/cli.py` (`bonsai serve`).
+- pyproject `entry_points` adds `bonsai = bonsai_collection.cli:main` alongside the existing `garden` entry point.
+- A bare-bones template directory and static dir; the green visual system is reused (CSS imported from `garden_inventory/static/style.css` or copied; decide at build time).
+- No routes yet beyond `/healthz`.
+- **Acceptance:** `pip install -e .` exposes both `garden` and `bonsai` CLIs; `bonsai serve --port 8088` returns 200 on `/healthz`.
+
+### T-67 - Migration: trees + tree_attributes (spine + bag) [REQ-054] [ ] not built
+> Migration 0001 of the bonsai DB. Each domain's migrations live under
+> the package - `bonsai_collection/migrations/`.
+- `trees(id, label, genus, species, cultivar, family, current_pot_id, reference_photo_id, created_at, archived_at)`.
+- `tree_attributes(tree_id, key, value, value_type, updated_at, PRIMARY KEY (tree_id, key))`, with `CHECK (value_type IN ('text','number','date','boolean'))`.
+- Indexes: `(genus, species)`, `(tree_attributes.key, tree_attributes.value)` to support attribute queries.
+- **Acceptance:** running migrations on a fresh DB creates both tables and indexes; insert + read round-trips a typed attribute.
+
+### T-68 - Migration: pots + pot_attributes + repots [REQ-055] [ ] not built
+- `pots(id, maker, country, era, mark, dimensions_cm, photo_id, created_at, archived_at)`.
+- `pot_attributes(pot_id, key, value, value_type, updated_at, PRIMARY KEY (pot_id, key))`.
+- `repots(id, tree_id, pot_id, repotted_at, soil_mix, notes, created_at)`. Index on `tree_id`.
+- FKs: `trees.current_pot_id REFERENCES pots(id)`; `repots.tree_id REFERENCES trees(id)`; `repots.pot_id REFERENCES pots(id)`.
+- **Acceptance:** schema migration applies; a repot insert correctly updates `trees.current_pot_id` (via the route layer, not a trigger - keep DB logic minimal).
+
+### T-69 - Migration: log_entries + tree_photos + tree_observations [REQ-056/057/058] [ ] not built
+- `log_entries(id, tree_id, entry_at, kind, body, photo_id, run_id, mention_id, created_at)`. Indexes on `(tree_id, entry_at DESC)` and `(kind)`.
+- `tree_photos(id, tree_id, file_path, captured_at, perspective, source, run_id, is_reference, created_at)`. Index on `tree_id`. Partial index `WHERE is_reference = 1` to enforce single-reference per tree where SQLite allows.
+- `tree_observations(id, tree_id, run_id, observation_ts, vlm_match_confidence, plantnet_match_confidence, status, created_at)`. `status` CHECK in `('auto_confirm','needs_review','needs_id')`.
+- **Acceptance:** schema applies; a tree can carry many log entries, many photos with exactly one reference, and one tree_observations row per (tree, run).
+
+### T-70 - Tree CRUD with attribute editor [REQ-054] [ ] not built
+- `GET /trees`, `POST /trees` (create), `GET /trees/{id}` detail, `POST /trees/{id}/edit` for spine fields.
+- Attribute editor under the same detail page: render `tree_attributes` as a key/value table; "Add field" form picks a key, type, value; "Edit" updates the value; "Remove" deletes the row.
+- Type-aware input rendering: `text` is `<input type="text">`, `number` is `<input type="number">`, `date` is `<input type="date">`, `boolean` is a checkbox.
+- **Acceptance:** create a tree with a label, add three typed attributes, edit one, remove one; the values persist with the right type and a `(key, value)` query finds the tree.
+
+### T-71 - Pot CRUD with repot flow [REQ-055] [ ] not built
+- `GET /pots`, `POST /pots` (create), `GET /pots/{id}` detail with the same attribute pattern.
+- `POST /trees/{id}/repot` (form: pot_id, repotted_at, soil_mix, notes) writes a `repots` row and updates `trees.current_pot_id`. The route is the single owner of the invariant.
+- `GET /trees/{id}/repots` shows the per-tree repot history.
+- A pot's detail page lists trees that currently use it and trees that used to.
+- **Acceptance:** repot tree A into pot X; `trees.current_pot_id` matches the new pot; a `repots` row exists; pot X's detail page lists tree A as current.
+
+### T-72 - log_categories.json + log entry CRUD [REQ-056] [ ] not built
+- `bonsai_collection/log_categories.json` ships with the MVP categories (key + label + examples).
+- A small `bonsai_collection/log_categories.py` reads the JSON once at startup and exposes `categories() -> list[dict]` and `keys() -> set[str]`.
+- Manual log entry routes: `POST /trees/{id}/log` (kind, body, entry_at, optional photo); `POST /log/{id}/edit` (re-tag, edit body); `POST /log/{id}/delete`.
+- The kind dropdown on the form is populated from `log_categories.categories()`.
+- The tree detail page renders the log entries newest-first with each entry's kind badge.
+- **Acceptance:** add log entries of three different kinds; re-tag one; the kind dropdown shows every key from the JSON; the tree page lists them in date order.
+
+### T-73 - Tree photos + reference image [REQ-057] [ ] not built
+- `POST /trees/{id}/photos` (multipart upload). Reuses `garden_inventory.image_resize.resize_and_save` and `exif_captured_at`. New photo's `source` is `upload`.
+- `POST /tree-photos/{id}/set-reference` flips `is_reference`, clearing the prior reference for the tree.
+- `POST /tree-photos/{id}/delete` removes the row and file; if the deleted photo was the reference, promote the most-recent remaining photo.
+- The tree detail gallery sorts by `captured_at`, reference first.
+- A photo can carry a `perspective` text the user types (front, back, nebari, ...); the gallery filters by perspective.
+- **Acceptance:** upload three photos with three perspectives, promote one to reference, delete the reference, verify the next-newest is promoted automatically.
+
+### T-74 - Bonsai parse prompt with categories [REQ-056] [ ] not built
+- `bonsai_collection/prompts/parse.md` - a parse prompt tuned for bonsai walkthroughs. Differs from the garden parse prompt:
+  - The unit of extraction is a *tree* (one mention per tree), not a count-of-species.
+  - The prompt emits zero-or-more `log_entry` objects per mention, each with a `kind` from the categories JSON plus a `body` and an optional `entry_at_hint` (the LLM's best-effort date - "last week", "in February").
+  - The prompt is rendered with the categories' labels + examples injected at startup, so adding a category is a JSON edit, not a prompt edit.
+- The bonsai parse stage writes mentions + log entries (kind = LLM choice; `note` when nothing fits); `entry_at` defaults to the run date when no date hint is present.
+- **Acceptance:** an `experiments/`-style smoke test on a hand-written transcript: each spoken work-done verb lands as a log entry with the expected `kind`; a "needs a repot next year" intent does NOT create an entry.
+
+### T-75 - Walkthrough mechanic + VLM identity matcher [REQ-058] [ ] not built
+> The piece that makes a rewalk meaningful: each spoken tree resolves to
+> an existing `trees.id` where possible, not a duplicate row.
+- `bonsai_collection/prompts/match.md` - a VLM prompt that compares one bbox crop to a candidate set of reference photos and returns per-candidate scores + a best-match key.
+- Resolver stage for bonsai: narrow candidates by genus/species from the spoken hint; cap at e.g. 12; run the VLM matcher; pick the top score if above a floor (env var or a column on `app_settings`), else `needs_review`.
+- The bonsai inventory writer creates a `tree_observations` row per resolved mention; links to the matched `trees.id`, or inserts a new `trees` row when no match passes the floor and the mention's identity claim is strong enough to seed a real tree.
+- First-walk handling: with no existing trees, every mention seeds a new tree; matcher is skipped.
+- **Acceptance:** two runs over a hand-built transcript - run 1 seeds three trees; run 2 mentions the same three (with paraphrased identity) and resolves to the same three `trees.id`; a fourth, genuinely new tree creates a new row.
+
+### T-76 - Per-tree image-selection UI after a walk [REQ-059] [ ] not built
+- `GET /walks/{run_id}/curate` renders one card per `tree_observations` row from the run. Matched-tree cards: existing label + reference, a list of every frame bound to that tree this run. New-tree cards: a "name this tree" form (label, genus, species, cultivar) above the same frame list.
+- Each frame has a `keep` checkbox (default off) and a `set as reference` toggle.
+- `POST /walks/{run_id}/curate` writes `tree_photos` rows for kept frames; promotes the chosen-reference frame (clearing the prior reference); finalises new-tree cards by inserting their `trees` row and re-keying the tree_observations row.
+- Curate is reachable from `/walks/{run_id}` until completed; the dashboard surfaces a banner while a curate is outstanding.
+- **Acceptance:** after an ingest with one new tree and two matches, curating: ticks two frames per matched tree (one promoted to reference), names the new tree and promotes one frame to its reference. The resulting `tree_photos` rows are correct and the new tree has a real row + reference.
+
+### T-77 - Manual tree add [REQ-061] [ ] not built
+> A tree can be created between walks - the common case of bringing a new
+> tree home and wanting it in the system before the next walkthrough.
+- `GET /trees/new` renders the create form: label (required), genus / species / cultivar / family inputs, photo upload (optional), current_pot picker.
+- `POST /trees` inserts one `trees` row. If a photo was uploaded it lands as a `tree_photos` row with `is_reference = 1` and `source = 'upload'`; the upload goes through `garden_inventory.image_resize.resize_and_save`.
+- The pot picker is a `<select>` populated from `pots` with a "New pot" link to `/pots/new?return_to=/trees/new`. The return-to honours T-29a's URL-threading pattern.
+- Validation: a blank label is rejected (422); the photo is rejected (400) when present but not decodable.
+- **Acceptance:** create a tree with label + species + photo + an existing pot; the row exists with `current_pot_id` set; the photo is the tree's reference; the tree detail page renders correctly.
+
+### T-78 - Manual log entries: single + bulk [REQ-060] [ ] not built
+> Between-walk work landing as log entries without an ingest.
+- Single-tree entry: `GET /trees/{id}/log/new` form (kind, entry_at, body, optional photo); `POST /trees/{id}/log` inserts one row with `run_id = NULL` and `mention_id = NULL`.
+- Bulk: `GET /log/bulk` form (multi-tree picker with checkboxes + a search filter, kind, entry_at, body); `POST /log/bulk` inserts N rows with the same fields. Confirmation banner names the count.
+- Kind dropdowns on both forms read from `bonsai_collection/log_categories.py` (the same helper T-72 uses), so adding a category in the JSON updates the dropdowns.
+- A manual entry renders identically to a parse-driven entry on the tree detail page. Re-tagging uses T-72's `POST /log/{id}/edit`.
+- **Acceptance:** create a single-tree `prune` entry with a photo; create a bulk `feed` entry across three trees; all four rows have NULL `run_id` and `mention_id`, the right `kind`, the same `entry_at`, and appear on their trees' detail pages.
+
+## garden-inventory: Phase 2 (cont.) and later tasks
+
+> The tasks below belong to the garden-inventory app. They are listed after
+> the bonsai section because they were added later in chronological order
+> than T-65..78; the numbering is global to the repo so it preserves the
+> history of when each task was specified.
 
 ### T-26 - Edit segment boundaries [REQ-013, REQ-030]
 - `POST /segments/{id}/edit` - adjust `start_s` / `end_s`; recomputes mention -> segment alignment for affected mentions

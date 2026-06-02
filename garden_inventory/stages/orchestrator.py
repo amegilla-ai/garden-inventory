@@ -285,9 +285,11 @@ def run_ingest(conn: sqlite3.Connection, job_id: int, settings: Settings) -> dic
         # locate stage), written to plantnet_candidates. The resolve stage reads
         # that table back.
         current_stage = "validating"
-        if settings.plantnet_api_key and not _stage_done(conn, run_id, "validating"):
+        from garden_inventory.settings_store import get_plantnet_api_key
+        plantnet_api_key = get_plantnet_api_key(conn)
+        if plantnet_api_key and not _stage_done(conn, run_id, "validating"):
             _set_status(conn, job_id, "validating", _STAGES[3][1])
-            run_plantnet(conn, run_id, video_path, settings.plantnet_api_key,
+            run_plantnet(conn, run_id, video_path, plantnet_api_key,
                          settings.plantnet_daily_limit, frames_dir / "plantnet")
             conn.commit()
 

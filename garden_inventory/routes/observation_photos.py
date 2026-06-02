@@ -27,74 +27,15 @@ from fastapi.responses import FileResponse, RedirectResponse
 
 from garden_inventory.config import get_settings
 from garden_inventory.db import connect
+from garden_inventory.image_resize import exif_captured_at, resize_and_save
 
 router = APIRouter()
-
-# Resize cap for stored photos. Long edge is downscaled to this; smaller
-# photos are saved as-is. Keeps a phone photo around 300 KB - 1 MB at
-# JPEG quality 85 - sharp on a laptop, small enough for the gallery.
-_MAX_LONG_EDGE_PX = 1600
-_JPEG_QUALITY = 85
 
 
 def _photos_dir() -> Path:
     d = Path(get_settings().output_dir).parent / "data" / "uploads" / "observation_photos"
     d.mkdir(parents=True, exist_ok=True)
     return d
-
-
-def _exif_captured_at(source) -> str | None:
-    """Read EXIF DateTimeOriginal as an ISO-8601 string, or None.
-
-    `source` may be a path or a file-like object (BytesIO). Falls back
-    silently for non-image files, missing tags, or malformed timestamps -
-    the caller substitutes uploaded_at.
-    """
-    try:
-        from PIL import ExifTags, Image
-    except ImportError:
-        return None
-    try:
-        with Image.open(source) as img:
-            exif = img.getexif()
-    except Exception:
-        return None
-    if not exif:
-        return None
-    tag_id = next(
-        (k for k, v in ExifTags.TAGS.items() if v == "DateTimeOriginal"), None
-    )
-    raw = exif.get(tag_id) if tag_id else None
-    if not raw:
-        return None
-    try:
-        return _dt.datetime.strptime(raw, "%Y:%m:%d %H:%M:%S").isoformat()
-    except (ValueError, TypeError):
-        return None
-
-
-def _resize_and_save(raw: bytes, dest: Path) -> None:
-    """Downscale to fit `_MAX_LONG_EDGE_PX` if larger, then save as JPEG.
-
-    Always writes JPEG regardless of the source format so the extension and
-    encoding stay predictable - `dest` should already end in `.jpg`. EXIF
-    orientation is applied so portrait photos do not display sideways.
-    """
-    from PIL import Image, ImageOps
-
-    with Image.open(io.BytesIO(raw)) as img:
-        img = ImageOps.exif_transpose(img)
-        if img.mode not in ("RGB", "L"):
-            img = img.convert("RGB")
-        w, h = img.size
-        long_edge = max(w, h)
-        if long_edge > _MAX_LONG_EDGE_PX:
-            scale = _MAX_LONG_EDGE_PX / long_edge
-            img = img.resize(
-                (int(w * scale), int(h * scale)),
-                Image.Resampling.LANCZOS,
-            )
-        img.save(dest, format="JPEG", quality=_JPEG_QUALITY, optimize=True)
 
 
 @router.post("/mentions/{mention_id}/photos", name="observation_photo_upload")
@@ -124,12 +65,12 @@ async def upload_photo(mention_id: int, photo: UploadFile) -> RedirectResponse:
         if not raw:
             raise HTTPException(status_code=400, detail="empty upload")
 
-        captured_at = _exif_captured_at(io.BytesIO(raw))
+        captured_at = exif_captured_at(io.BytesIO(raw))
 
         filename = f"obs{observation_id}-{uuid.uuid4().hex}.jpg"
         dest = _photos_dir() / filename
         try:
-            _resize_and_save(raw, dest)
+            resize_and_save(raw, dest)
         except Exception as e:
             raise HTTPException(
                 status_code=400,
