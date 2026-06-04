@@ -1176,6 +1176,7 @@ a.fam-cell:hover { outline: 1px solid var(--moss); }
   border: 1px dashed var(--border-fine);
   color: var(--whisper);
 }
+a.fam-cell.is-absent:hover { color: var(--moss); border-color: var(--moss); }
 .gap-head { margin: 1.4rem 0 0.2rem; font-size: 1rem; }
 .gap-orders { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.4rem; }
 .gap-order {
@@ -1184,7 +1185,9 @@ a.fam-cell:hover { outline: 1px solid var(--moss); }
   border-radius: 3px;
   border: 1px dashed var(--border-fine);
   color: var(--whisper);
+  text-decoration: none;
 }
+a.gap-order:hover { color: var(--moss); border-color: var(--moss); }
 
 table.scorecard td { vertical-align: top; }
 .bench-note { font-size: 0.85rem; margin-top: 0.2rem; }

@@ -89,9 +89,12 @@ across the plant tree of life.</p>
           {{ f.label }} <b>{{ f.count }}</b>
         </a>
         {% else %}
-        <span class="fam-cell is-absent" title="{{ f.label }} - not held">
+        <a class="fam-cell is-absent"
+           href="https://en.wikipedia.org/wiki/{{ f.label | urlencode }}"
+           target="_blank" rel="noopener"
+           title="{{ f.label }} - not held (Wikipedia)">
           {{ f.label }}
-        </span>
+        </a>
         {% endif %}
         {% endfor %}
       </div>
@@ -104,7 +107,9 @@ across the plant tree of life.</p>
   <p class="muted">Whole branches of the plant tree the collection does not yet reach.</p>
   <div class="gap-orders">
     {% for o in gap_orders %}
-    <span class="gap-order" title="{{ o.clade }} - e.g. {{ o.families|map(attribute='label')|join(', ') }}">{{ o.name }}</span>
+    <a class="gap-order" href="https://en.wikipedia.org/wiki/{{ o.name | urlencode }}"
+       target="_blank" rel="noopener"
+       title="{{ o.clade }} - e.g. {{ o.families|map(attribute='label')|join(', ') }} (Wikipedia)">{{ o.name }}</a>
     {% endfor %}
   </div>
   {% endif %}
