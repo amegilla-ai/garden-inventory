@@ -48,6 +48,7 @@ def _inventory_rows(conn, *, visible_only: bool, min_conf: float) -> list[dict]:
                i.plant_id, i.count, i.confidence,
                p.genus, p.species, p.cultivar, p.common_name,
                p.family, p.native_regions, p.iucn_category,
+               p.genus_species_count,
                pp.presence, pp.removed_on
         FROM inventory_state i
         JOIN plants p ON p.id = i.plant_id
@@ -80,6 +81,7 @@ def _inventory_rows(conn, *, visible_only: bool, min_conf: float) -> list[dict]:
             "native_regions": json.loads(r["native_regions"])
                               if r["native_regions"] else [],
             "iucn_category": r["iucn_category"],
+            "genus_species_count": r["genus_species_count"],
             "display_name": plant.display_name,
             "common_name": r["common_name"],
             "presence": r["presence"] or "visible",

@@ -100,9 +100,21 @@ it never overrides what you actually said.
 
 The dashboard (`/`) shows count tiles and a **diversity scorecard** - your
 collection scored against the kind of benchmarks a botanic garden uses
-(family spread, genus spread, threatened-taxa representation, geographic
+(family spread, pure-species share, threatened-taxa representation, geographic
 origin). `/scorecard` is the full breakdown; `/scorecard/threatened` lists
 the threatened plants in your collection.
+
+The diversity block also links to two drill-downs:
+
+- **Regions** (`/diversity/regions`) - the 9 botanical continents the
+  collection draws from, and the ones it does not.
+- **Taxonomy** (`/diversity/taxonomy`) - the taxonomic shape of the
+  collection: the genera you hold deepest (most species), the genera that are
+  **monotypic** worldwide (only one species on Earth - Ginkgo, Wollemia), and
+  a **family-coverage** view that groups your families by their botanical
+  order and shows which whole branches of the plant tree you have nothing in
+  yet. Click any family you hold to see its plants. The monotypic genera also
+  have their own page at `/diversity/monotypic`.
 
 ### Add or Update vs Full Survey
 
@@ -285,8 +297,12 @@ moving the observations and editing the survivor does the same job.
 - The **zone table** is per-zone counts; click a zone to open it.
 - The **diversity scorecard** scores the collection; open `/scorecard` for
   the full breakdown and `/scorecard/threatened` for the threatened list.
+- **Regions** (`/diversity/regions`) and **Taxonomy** (`/diversity/taxonomy`)
+  drill into geographic origin and taxonomic shape (deepest genera, monotypic
+  genera, family coverage with clickable families).
 - `/plants` is the sortable master table - sort by family, genus, species,
-  common name, count, or observation count.
+  common name, count, or observation count; `/plants?family=NAME` narrows it
+  to one family.
 - `/search` finds a plant by name or by a note you have added.
 
 ---

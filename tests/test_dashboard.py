@@ -241,3 +241,94 @@ def test_no_ingest_banner_when_idle():
     _seed()
     with TestClient(create_app()) as client:
         assert "An ingest is running" not in client.get("/").text
+
+
+def test_monotypic_page_lists_only_count_one_genera():
+    """T-79 / REQ-062. Lavandula is monotypic (count 1), Rosa is not (count 250),
+    Salvia's count is unknown (NULL). Only Lavandula appears; the dashboard tile
+    counts 1 monotypic genus."""
+    _seed()
+    conn = connect(get_settings().db_path)
+    try:
+        conn.executescript(
+            """
+            UPDATE plants SET genus_species_count=1   WHERE id=1;
+            UPDATE plants SET genus_species_count=250 WHERE id=2;
+            UPDATE plants SET genus_species_count=NULL WHERE id=3;
+            """
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    with TestClient(create_app()) as client:
+        body = client.get("/diversity/monotypic").text
+        assert "Lavandula angustifolia" in body
+        assert "Rosa gallica" not in body       # 250 species, not monotypic
+        assert "Salvia" not in body             # NULL count -> not yet known
+        # The dashboard now links to the taxonomy breakdown, not a monotypic tile.
+        dash = client.get("/").text
+        assert "/diversity/taxonomy" in dash
+        assert "Taxonomy" in dash
+
+
+def test_taxonomy_breakdown_sections():
+    """T-80 / REQ-063. Families ranked by plant count, deepest genera (2+ species
+    held), and monotypic genera all appear; the dashboard tile links here."""
+    _seed()
+    conn = connect(get_settings().db_path)
+    try:
+        conn.executescript(
+            """
+            -- Families: Lamiaceae has 2 plants (Lavandula, Salvia), Rosaceae 1.
+            UPDATE plants SET family='Lamiaceae' WHERE id IN (1,3);
+            UPDATE plants SET family='Rosaceae'  WHERE id=2;
+            -- A second Lavandula species so the genus is held 2-deep.
+            INSERT INTO plants(id, genus, species, common_name, family, genus_species_count)
+              VALUES (4,'Lavandula','stoechas','French lavender','Lamiaceae',NULL);
+            INSERT INTO inventory_state(location_id, plant_id, count, confidence)
+              VALUES (2, 4, 1, 0.9);
+            INSERT INTO plant_presence(plant_id, location_id, presence)
+              VALUES (4, 2, 'visible');
+            -- Salvia (id 3) is a monotypic genus worldwide.
+            UPDATE plants SET genus_species_count=1   WHERE id=3;
+            UPDATE plants SET genus_species_count=250 WHERE id=2;
+            -- /plants lists only plants with a live observation; give each seeded
+            -- plant one so the family filter has rows to show.
+            INSERT INTO videos(id, sha256, filename) VALUES (9,'tax','tax.mp4');
+            INSERT INTO runs(id, video_id, mode, status, completed_at)
+              VALUES (9, 9, 'add_or_update', 'live', '2026-06-04');
+            INSERT INTO plant_observations(run_id, plant_id, location_id, count,
+                timestamp_s, status, identification_confidence, created_at)
+              VALUES (9,1,1,1,1.0,'auto_confirm',0.9,'2026-06-04'),
+                     (9,2,2,1,2.0,'auto_confirm',0.9,'2026-06-04'),
+                     (9,3,2,1,3.0,'auto_confirm',0.9,'2026-06-04'),
+                     (9,4,2,1,4.0,'auto_confirm',0.9,'2026-06-04');
+            """
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    with TestClient(create_app()) as client:
+        body = client.get("/diversity/taxonomy").text
+        assert client.get("/diversity/taxonomy").status_code == 200
+        # All three section headings.
+        assert "Deepest genera" in body
+        assert "Monotypic genera" in body
+        assert "Family coverage" in body
+        # Held families show under their APG IV orders.
+        assert "Lamiaceae" in body and "Lamiales" in body
+        assert "Rosaceae" in body and "Rosales" in body
+        # An order the seed holds nothing in shows in the gap list.
+        assert "Orders not represented" in body
+        assert "Arecales" in body  # palms - not held by the seed
+        # Lavandula held at 2 species -> appears in the deepest-genera section.
+        assert "Lavandula" in body
+        # Salvia genus is monotypic (count 1) -> in the monotypic section.
+        assert "Salvia" in body
+        # Held family cells link to the filtered plant list.
+        assert "/plants?family=Lamiaceae" in body
+        # That filter shows only Lamiaceae plants, not the Rosaceae one.
+        lam = client.get("/plants", params={"family": "Lamiaceae"}).text
+        assert "Lavandula" in lam
+        assert "Rosa gallica" not in lam
+        assert "Family: Lamiaceae" in lam

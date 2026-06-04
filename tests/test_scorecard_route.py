@@ -51,8 +51,8 @@ def test_scorecard_page_renders():
         assert resp.status_code == 200
         body = resp.text
         assert "Collection scorecard" in body
-        # All four benchmark rows present.
-        for label in ("Taxa-to-plant ratio", "Phylogenetic families",
+        # The benchmark rows present (taxa-to-plant ratio was removed).
+        for label in ("Phylogenetic families",
                       "Pure species share", "Threatened taxa"):
             assert label in body
 

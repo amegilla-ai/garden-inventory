@@ -1,0 +1,59 @@
+{
+  "_note": "APG IV order -> family reference for the taxonomic-coverage grid (REQ-063). Orders are listed in approximate phylogenetic sequence (gymnosperms and ferns first, then APG IV angiosperm orders). For each order, `families` lists the families relevant here. Orders the collection holds carry their full set of families; orders included only to show gaps may list just their largest families. This is curated reference data, not exhaustive - APG IV recognises ~416 angiosperm families.",
+  "orders": [
+    {"name": "Cycadales", "clade": "Gymnosperms", "families": ["Cycadaceae", "Zamiaceae"]},
+    {"name": "Ginkgoales", "clade": "Gymnosperms", "families": ["Ginkgoaceae"]},
+    {"name": "Pinales", "clade": "Gymnosperms", "families": ["Pinaceae", "Araucariaceae", "Podocarpaceae", "Cupressaceae", "Taxaceae", "Cephalotaxaceae", "Sciadopityaceae"]},
+    {"name": "Gnetales", "clade": "Gymnosperms", "families": ["Gnetaceae", "Welwitschiaceae", "Ephedraceae"]},
+
+    {"name": "Polypodiales", "clade": "Ferns", "families": ["Aspleniaceae", "Athyriaceae", "Dryopteridaceae", "Polypodiaceae", "Pteridaceae", "Blechnaceae"]},
+    {"name": "Cyatheales", "clade": "Ferns", "families": ["Dicksoniaceae", "Cyatheaceae"]},
+
+    {"name": "Magnoliales", "clade": "Magnoliids", "families": ["Magnoliaceae", "Annonaceae", "Myristicaceae"]},
+    {"name": "Laurales", "clade": "Magnoliids", "families": ["Lauraceae", "Calycanthaceae"]},
+    {"name": "Piperales", "clade": "Magnoliids", "families": ["Piperaceae", "Aristolochiaceae"]},
+
+    {"name": "Alismatales", "clade": "Monocots", "families": ["Araceae", "Alismataceae", "Hydrocharitaceae"]},
+    {"name": "Asparagales", "clade": "Monocots", "families": ["Amaryllidaceae", "Asparagaceae", "Asphodelaceae", "Iridaceae", "Orchidaceae", "Xanthorrhoeaceae"]},
+    {"name": "Liliales", "clade": "Monocots", "families": ["Liliaceae", "Melanthiaceae", "Colchicaceae"]},
+    {"name": "Arecales", "clade": "Monocots / Commelinids", "families": ["Arecaceae"]},
+    {"name": "Commelinales", "clade": "Monocots / Commelinids", "families": ["Commelinaceae", "Pontederiaceae"]},
+    {"name": "Zingiberales", "clade": "Monocots / Commelinids", "families": ["Marantaceae", "Strelitziaceae", "Zingiberaceae", "Cannaceae", "Musaceae", "Heliconiaceae"]},
+    {"name": "Poales", "clade": "Monocots / Commelinids", "families": ["Poaceae", "Bromeliaceae", "Juncaceae", "Cyperaceae", "Typhaceae"]},
+
+    {"name": "Ranunculales", "clade": "Eudicots", "families": ["Ranunculaceae", "Berberidaceae", "Papaveraceae", "Menispermaceae"]},
+    {"name": "Proteales", "clade": "Eudicots", "families": ["Proteaceae", "Platanaceae", "Nelumbonaceae"]},
+    {"name": "Buxales", "clade": "Eudicots", "families": ["Buxaceae"]},
+
+    {"name": "Saxifragales", "clade": "Eudicots / Core", "families": ["Crassulaceae", "Saxifragaceae", "Hamamelidaceae", "Grossulariaceae", "Paeoniaceae"]},
+    {"name": "Vitales", "clade": "Eudicots / Core", "families": ["Vitaceae"]},
+
+    {"name": "Fabales", "clade": "Rosids / Fabids", "families": ["Fabaceae", "Polygalaceae"]},
+    {"name": "Rosales", "clade": "Rosids / Fabids", "families": ["Rosaceae", "Moraceae", "Urticaceae", "Rhamnaceae", "Ulmaceae", "Cannabaceae", "Elaeagnaceae"]},
+    {"name": "Fagales", "clade": "Rosids / Fabids", "families": ["Fagaceae", "Betulaceae", "Casuarinaceae", "Juglandaceae", "Myricaceae", "Nothofagaceae"]},
+    {"name": "Cucurbitales", "clade": "Rosids / Fabids", "families": ["Cucurbitaceae", "Begoniaceae"]},
+    {"name": "Oxalidales", "clade": "Rosids / Fabids", "families": ["Oxalidaceae", "Elaeocarpaceae"]},
+    {"name": "Malpighiales", "clade": "Rosids / Fabids", "families": ["Euphorbiaceae", "Salicaceae", "Violaceae", "Passifloraceae", "Hypericaceae"]},
+    {"name": "Celastrales", "clade": "Rosids / Fabids", "families": ["Celastraceae"]},
+
+    {"name": "Geraniales", "clade": "Rosids / Malvids", "families": ["Geraniaceae"]},
+    {"name": "Myrtales", "clade": "Rosids / Malvids", "families": ["Myrtaceae", "Lythraceae", "Onagraceae", "Melastomataceae", "Combretaceae"]},
+    {"name": "Sapindales", "clade": "Rosids / Malvids", "families": ["Sapindaceae", "Anacardiaceae", "Rutaceae", "Meliaceae", "Simaroubaceae"]},
+    {"name": "Malvales", "clade": "Rosids / Malvids", "families": ["Malvaceae", "Thymelaeaceae", "Cistaceae"]},
+    {"name": "Brassicales", "clade": "Rosids / Malvids", "families": ["Brassicaceae", "Tropaeolaceae", "Caricaceae", "Capparaceae"]},
+
+    {"name": "Caryophyllales", "clade": "Eudicots / Core", "families": ["Cactaceae", "Caryophyllaceae", "Aizoaceae", "Didiereaceae", "Nyctaginaceae", "Polygonaceae", "Amaranthaceae", "Droseraceae", "Nepenthaceae", "Portulacaceae"]},
+    {"name": "Cornales", "clade": "Asterids", "families": ["Cornaceae", "Nyssaceae", "Hydrangeaceae"]},
+    {"name": "Ericales", "clade": "Asterids", "families": ["Ericaceae", "Primulaceae", "Theaceae", "Sarraceniaceae", "Balsaminaceae", "Ebenaceae", "Sapotaceae"]},
+
+    {"name": "Gentianales", "clade": "Asterids / Lamiids", "families": ["Apocynaceae", "Rubiaceae", "Gentianaceae"]},
+    {"name": "Lamiales", "clade": "Asterids / Lamiids", "families": ["Lamiaceae", "Oleaceae", "Plantaginaceae", "Gesneriaceae", "Acanthaceae", "Lentibulariaceae", "Scrophulariaceae", "Bignoniaceae", "Verbenaceae"]},
+    {"name": "Solanales", "clade": "Asterids / Lamiids", "families": ["Solanaceae", "Convolvulaceae"]},
+    {"name": "Boraginales", "clade": "Asterids / Lamiids", "families": ["Boraginaceae"]},
+
+    {"name": "Aquifoliales", "clade": "Asterids / Campanulids", "families": ["Aquifoliaceae"]},
+    {"name": "Asterales", "clade": "Asterids / Campanulids", "families": ["Asteraceae", "Campanulaceae", "Goodeniaceae"]},
+    {"name": "Apiales", "clade": "Asterids / Campanulids", "families": ["Araliaceae", "Apiaceae", "Pittosporaceae"]},
+    {"name": "Dipsacales", "clade": "Asterids / Campanulids", "families": ["Caprifoliaceae", "Adoxaceae"]}
+  ]
+}

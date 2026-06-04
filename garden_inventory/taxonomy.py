@@ -145,6 +145,67 @@ def powo_native_regions(
     return out
 
 
+def powo_genus_species_count(
+    conn: sqlite3.Connection, client: httpx.Client, genus: str
+) -> int | None:
+    """Accepted species in a genus worldwide, via POWO. Cached per genus.
+
+    A genus is monotypic when this returns 1. Source: the POWO genus taxon
+    record's `childNameUsages`, counting entries of rank SPECIES with
+    `taxonomicStatus == Accepted`. Returns None when POWO has no accepted
+    genus, no taxon record, or no child usages - all "count unknown",
+    distinct from a real count. The sentinel -1 is cached for "looked up,
+    nothing found" so a re-run does not re-query.
+    """
+    genus = (genus or "").strip()
+    if not genus:
+        return None
+    cached = _cache_get(conn, "powo_genus", genus.lower())
+    if cached is not None:
+        count = cached.get("species_count")
+        return count if count and count >= 0 else None
+
+    count: int | None = None
+    try:
+        headers = {"User-Agent": _UA}
+        s = client.get(
+            _POWO_SEARCH_URL,
+            params={"q": genus, "f": "genus_f"},
+            timeout=25,
+            headers=headers,
+            follow_redirects=True,
+        )
+        s.raise_for_status()
+        results = [
+            r for r in s.json().get("results", [])
+            if r.get("rank") == "Genus" and r.get("accepted")
+        ]
+        if results:
+            fq_id = results[0].get("fqId")
+            if fq_id:
+                t = client.get(
+                    f"{_POWO_TAXON_URL}/{fq_id}",
+                    timeout=25,
+                    headers=headers,
+                    follow_redirects=True,
+                )
+                t.raise_for_status()
+                usages = t.json().get("childNameUsages") or []
+                count = sum(
+                    1 for u in usages
+                    if u.get("rank") == "SPECIES"
+                    and u.get("taxonomicStatus") == "Accepted"
+                )
+    except httpx.HTTPError:
+        # Transient network failure - do not cache, so a re-run retries.
+        return None
+    # Cache including a 0 result (genus found, no accepted species) and a
+    # not-found as -1, both so a re-run does not re-query.
+    _cache_put(conn, "powo_genus", genus.lower(),
+               {"species_count": count if count is not None else -1})
+    return count if count else None
+
+
 # GBIF reports IUCN status as full-word categories; the scorecard and the
 # rest of the system use the standard 2-letter Red List codes.
 _GBIF_IUCN_TO_CODE = {
@@ -216,7 +277,8 @@ def enrich_plant(
     needs a species binomial - it is skipped for genus-only plants.
     """
     row = conn.execute(
-        "SELECT genus, species, family, native_regions, iucn_category "
+        "SELECT genus, species, family, native_regions, iucn_category, "
+        "genus_species_count "
         "FROM plants WHERE id = ?",
         (plant_id,),
     ).fetchone()
@@ -228,6 +290,14 @@ def enrich_plant(
         if family:
             conn.execute(
                 "UPDATE plants SET family = ? WHERE id = ?", (family, plant_id)
+            )
+
+    if row["genus_species_count"] is None:
+        count = powo_genus_species_count(conn, client, row["genus"])
+        if count is not None:
+            conn.execute(
+                "UPDATE plants SET genus_species_count = ? WHERE id = ?",
+                (count, plant_id),
             )
 
     if row["native_regions"] is None:
@@ -257,7 +327,8 @@ def enrich_all(conn: sqlite3.Connection) -> dict:
     plants are also enriched at write_inventory time via enrich_plant.
     """
     missing = ("family IS NULL OR native_regions IS NULL "
-               "OR (iucn_category IS NULL AND species IS NOT NULL)")
+               "OR (iucn_category IS NULL AND species IS NOT NULL) "
+               "OR genus_species_count IS NULL")
     ids = [
         r["id"]
         for r in conn.execute(f"SELECT id FROM plants WHERE {missing}").fetchall()
@@ -277,11 +348,15 @@ def enrich_all(conn: sqlite3.Connection) -> dict:
         "SELECT COUNT(*) FROM plants "
         "WHERE iucn_category IS NOT NULL AND iucn_category != ''"
     ).fetchone()[0]
+    with_genus_count = conn.execute(
+        "SELECT COUNT(*) FROM plants WHERE genus_species_count IS NOT NULL"
+    ).fetchone()[0]
     total = conn.execute("SELECT COUNT(*) FROM plants").fetchone()[0]
     return {
         "enriched": len(ids),
         "with_family": with_family,
         "with_regions": with_regions,
         "with_iucn": with_iucn,
+        "with_genus_count": with_genus_count,
         "total": total,
     }

@@ -29,6 +29,9 @@ Quick lookup for what's in this journal. Search the section heading + entry titl
 
 ### Decisions
 
+- 2026-06-04 - Taxonomic breakdown page (REQ-063, T-80): /diversity/taxonomy with deepest genera, monotypic, and an APG IV order-grouped family-coverage grid (showing gaps). Family view iterated list -> bar chart -> coverage grid; replaced the dashboard Monotypic tile with a Taxonomy nav tile.
+- 2026-06-04 - Taxa-to-plant ratio dropped from the scorecard (REQ-042): the benchmark, its summary key, help text, and tests removed; scored benchmarks now 3 (families, pure species, threatened) + informational density.
+- 2026-06-04 - Monotypic-genera view (REQ-062, T-79): POWO `genus_species_count`, `/diversity/monotypic` page + dashboard tile. Monotypic = one species in the genus worldwide, not one held.
 - 2026-05-24 - Manual IUCN-category override on plant detail (no new REQ): a select in the identity-edit form, validated against the 9 IUCN codes. Saving blank clears the column AND deletes the cached `iucn` lookup row for the binomial, so the next enrich_plant call re-queries. Patches around GBIF's IUCN-mirror lag without inventing a parallel data source.
 - 2026-05-20 - [bonsai] sibling app specced (REQ-053..061, T-65..78): individuals-first schema, spine+attribute bag, parsed log categories, VLM identity matching, curate-after-walk, manual updates first-class
 - 2026-05-20 - Three pre-export tasks specced: manual-add bbox (REQ-050), Settings page (REQ-051), species density on scorecard (REQ-052)
@@ -308,6 +311,55 @@ a `sold` log entry. Auto-watering integrations. Multi-user. Cross-run
 voiceprint matching of the keeper.
 
 ### garden-inventory
+
+### 2026-06-04 - Taxonomic breakdown page (REQ-063, T-80) and its family-view iterations
+
+A `/diversity/taxonomy` page with three sections: deepest genera (2+ species
+held), monotypic genera, and family coverage. The family view went through
+three designs before landing, and the path is worth recording because each
+step was driven by the user pushing back on usefulness:
+
+1. **Expandable family blocks** - 81 families each as a `<details>` with a
+   thumbnail table. Too long, a wall of text.
+2. **Flat dense list, then a bar chart** - name + count, then a proportional
+   bar. The user's verdict: "no data" / "not sure how useful this is". Correct
+   - a sorted list of family sizes with a long tail of singletons is the same
+   shape every collection has; it states a fact you act on once.
+3. **Order-grouped coverage grid (kept)** - families grouped by APG IV order
+   (roughly by relatedness), shaded by plants held, with the orders held
+   nothing in listed as gaps beneath. This answers a question the flat list
+   could not: *where are the holes in the collection's coverage of the plant
+   tree*. Bundled `garden_inventory/data/apg_orders.json` (44 orders, 155
+   families - full enough to show which orders are missing, family-detailed for
+   the ones held). The user asked for "a heatmap against all realistic families
+   arranged by association"; a faithful phylogenetic treemap was judged too big
+   (needs a JS charting lib and a full phylogeny dataset for ~80% empty cells),
+   and the order-grouped CSS grid was the version that gets most of the insight
+   cheaply.
+
+Lesson carried into the design notes: a breakdown view earns its place by
+showing something actionable (gaps, depth, rarity), not by restating a
+distribution. Also fixed two data-quality issues found along the way:
+`Poaeceae` -> `Poaceae` (grasses split across a typo) and, earlier, the genus
+misspellings.
+
+### 2026-06-04 - Monotypic-genera view (REQ-062, T-79)
+
+The user wanted "a page listing the monotypic species I have". On asking, the
+intent was genera that are monotypic *worldwide* (Ginkgo, Wollemia - one
+accepted species on Earth), and how many of their plants fall into that set -
+NOT genera they happen to hold one species of. The two are different lists;
+this distinction is the whole point of asking before building.
+
+The DB had no world-species-count, so a new `genus_species_count` column on
+`plants` was added (migration 0010), filled by the existing enrichment path
+(auto for new plants, `enrich_all` backfill for existing). Source: the POWO
+genus taxon record's `childNameUsages`, counting rank SPECIES with
+`taxonomicStatus == Accepted`. Verified against known cases: Ginkgo 1,
+Welwitschia 1, Acer 166, Allium 1114. Cached per genus in `lookup_cache`
+channel `powo_genus`. `/diversity/monotypic` reuses the regions-page layout;
+a dashboard tile counts the monotypic genera held. On the live data: 14
+monotypic plants across 12 held genera.
 
 ### 2026-05-20 - Three pre-export tasks: manual-add bbox, Settings page, density on scorecard
 
@@ -1824,6 +1876,28 @@ Word-level whisper output fragments Latin names into BPE tokens, defeating subst
 _None yet - the app is spec-only._
 
 ### garden-inventory
+
+### 2026-06-04 - POWO rate-limits a rapid sequential backfill; the cache write and the plants write are separate steps
+
+Backfilling `genus_species_count` (REQ-062) over 206 genera in one tight
+`enrich_all` loop, common genera (Acer, Abies, Allium) came back NULL even
+though each resolved fine when queried alone afterwards. POWO was dropping
+connections under the rapid back-to-back load; those transient failures
+correctly return None and (by design) do not cache, so the result was a
+half-filled column. A second pass with a 0.4 s delay between calls resolved
+177/185 remaining genera with zero errors. Lesson: POWO's unofficial API
+tolerates a few hundred lookups only if paced - add a small inter-request
+sleep to any bulk enrichment over it, or expect to re-run.
+
+Second, subtler lesson from the same backfill: `powo_genus_species_count`
+writes to `lookup_cache`; `enrich_plant` is what copies the cached value
+onto `plants.genus_species_count`. A retry loop that only called the lookup
+function filled the cache but left the column NULL - the counts were "known"
+but not "applied". Re-running `enrich_all` (cache-backed, no network) then
+filled the column instantly. Lesson: the lookup and the apply are two
+distinct writes; a backfill must end with the apply step, not just the
+lookup. Re-running `enrich_all` after warming the cache is the cheap,
+correct way to finish.
 
 ### 2026-05-15 - A passing test suite did not catch a wholly disconnected stage
 

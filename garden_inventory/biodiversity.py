@@ -189,10 +189,6 @@ def scorecard(observations, min_confidence: float = 0.0,
     families = {o["family"] for o in identified if o.get("family")}
     n_families = len(families)
 
-    # Taxa-to-plant ratio: total individuals per distinct species. Lower is a
-    # more efficient living library. Undefined with no species.
-    ratio = total_plants / n_species if n_species else None
-
     # Pure species: a plant with a known species and no cultivar. Counted over
     # distinct plants (display_name), not observations.
     plants_seen = {}
@@ -212,16 +208,6 @@ def scorecard(observations, min_confidence: float = 0.0,
     n_threatened = len(threatened)
 
     benchmarks = [
-        {
-            "key": "ratio",
-            "label": "Taxa-to-plant ratio",
-            "value": f"{ratio:.2f}" if ratio is not None else "-",
-            "met": (ratio < 2.0) if ratio is not None else None,
-            "target": "< 2.0",
-            "institutional": "1.7-2.5 (Cambridge ~1.75, RBG Edinburgh ~2.6)",
-            "note": "Individuals per distinct species. Lower is a more "
-                    "efficient living library - fewer redundant duplicates.",
-        },
         {
             "key": "families",
             "label": "Phylogenetic families",
@@ -268,7 +254,6 @@ def scorecard(observations, min_confidence: float = 0.0,
         "total_plants": total_plants,
         "species": n_species,
         "families": n_families,
-        "ratio": ratio,
         "pure_pct": pure_pct,
         "threatened": n_threatened,
         "met_count": len(met),

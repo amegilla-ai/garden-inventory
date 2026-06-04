@@ -598,6 +598,67 @@ needs an httpx client + dir paths) and a click `main()`. This task adds a pure
   area, build a scorecard, assert the density row's value, format, and
   `met is None`; clear the area and assert the row's value is `"-"`.
 
+### T-79 - Monotypic-genera diversity page [REQ-062] [x] done 2026-06-04
+> Added 2026-06-04. A `/diversity/monotypic` view listing the plants whose
+> genus is monotypic worldwide (one accepted species), plus a dashboard tile.
+- Migration `0010_plant_genus_species_count.sql`: add nullable
+  `genus_species_count INTEGER` to `plants`; widen the `lookup_cache.channel`
+  CHECK to allow `powo_genus` (same table-rebuild pattern as 0003/0004).
+- `taxonomy.py`: `powo_genus_species_count(conn, client, genus)` - POWO genus
+  search (`f=genus_f`, first accepted Genus result), fetch the taxon record,
+  count `childNameUsages` with `rank == "SPECIES"` and
+  `taxonomicStatus == "Accepted"`. Cache per genus in channel `powo_genus`
+  (store the integer, and an explicit miss so a re-run does not re-query).
+- `enrich_plant`: when `genus_species_count IS NULL`, fill it (mirrors the
+  family branch - keyed on genus, set once). `enrich_all`'s `missing` clause
+  gains `OR genus_species_count IS NULL`; its summary dict gains a
+  `with_genus_count`.
+- `routes/diversity.py`: `GET /diversity/monotypic` - reuse `_inventory_rows`,
+  keep rows with `genus_species_count == 1`, dedupe per plant, group by genus,
+  attach `plant_frame_refs`. Render via `diversity_detail.html` (generalised to
+  not assume the 9-region framing) or a sibling template.
+- Dashboard: a `# Monotypic` count tile in the diversity block (distinct
+  monotypic genera held) linking to `/diversity/monotypic`. Count computed in
+  `dashboard()` from the same rows.
+- One-off backfill: `enrich_all` against the live DB (column-add + read-only
+  POWO lookups; no pipeline re-run, no inventory rewrite) - run on approval.
+- **Acceptance:** `tests/test_taxonomy.py` - stub the POWO endpoints, assert
+  `powo_genus_species_count` returns 1 for a one-species `childNameUsages`,
+  N for many, and caches the result. A route test asserts `/diversity/monotypic`
+  lists only plants whose genus has count 1 and excludes NULL-count genera.
+
+### T-80 - Taxonomic breakdown page [REQ-063] [ ] not built
+> Added 2026-06-04. One `/diversity/taxonomy` page with three sections -
+> families by plant count, deepest genera (multi-species held), monotypic
+> genera. Replaces the dashboard Monotypic tile with a Taxonomy tile;
+> /diversity/monotypic stays standalone. Pure SQL, no enrichment.
+- `routes/diversity.py`: `GET /diversity/taxonomy`. Reuse `_inventory_rows`
+  (`visible_only=False, min_conf=0.0`) + `plant_frame_refs`. Build three
+  structures from one pass over the rows:
+  - family coverage: count distinct plants per family, then `_order_coverage`
+    groups them under their APG IV order (bundled `data/apg_orders.json`),
+    shading each family cell by count, splitting orders-held from gap-orders,
+    and folding unknown families into an "Other / unplaced" card. Rendered as
+    `.order-grid` cards (held) + a `.gap-orders` strip (missing), placed last
+    on the page. Replaces the earlier flat family list/bar chart.
+  - deep genera: genus -> set of species, kept where >= 2 distinct species;
+    exclude `Unidentified` and species-less rows; sort by species count desc.
+  - monotypic: rows with `genus_species_count == 1`, grouped by genus (reuse
+    the same grouping the monotypic route does).
+- Template `taxonomy_breakdown.html`: three `<section>`s, each heading with a
+  count; families + monotypic use the existing thumb-table layout, deep genera
+  list the species held per genus.
+- Dashboard: replace the Monotypic tile (`total_monotypic`) with a Taxonomy
+  navigation tile (`.stat-nav`) linking to `/diversity/taxonomy` - a link cell
+  with an arrow glyph, no number, since the Families tile already shows the
+  family count. Drop the now-unused `total_monotypic`. `/diversity/monotypic`
+  and its heading are untouched.
+- **Acceptance:** a route test seeds plants across families/genera with varied
+  species counts and asserts `/diversity/taxonomy` 200s, lists the top family,
+  shows a multi-species genus under deepest-genera, lists a count-1 genus under
+  monotypic, and that the dashboard links to `/diversity/taxonomy` with the
+  family count.
+
 ## bonsai-collection (sibling app) - planned 2026-05-20
 
 The bonsai variant is a sibling Python package `bonsai_collection/` in the

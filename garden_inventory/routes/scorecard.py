@@ -1,9 +1,9 @@
 """Collection scorecard route (REQ-042).
 
 Scores the garden against the benchmarks botanical institutions use for living
-collections - taxa-to-plant ratio, family breadth, pure-species share, and
-threatened taxa. The dashboard shows a summary of this; `/scorecard` is the
-full page with the benchmark table and explanation.
+collections - family breadth, pure-species share, and threatened taxa. The
+dashboard shows a summary of this; `/scorecard` is the full page with the
+benchmark table and explanation.
 
 Reuses the dashboard's `_inventory_rows` for the live inventory; the scoring
 is `biodiversity.scorecard`.

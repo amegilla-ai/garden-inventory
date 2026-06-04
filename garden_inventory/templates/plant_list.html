@@ -1,16 +1,21 @@
 {% extends "base.html" %}
 {% block title %}All plants - garden-inventory{% endblock %}
 {% block content %}
-<h1>All plants</h1>
+<h1>{% if family %}Family: {{ family }}{% else %}All plants{% endif %}</h1>
 
 <p class="muted">
-  Every plant in the collection. <strong>Count</strong> is how many
+  {% if family %}
+  Plants in <strong>{{ family }}</strong>. <a href="/plants">&larr; All plants</a> &middot;
+  {% else %}
+  Every plant in the collection.
+  {% endif %}
+  <strong>Count</strong> is how many
   individuals the inventory holds; <strong>Observations</strong> is how many
   times the plant was recorded.
 </p>
 
 {% if not plants %}
-<p>No plants yet.</p>
+<p>{% if family %}No plants in {{ family }}.{% else %}No plants yet.{% endif %}</p>
 {% else %}
 {#- col(): a sortable header. Re-clicking the active column flips direction;
     a new column starts at its default (counts descending, names ascending). -#}
@@ -21,7 +26,7 @@
   {%- else -%}
     {%- set nextdir = 'desc' if desc_default else 'asc' -%}
   {%- endif -%}
-  <th><a href="/plants?sort={{ key }}&dir={{ nextdir }}"
+  <th><a href="/plants?sort={{ key }}&dir={{ nextdir }}{% if family %}&family={{ family | urlencode }}{% endif %}"
         {% if sort == key %}class="sorted"{% endif %}>{{ label }}{%
         if sort == key %} {{ '▲' if dir == 'asc' else '▼' }}{% endif %}</a></th>
 {% endmacro %}

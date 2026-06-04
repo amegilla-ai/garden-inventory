@@ -888,6 +888,8 @@ GET  /                          dashboard - count tiles, scorecard, zone table
 GET  /scorecard                 collection scored vs institutional benchmarks
 GET  /scorecard/threatened      the threatened plants in the collection
 GET  /diversity/regions         the 9 TDWG botanical continents drill-down
+GET  /diversity/monotypic       plants in worldwide-monotypic genera (REQ-062)
+GET  /diversity/taxonomy        families + deepest genera + monotypic (REQ-063)
 GET  /plants                    sortable master plant table
 GET  /plants/{id}               plant detail across zones, with a photo gallery
 GET  /locations                 zones, with per-zone plant + species counts
@@ -952,6 +954,7 @@ observation; a `thumbnail_observation_id` saved on `plants` / `locations`
 - Top tiles: total genera / species / cultivars / plants
 - Curatorial diversity metrics (REQ-012, replaces Shannon/Simpson - changed 2026-05-17): **Taxonomic Breadth** (distinct families + genera), **Geographical Span** (distinct TDWG Level-1 native regions), **Anthropogenic Density** (species / `GARDEN_AREA_SQM`). The metrics are computed by `garden_inventory/biodiversity.py` from the inventory rows plus the `plants.family` and per-plant native-region data.
 - Family is sourced from GBIF (`species/match` -> `family`), native regions from POWO (taxon distribution `natives`, TDWG L1). Both are fetched once per taxon, cached in `lookup_cache`, and stored on the plant.
+- Genus world species count (REQ-062) is sourced from the POWO genus taxon record: count `childNameUsages` of rank `SPECIES` with `taxonomicStatus = Accepted`. Fetched once per genus, cached in `lookup_cache` (channel `powo_genus`), stored on the plant as `genus_species_count`. A count of 1 means the genus is monotypic worldwide; NULL means POWO had no accepted-species data.
 - Filter toggles: "currently visible only", min-confidence slider, include-superseded toggle
 - Per-location panel: per-zone count (total individuals + distinct species), presence breakdown (visible / not_visible_this_season / possibly_gone / dormant)
 - Plant rows display `display_name`, common name, count - sortable; no confidence or presence column (see REQ-012)

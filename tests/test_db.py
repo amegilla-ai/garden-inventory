@@ -28,7 +28,7 @@ def _table_names(conn):
 def test_migrate_creates_all_tables(tmp_path):
     db = tmp_path / "garden.db"
     applied = migrate(db)
-    assert applied == [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    assert applied == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     conn = connect(db)
     try:
         assert _table_names(conn) == EXPECTED_TABLES
@@ -38,7 +38,7 @@ def test_migrate_creates_all_tables(tmp_path):
 
 def test_rerun_is_noop(tmp_path):
     db = tmp_path / "garden.db"
-    assert migrate(db) == [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    assert migrate(db) == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     assert migrate(db) == []  # nothing new applied
 
 

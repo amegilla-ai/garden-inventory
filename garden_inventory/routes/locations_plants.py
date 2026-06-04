@@ -371,19 +371,22 @@ _PLANT_LIST_DEFAULT_DESC = {"count", "obs"}
 
 @router.get("/plants", response_class=HTMLResponse, name="plant_list")
 def plant_list(
-    request: Request, sort: str = "name", dir: str = ""
+    request: Request, sort: str = "name", dir: str = "", family: str = ""
 ) -> HTMLResponse:
     """Every plant with at least one observation: inventory + observation count.
 
     `inv_count` is the summed `inventory_state` count (individuals across all
     zones); `obs_count` is how many live observations recorded it. Plants with
     no live observations are excluded (T-56). Sortable on every column, each
-    column reversible (T-58); `dir` is `asc`/`desc`, default per column.
+    column reversible (T-58); `dir` is `asc`/`desc`, default per column. An
+    optional `family` narrows the list to one botanical family (the
+    taxonomy-page coverage cells link here, REQ-063).
     """
     if sort not in _PLANT_LIST_SORTS:
         sort = "name"
     if dir not in ("asc", "desc"):
         dir = "desc" if sort in _PLANT_LIST_DEFAULT_DESC else "asc"
+    family = family.strip()
     conn = connect(get_settings().db_path)
     try:
         frame_refs = plant_frame_refs(conn)
@@ -401,6 +404,8 @@ def plant_list(
         ).fetchall():
             if r["obs_count"] == 0:
                 continue
+            if family and (r["family"] or "").lower() != family.lower():
+                continue
             plants.append({
                 "id": r["id"],
                 "display_name": _plant(r).display_name,
@@ -415,7 +420,8 @@ def plant_list(
     finally:
         conn.close()
     plants.sort(key=_PLANT_LIST_SORTS[sort], reverse=(dir == "desc"))
-    return render(request, "plant_list.html", plants=plants, sort=sort, dir=dir)
+    return render(request, "plant_list.html", plants=plants, sort=sort,
+                  dir=dir, family=family)
 
 
 @router.get("/search", response_class=HTMLResponse, name="search")

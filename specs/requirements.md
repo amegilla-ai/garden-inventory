@@ -668,8 +668,7 @@ Single-user for now. Open-source release is a future goal, so no personally iden
 
 **Acceptance:**
 - A dedicated `/scorecard` page presents the collection against institutional benchmarks. The dashboard shows a short summary of it (a few headline figures) with a link to the full page.
-- Four scored benchmarks, each shown as: the live value, a home-collector target, and the world-class institutional benchmark, with a pass / below-target status against the home target:
-  - **Taxa-to-Plant Ratio** - `total_plants / distinct_species`. Lower is a more efficient living library (fewer redundant duplicates). Home target `< 2.0`; institutional benchmark `1.7-2.5` (Cambridge ~1.75, RBG Edinburgh ~2.6).
+- Scored benchmarks, each shown as: the live value, a home-collector target, and the world-class institutional benchmark, with a pass / below-target status against the home target:
   - **Phylogenetic Families** - distinct botanical families (the Taxonomic Breadth family count, REQ-012). Home target `>= 20`; institutional benchmark `100+` (Arnold Arboretum).
   - **Pure Species share** - the percentage of plants that are true botanical species rather than cultivars or named hybrids. A plant counts as a pure species when it has a non-empty `species` and an empty `cultivar` (the resolver does not separately flag nursery hybrids; a non-empty cultivar is the available proxy). Home target `>= 40%`; institutional benchmark `50-80%` wild-sourced.
   - **Threatened Taxa** - count of plants whose IUCN Red List category is a threatened class (`NT`, `VU`, `EN`, `CR`, `EW`, `EX`). Home target `>= 3`; institutional benchmark `1000+`.
@@ -712,7 +711,7 @@ Single-user for now. Open-source release is a future goal, so no personally iden
 **Acceptance (intended).** Two kinds of recommendation, both shown on `/scorecard` below the benchmark table:
 
 - **Gap analysis from the collection's own data** (no external source - pure SQL):
-  - Species with duplicate individuals (3+), with the count - these inflate the taxa-to-plant ratio; thinning or rebalancing them improves it.
+  - Species with duplicate individuals (3+), with the count - heavy duplication of one plant is a curatorial-balance signal; thinning or rebalancing them spreads the collection wider.
   - Genus-only plants (no species) - identifying them to species sharpens every metric; lists them with a link to each plant's edit form.
   - Families represented by a single plant - candidates for adding depth.
   - Each gap names the benchmark it bears on and the direction it would move it.
@@ -1107,6 +1106,40 @@ Interlocks with REQ-047: in both, the unit is "a garden = a DB file".
 - `experiments/` is retained for evaluation history and ad-hoc work but is no longer the source of truth; production reads do not depend on it.
 - The runner `pipeline/test.py` drives the canonical end-to-end run (parse + PlantNet + resolve + carry + eval).
 - The legacy `experiments/E-01/outputs/` transcript path is read-only input to the pipeline until a project-root `data/` directory replaces it.
+
+---
+
+### REQ-062 - Monotypic-genera diversity view
+
+**As** the collector
+**I want** a page listing the plants I hold whose genus is monotypic worldwide
+**So that** I can see how much of my collection sits in single-species genera - a curatorial-interest signal a flat plant table cannot surface
+
+**Definition:** a genus is *monotypic* when it contains exactly one accepted species worldwide. This is a property of the genus in global taxonomy, not of the collection - a genus stays monotypic regardless of how many of its species the collection holds. (This is distinct from "genera the collection happens to hold one species of"; that is not what this view shows.)
+
+**Acceptance:**
+- Each plant's genus carries a `genus_species_count` - the number of accepted species in the genus worldwide. Source: POWO genus record, counting `childNameUsages` of rank `SPECIES` with `taxonomicStatus = Accepted`. Cached per genus in `lookup_cache` (channel `powo_genus`); stored on the plant alongside `family` / `native_regions` / `iucn_category`.
+- The count is filled by the same enrichment path as the other taxon fields: automatically for new plants at write time, and via the one-off `enrich_all` backfill for existing plants. A genus POWO has no accepted-species data for leaves the count NULL (unknown), not zero.
+- `GET /diversity/monotypic` lists the live-inventory plants whose `genus_species_count = 1`, deduplicated per plant, as a single flat table (thumbnail, genus, plant, common name) sorted by genus then name - not one heading + table per genus, since a one-species-per-genus set is almost all single-plant genera and the per-genus heading just repeated the binomial. The heading states the distinct-genus count. Cryptomeria's several cultivars simply appear as adjacent rows sharing the genus column.
+- The monotypic genera are reachable both at this standalone URL and as a section of the taxonomy breakdown page (REQ-063). The dashboard no longer carries a dedicated Monotypic tile - the Taxonomy tile (REQ-063) is the diversity-block entry point, and the monotypic count is shown within the breakdown.
+- A genus with NULL count is treated as not-yet-known and excluded from the list, not counted as monotypic.
+
+---
+
+### REQ-063 - Taxonomic breakdown page
+
+**As** the collector
+**I want** one page that shows the taxonomic shape of the collection - its family spread, where it runs deep, and where it is rare
+**So that** I can read the collection's breadth-vs-depth at a glance rather than inferring it from scattered count tiles
+
+**Acceptance:**
+- `GET /diversity/taxonomy` presents three stacked sections, each computed from the live inventory (`_inventory_rows`, `visible_only=False`, `min_conf=0.0`):
+  - **Family coverage** - the collection's families grouped by their APG IV order (roughly by relatedness), shown last on the page. Source: a bundled `garden_inventory/data/apg_orders.json` reference of order -> families. Each order the collection reaches is a card; its families are cells shaded by plants held (heat = count relative to the largest held family), with the order's relatives the collection lacks shown as faint "absent" cells. Orders the collection holds nothing in are listed beneath as "orders not represented" - the missing branches. A held family absent from the reference is folded into an "Other / unplaced" card, never dropped. Families with `NULL` family are omitted. Each held family cell links to `/plants?family={name}` - the plant list filtered to that family (the list gained an optional `family` query param; absent-family cells do not link). This replaces an earlier flat family list / bar chart (the distribution alone was not actionable - journal 2026-06-04).
+  - **Deepest genera** - genera the collection holds two or more *species* of, ranked by species-held count descending. Each lists the species held. The `Unidentified` sentinel and genus-only plants (no species) are excluded.
+  - **Monotypic genera** - the REQ-062 set (genera with `genus_species_count = 1`), shown here as a section as well as at its own `/diversity/monotypic` URL.
+- Each section heading carries its own count (e.g. "Families (62)", "Deepest genera (32)", "Monotypic genera (13)").
+- The dashboard's diversity block replaces the Monotypic tile with a **Taxonomy** navigation tile linking to this page. It is a link cell (a distinct dashed-border tint, an arrow glyph instead of a number) - not a metric, since the family count is already shown by the Families tile next to it. The standalone `/diversity/monotypic` page and its heading are unchanged.
+- Pure read-only aggregation over existing columns - no enrichment, no new schema, no pipeline run.
 
 ---
 

@@ -1,6 +1,9 @@
 videos/
 plant-labels/
-data/
+# The live inventory DB + frames live in the repo-root data/ (anchored, so it
+# does not also catch garden_inventory/data/, which is bundled source).
+/data/
+!garden_inventory/data/
 backups/
 .env
 .env.*

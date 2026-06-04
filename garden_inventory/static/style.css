@@ -699,6 +699,18 @@ a.stat:hover { border-color: var(--leaf); }
 .stat-key .stat-num { color: var(--lime-glow); }
 .stat-key .stat-label { color: rgba(212, 237, 94, 0.7); }
 
+/* Navigation cell - a "go to this page" tile, not a metric. Distinct tint,
+   an arrow glyph instead of a number, so it reads as a link not a count. */
+.stat-nav {
+  background: rgba(74, 155, 110, 0.08);
+  border-style: dashed;
+  border-color: var(--leaf);
+  justify-content: center;
+}
+.stat-nav .stat-num { color: var(--leaf); font-size: 1.5rem; }
+.stat-nav .stat-label { color: var(--leaf); }
+.stat-nav:hover { background: rgba(74, 155, 110, 0.16); }
+
 /* Scorecard cells - same shape, tinted by whether the benchmark is met. */
 .stat-pass {
   background: rgba(74, 155, 110, 0.12);
@@ -1113,6 +1125,66 @@ table.zones a:hover { color: var(--bloom); }
   font-variant-numeric: tabular-nums;
 }
 .diversity-group h2 { font-size: 1.25rem; margin-bottom: 0.5rem; }
+
+/* Taxonomy breakdown: spacing between the three stacked sections (REQ-063). */
+.tax-section { margin: 2rem 0; }
+.tax-section > h2 { border-bottom: 1px solid var(--border-fine); padding-bottom: 0.3rem; }
+.tax-section summary { cursor: pointer; padding: 0.25rem 0; }
+.tax-section .diversity-group h3 { font-size: 1.05rem; margin: 0.8rem 0 0.3rem; }
+
+/* Family coverage: orders as cards, families as heat-shaded cells (REQ-063). */
+.order-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.6rem;
+}
+.order-card {
+  border: 1px solid var(--border-fine);
+  border-radius: var(--radius-soft);
+  padding: 0.5rem 0.6rem;
+}
+.order-card h3 {
+  font-size: 0.95rem;
+  margin: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.4rem;
+}
+.order-card h3 .muted {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+.order-clade { font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.05em; }
+.fam-cells { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.45rem; }
+.fam-cell {
+  font-size: 0.7rem;
+  padding: 0.12rem 0.4rem;
+  border-radius: 3px;
+  /* Held families: shade from pale to leaf-green by --heat (the bar pct). */
+  background: color-mix(in srgb, var(--leaf) var(--heat, 100%), transparent);
+  color: var(--ink, #1a3d2e);
+  white-space: nowrap;
+  text-decoration: none;
+}
+a.fam-cell:hover { outline: 1px solid var(--moss); }
+.fam-cell b { font-family: var(--font-mono); font-weight: 600; }
+.fam-cell.is-absent {
+  background: transparent;
+  border: 1px dashed var(--border-fine);
+  color: var(--whisper);
+}
+.gap-head { margin: 1.4rem 0 0.2rem; font-size: 1rem; }
+.gap-orders { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.4rem; }
+.gap-order {
+  font-size: 0.7rem;
+  padding: 0.12rem 0.5rem;
+  border-radius: 3px;
+  border: 1px dashed var(--border-fine);
+  color: var(--whisper);
+}
 
 table.scorecard td { vertical-align: top; }
 .bench-note { font-size: 0.85rem; margin-top: 0.2rem; }

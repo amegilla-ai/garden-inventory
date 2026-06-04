@@ -4,7 +4,7 @@
 > decision history lives in `specs/journal.md`, the task list in
 > `specs/tasks.md`.
 
-Last updated: 2026-05-20 (end of day).
+Last updated: 2026-06-04.
 
 ---
 
@@ -110,6 +110,28 @@ and `plantnet_api_key` (T-63), species-density row on the scorecard
 ---
 
 ## What is next
+
+**Session 2026-06-04 (diversity work, committed):**
+
+- **REQ-062 / T-79 - Monotypic-genera view.** New `genus_species_count` on
+  `plants` (migration 0010), sourced from POWO; `/diversity/monotypic` lists
+  the held plants whose genus is monotypic worldwide. Live DB backfilled
+  (one-off, no re-ingest). Data fixes along the way: genus misspellings
+  (Lagarostrobos, Sinningia, Sarracenia), deleted a junk `Testus plantus`
+  record, fixed the `Poaeceae`->`Poaceae` family typo.
+- **REQ-063 / T-80 - Taxonomy breakdown** (`/diversity/taxonomy`): deepest
+  genera (2+ species held), monotypic genera, and a family-coverage grid
+  grouped by APG IV order (bundled `garden_inventory/data/apg_orders.json`)
+  showing held families shaded by count and the orders held nothing in as
+  gaps. Held family cells link to `/plants?family=NAME` (new filter on the
+  plant list). Dashboard Monotypic tile replaced with a Taxonomy nav tile.
+- **REQ-042 - Taxa-to-plant ratio removed** from the scorecard (the metric was
+  not adding signal); scored benchmarks now families / pure species /
+  threatened + informational density.
+
+Note: `.gitignore` `data/` was anchored to `/data/` this session so the new
+`garden_inventory/data/` package dir is committed (was being silently
+ignored).
 
 **Pick up here.** Branch `ui-review-and-cleanup` is still the working branch.
 One commit (`67cfddc` - T-61 user photos on observations) was made today;

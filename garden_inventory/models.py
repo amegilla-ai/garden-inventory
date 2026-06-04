@@ -121,6 +121,8 @@ class Plant(BaseModel):
     family: str | None = None
     native_regions: list[str] = []
     iucn_category: str | None = None
+    # Accepted species in the genus worldwide; 1 = monotypic genus (REQ-062).
+    genus_species_count: int | None = None
     # Free-text notes about the plant itself, edited in the UI (REQ-013).
     notes: str | None = None
 
