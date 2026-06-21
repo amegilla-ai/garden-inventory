@@ -29,6 +29,7 @@ Quick lookup for what's in this journal. Search the section heading + entry titl
 
 ### Decisions
 
+- 2026-06-21 - Report page (REQ-045, T-79) and CSV export (REQ-062, T-80) built. Report at `/report` combines count tiles, diversity benchmarks, taxonomic breakdown, and threatened taxa with thumbnails. Print-to-PDF via browser (no server deps). CSV at `/export/plants.csv` (stdlib csv, live inventory only). Nav strip shuffle bug fixed: strip order was frozen at query time; now persisted in `app_settings` as `nav_strip_plant_order` JSON and re-randomised on `shuffle_all_thumbnails`. Genus filter added to `/plants?genus=` mirroring existing family filter. Back-links from filtered plant list point to `/diversity/taxonomy` not `/plants`. Report thumbnails use eager loading (no `loading="lazy"`) so browser print-to-PDF captures all images.
 - 2026-06-04 - Taxonomic breakdown page (REQ-063, T-80): /diversity/taxonomy with deepest genera, monotypic, and an APG IV order-grouped family-coverage grid (showing gaps). Family view iterated list -> bar chart -> coverage grid; replaced the dashboard Monotypic tile with a Taxonomy nav tile.
 - 2026-06-04 - Taxa-to-plant ratio dropped from the scorecard (REQ-042): the benchmark, its summary key, help text, and tests removed; scored benchmarks now 3 (families, pure species, threatened) + informational density.
 - 2026-06-04 - Monotypic-genera view (REQ-062, T-79): POWO `genus_species_count`, `/diversity/monotypic` page + dashboard tile. Monotypic = one species in the genus worldwide, not one held.

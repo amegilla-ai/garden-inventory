@@ -722,19 +722,32 @@ Single-user for now. Open-source release is a future goal, so no personally iden
 - GBIF family-children results are cached in `lookup_cache` (a new channel), one lookup per family - re-running recommendations costs no network calls.
 - Recommendations are descriptive guidance, not a gate; nothing in the pipeline depends on them.
 
-### REQ-045 - Publishable collection report card (planned, not built)
+### REQ-045 - Printable collection report (planned, not built)
 
 **As** a gardener
-**I want** a clean, printable/exportable report card of my collection
-**So that** I can share or keep a record of where the collection stands
+**I want** a clean, printable report of my collection's current state
+**So that** I can share or archive a point-in-time snapshot
 
-**Status:** planned future feature, not built. Builds on REQ-042 (scorecard) and REQ-044 (recommendations).
+**Status:** planned, not built. Does not depend on REQ-044 (recommendations) - scope narrowed 2026-06-21.
 
-**Acceptance (intended):**
-- A report-card view that gathers, in one printable page: the count tiles and curatorial diversity metrics (REQ-012), the scorecard benchmark table (REQ-042), the threatened-taxa list, and the recommendations (REQ-044).
-- Formatted for sharing or printing - a print stylesheet, and/or a downloadable self-contained HTML file. Read-only; no editor controls.
-- Dated, so a saved report card is a point-in-time snapshot.
-- It is a presentation of existing data - it computes nothing the dashboard/scorecard/recommendations do not already compute.
+**Acceptance:**
+- `GET /report` renders a read-only print-optimised page combining: the dashboard count tiles + curatorial diversity metrics (REQ-012), the taxonomic breakdown (REQ-063), and the threatened-taxa list (REQ-042).
+- A print stylesheet hides nav, buttons, and editor chrome; the user prints to PDF from the browser.
+- Dated at the top so a saved PDF is a clear point-in-time snapshot.
+- No new server-side PDF dependencies - the browser handles PDF generation.
+
+### REQ-062 - CSV export of all plants (planned, not built)
+
+**As** a gardener
+**I want** to download all plant data as a CSV file
+**So that** I can analyse or archive the inventory in a spreadsheet
+
+**Status:** planned, not built.
+
+**Acceptance:**
+- `GET /export/plants.csv` returns a downloadable CSV with one row per plant: genus, species, cultivar, common name, family, inventory count, observation count.
+- Covers live inventory only (plants with at least one non-superseded observation), matching the `/plants` page scope.
+- No new dependencies - stdlib `csv` module.
 
 ### REQ-046 - Transcript view page
 

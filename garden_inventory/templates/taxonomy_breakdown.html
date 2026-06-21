@@ -21,7 +21,7 @@ across the plant tree of life.</p>
     <tbody>
       {% for g in deep_genera %}
       <tr>
-        <td><a class="sci-name" href="/plants?sort=genus"><em>{{ g.label }}</em></a></td>
+        <td><a class="sci-name" href="/plants?genus={{ g.label | urlencode }}"><em>{{ g.label }}</em></a></td>
         <td>{{ g.species|length }}</td>
         <td class="muted"><em>{{ g.label }}</em> {{ g.species|join(', ') }}</td>
       </tr>

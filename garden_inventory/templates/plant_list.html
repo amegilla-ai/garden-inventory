@@ -1,13 +1,15 @@
 {% extends "base.html" %}
 {% block title %}All plants - garden-inventory{% endblock %}
 {% block content %}
-<h1>{% if family %}Family: {{ family }}{% else %}All plants{% endif %}</h1>
+<h1>{% if family %}Family: {{ family }}{% elif genus %}Genus: <em>{{ genus }}</em>{% else %}All plants{% endif %}</h1>
 
 <p class="muted">
   {% if family %}
-  Plants in <strong>{{ family }}</strong>. <a href="/plants">&larr; All plants</a> &middot;
+  Plants in <strong>{{ family }}</strong>. <a href="/diversity/taxonomy">&larr; Taxonomic breakdown</a> &middot;
+  {% elif genus %}
+  Plants in <em><strong>{{ genus }}</strong></em>. <a href="/diversity/taxonomy">&larr; Taxonomic breakdown</a> &middot;
   {% else %}
-  Every plant in the collection.
+  Every plant in the collection. <a href="/export/plants.csv">Download CSV</a> &middot;
   {% endif %}
   <strong>Count</strong> is how many
   individuals the inventory holds; <strong>Observations</strong> is how many
@@ -15,7 +17,7 @@
 </p>
 
 {% if not plants %}
-<p>{% if family %}No plants in {{ family }}.{% else %}No plants yet.{% endif %}</p>
+<p>{% if family %}No plants in {{ family }}.{% elif genus %}No plants in <em>{{ genus }}</em>.{% else %}No plants yet.{% endif %}</p>
 {% else %}
 {#- col(): a sortable header. Re-clicking the active column flips direction;
     a new column starts at its default (counts descending, names ascending). -#}
@@ -26,7 +28,7 @@
   {%- else -%}
     {%- set nextdir = 'desc' if desc_default else 'asc' -%}
   {%- endif -%}
-  <th><a href="/plants?sort={{ key }}&dir={{ nextdir }}{% if family %}&family={{ family | urlencode }}{% endif %}"
+  <th><a href="/plants?sort={{ key }}&dir={{ nextdir }}{% if family %}&family={{ family | urlencode }}{% endif %}{% if genus %}&genus={{ genus | urlencode }}{% endif %}"
         {% if sort == key %}class="sorted"{% endif %}>{{ label }}{%
         if sort == key %} {{ '▲' if dir == 'asc' else '▼' }}{% endif %}</a></th>
 {% endmacro %}

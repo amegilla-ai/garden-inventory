@@ -119,6 +119,7 @@ def create_app() -> FastAPI:
     from garden_inventory.routes import review as review_routes
     from garden_inventory.routes import scorecard as scorecard_routes
     from garden_inventory.routes import segments as segments_routes
+    from garden_inventory.routes import report as report_routes
     from garden_inventory.routes import settings as settings_routes
 
     app.include_router(dashboard_routes.router)
@@ -130,6 +131,7 @@ def create_app() -> FastAPI:
     app.include_router(review_routes.router)
     app.include_router(manual_add_routes.router)
     app.include_router(observation_photos_routes.router)
+    app.include_router(report_routes.router)
     app.include_router(settings_routes.router)
 
     @app.get("/healthz")

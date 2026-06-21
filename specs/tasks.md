@@ -440,11 +440,13 @@ needs an httpx client + dir paths) and a click `main()`. This task adds a pure
 - `/scorecard` template gains a recommendations section below the benchmark table; frames suggestions as candidates worth researching, not acquisitions.
 - **Acceptance:** a collection with a duplicated species and a genus-only plant surfaces both as gaps; a family held with a threatened sibling species not in the collection surfaces that species as a suggestion.
 
-### T-46 - Publishable report card [REQ-045] [ ] not built
-- Planned future feature. Depends on T-45.
-- A printable/exportable report-card view gathering the count tiles + curatorial metrics (REQ-012), the scorecard table (REQ-042), the threatened-taxa list, and the recommendations (REQ-044), dated, read-only.
-- Print stylesheet and/or a downloadable self-contained HTML file.
-- **Acceptance:** the report card renders all four sections in one page; prints cleanly; the export is a standalone file.
+### T-46 - Printable collection report [REQ-045] [ ] not built
+- `GET /report` - read-only page. Sections: count tiles + diversity metrics (reuse `_inventory_rows` + `biodiversity.scorecard/metrics`), taxonomic breakdown (reuse `diversity_taxonomy` query logic), threatened-taxa list (reuse scorecard's threatened query). Dated at the top.
+- New route module `garden_inventory/routes/report.py`, registered in `server.py`.
+- Print stylesheet in `report.html` (or a `@media print` block in the base CSS): hide nav, hide any edit/action chrome.
+- Nav link "Report" in `base.html`.
+- No new pip dependencies.
+- **Acceptance:** `/report` renders all three sections with today's date; printing or browser print-to-PDF produces a clean page with no nav or editor controls visible.
 
 ### T-47 - Transcript view page [REQ-046] [x] 2026-05-17
 - `GET /runs/{id}/transcript` - read-only page showing the run's timestamped segments from `runs.transcript_json`.
@@ -775,6 +777,23 @@ curate UI). All planned, none built.
 - Kind dropdowns on both forms read from `bonsai_collection/log_categories.py` (the same helper T-72 uses), so adding a category in the JSON updates the dropdowns.
 - A manual entry renders identically to a parse-driven entry on the tree detail page. Re-tagging uses T-72's `POST /log/{id}/edit`.
 - **Acceptance:** create a single-tree `prune` entry with a photo; create a bulk `feed` entry across three trees; all four rows have NULL `run_id` and `mention_id`, the right `kind`, the same `entry_at`, and appear on their trees' detail pages.
+
+### T-79 - Printable collection report page [REQ-045] [ ] not built
+> Implements T-46 spec.
+- New `garden_inventory/routes/report.py` with `GET /report`.
+- Data assembly: call `_inventory_rows(conn, visible_only=True, min_conf=0)` for count tiles + metrics; reuse `diversity_taxonomy` query logic for taxonomic breakdown; run the threatened query from `routes/scorecard.py:64` for threatened list.
+- Template `report.html` extending `base.html`. Sections: (1) date + collection headline stats, (2) taxonomic breakdown (deep genera table + family coverage grid), (3) threatened taxa table. Read-only - no edit links, no action buttons.
+- `@media print` CSS block on the page (or in `report.html` `<style>`) hiding `.nav`, `.breadcrumb`, any `<button>` and `<a class="action">` elements.
+- Register router in `server.py`; add "Report" nav link in `base.html`.
+- **Acceptance:** `/report` renders all three sections dated today; browser print preview shows no nav or editor controls.
+
+### T-80 - CSV export of all plants [REQ-062] [ ] not built
+- `GET /export/plants.csv` in the same `report.py` module (or a thin `export.py`).
+- Query: same as `/plants` route - all plants with at least one non-superseded observation, with `inv_count` and `obs_count`.
+- Columns: `genus, species, cultivar, common_name, family, inv_count, obs_count`.
+- Return as `StreamingResponse` with `Content-Type: text/csv` and `Content-Disposition: attachment; filename="plants-<YYYY-MM-DD>.csv"`. Use stdlib `csv` - no new deps.
+- Link from the `/plants` page ("Download CSV") and from `/report`.
+- **Acceptance:** downloading the CSV from a populated database produces a valid CSV; row count matches the `/plants` page; filename includes today's date.
 
 ## garden-inventory: Phase 2 (cont.) and later tasks
 

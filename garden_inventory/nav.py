@@ -9,6 +9,7 @@ DB.
 from __future__ import annotations
 
 import datetime
+import json
 import sqlite3
 from pathlib import Path
 
@@ -124,20 +125,24 @@ def nav_strip_frames(conn: sqlite3.Connection, cache_root: Path) -> list[str]:
         if plant not in per_plant or is_chosen:
             per_plant[plant] = (r["run_id"], ts_ms)
 
-    by_run: dict[int, list[str]] = {}
-    for run_id, ts_ms in per_plant.values():
-        by_run.setdefault(run_id, []).append(f"/frames/{run_id}/{ts_ms}")
+    # Use the persisted shuffle order when present (written by shuffle_all_thumbnails),
+    # so the strip changes visibly after a shuffle rather than always showing
+    # the same plants in run_id DESC order.
+    order_row = conn.execute(
+        "SELECT value FROM app_settings WHERE key = 'nav_strip_plant_order'"
+    ).fetchone()
+    if order_row and order_row["value"]:
+        saved_order: list[int] = json.loads(order_row["value"])
+        ordered_items = [(pid, per_plant[pid]) for pid in saved_order if pid in per_plant]
+        # Any plants not in the saved order (added after last shuffle) go at the end.
+        saved_set = set(saved_order)
+        ordered_items += [(pid, ref) for pid, ref in per_plant.items() if pid not in saved_set]
+    else:
+        ordered_items = list(per_plant.items())
 
-    # Round-robin across runs so the strip is not all one video.
     urls: list[str] = []
-    run_lists = list(by_run.values())
-    i = 0
-    while run_lists and len(urls) < _STRIP_FRAMES:
-        bucket = run_lists[i % len(run_lists)]
-        if bucket:
-            urls.append(bucket.pop(0))
-        else:
-            run_lists.remove(bucket)
-            continue
-        i += 1
+    for pid, (run_id, ts_ms) in ordered_items:
+        if len(urls) >= _STRIP_FRAMES:
+            break
+        urls.append(f"/frames/{run_id}/{ts_ms}")
     return urls

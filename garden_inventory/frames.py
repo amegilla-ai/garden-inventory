@@ -18,6 +18,7 @@ and zones do not own observations directly. Zones use only steps 2-3.
 
 from __future__ import annotations
 
+import json
 import random
 
 # A live observation that has a usable frame timestamp.
@@ -166,8 +167,19 @@ def shuffle_zone_thumbnail(conn, location_id: int) -> bool:
 
 
 def shuffle_all_thumbnails(conn) -> None:
-    """Reshuffle every plant's and zone's thumbnail in one pass."""
-    for r in conn.execute("SELECT id FROM plants").fetchall():
-        shuffle_plant_thumbnail(conn, r["id"])
+    """Reshuffle every plant's and zone's thumbnail and randomise the nav strip order."""
+    plant_ids = [r["id"] for r in conn.execute("SELECT id FROM plants").fetchall()]
+    for pid in plant_ids:
+        shuffle_plant_thumbnail(conn, pid)
     for r in conn.execute("SELECT id FROM locations").fetchall():
         shuffle_zone_thumbnail(conn, r["id"])
+    # Persist a new random plant order so the nav strip changes on shuffle.
+    random.shuffle(plant_ids)
+    now = __import__("datetime").datetime.now().isoformat(timespec="seconds")
+    conn.execute(
+        "INSERT INTO app_settings(key, value, updated_at) VALUES (?, ?, ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value, "
+        "updated_at = excluded.updated_at",
+        ("nav_strip_plant_order", json.dumps(plant_ids), now),
+    )
+    conn.commit()

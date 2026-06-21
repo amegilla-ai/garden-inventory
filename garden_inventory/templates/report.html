@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+{% block title %}Collection report - garden-inventory{% endblock %}
+{% block content %}
+<style>
+@media print {
+  .topnav, .ingest-banner, .quota-banner, .breadcrumb,
+  .report-actions, footer { display: none !important; }
+  body { font-size: 11pt; }
+  h1, h2, h3 { page-break-after: avoid; }
+  table { page-break-inside: avoid; }
+  .order-grid { page-break-inside: avoid; }
+  a { color: inherit; text-decoration: none; }
+}
+</style>
+
+<div class="report-actions">
+  <button onclick="window.print()">Print / Save as PDF</button>
+  <a href="/export/plants.csv" class="button-link">Download plants CSV</a>
+</div>
+
+<h1>Collection report</h1>
+<p class="muted">{{ report_date.strftime('%d %B %Y') }}</p>
+
+{# ---------- Count tiles ---------- #}
+<section class="tax-section">
+  <h2>Collection</h2>
+  <div class="stat-grid">
+    <span class="stat">
+      <span class="stat-num">{{ div.families }}</span>
+      <span class="stat-label"># Families</span>
+    </span>
+    <span class="stat">
+      <span class="stat-num">{{ total_genera }}</span>
+      <span class="stat-label"># Genera</span>
+    </span>
+    <span class="stat">
+      <span class="stat-num">{{ total_species }}</span>
+      <span class="stat-label"># Species</span>
+    </span>
+    {% if total_cultivars %}
+    <span class="stat">
+      <span class="stat-num">{{ total_cultivars }}</span>
+      <span class="stat-label"># Cultivars</span>
+    </span>
+    {% endif %}
+    <span class="stat stat-key">
+      <span class="stat-num">{{ total_plants }}</span>
+      <span class="stat-label"># Plants</span>
+    </span>
+    <span class="stat stat-key">
+      <span class="stat-num">{{ total_zones }}</span>
+      <span class="stat-label"># Zones</span>
+    </span>
+  </div>
+
+  <h3>Diversity benchmarks</h3>
+  <div class="stat-grid">
+    {% for b in score.benchmarks %}
+    {% set tint = 'stat-pass' if b.met is true else 'stat-fail' if b.met is false else '' %}
+    <span class="stat {{ tint }}">
+      <span class="stat-num">{{ b.value }}</span>
+      <span class="stat-label">{{ b.label }}</span>
+    </span>
+    {% endfor %}
+    <span class="stat">
+      <span class="stat-num">{{ div.regions }}/9</span>
+      <span class="stat-label">Regions</span>
+    </span>
+  </div>
+</section>
+
+{# ---------- Taxonomic breakdown ---------- #}
+<section class="tax-section">
+  <h2>Taxonomic breakdown</h2>
+
+  {% if deep_genera %}
+  <h3>Deepest genera <span class="muted">({{ deep_genera|length }})</span></h3>
+  <table class="plants">
+    <thead>
+      <tr><th>Genus</th><th>Species held</th><th>Species</th></tr>
+    </thead>
+    <tbody>
+      {% for g in deep_genera %}
+      <tr>
+        <td><em>{{ g.label }}</em></td>
+        <td>{{ g.species|length }}</td>
+        <td class="muted"><em>{{ g.label }}</em> {{ g.species|join(', ') }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+
+  <h3>Family coverage <span class="muted">({{ n_families_held }} families, {{ held_orders|length }} orders)</span></h3>
+  <div class="order-grid">
+    {% for o in held_orders %}
+    <div class="order-card">
+      <h4>{{ o.name }}
+        <span class="muted">{{ o.n_held_families }}/{{ o.families|length }}</span>
+      </h4>
+      <div class="order-clade muted">{{ o.clade }}</div>
+      <div class="fam-cells">
+        {% for f in o.families %}
+        {% if f.count %}
+        <span class="fam-cell" style="--heat: {{ f.pct }}%;"
+              title="{{ f.label }} - {{ f.count }} plant{{ '' if f.count == 1 else 's' }}">
+          {{ f.label }} <b>{{ f.count }}</b>
+        </span>
+        {% else %}
+        <span class="fam-cell is-absent" title="{{ f.label }} - not held">
+          {{ f.label }}
+        </span>
+        {% endif %}
+        {% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+
+  {% if gap_orders %}
+  <h3 class="gap-head">Orders not represented</h3>
+  <div class="gap-orders">
+    {% for o in gap_orders %}
+    <span class="gap-order" title="{{ o.clade }} - e.g. {{ o.families|map(attribute='label')|join(', ') }}">{{ o.name }}</span>
+    {% endfor %}
+  </div>
+  {% endif %}
+</section>
+
+{# ---------- Threatened taxa ---------- #}
+<section class="tax-section">
+  <h2>Threatened taxa <span class="muted">({{ threatened|length }})</span></h2>
+  {% if not threatened %}
+  <p class="muted">No plants in the collection have a threatened IUCN status.</p>
+  {% else %}
+  <table class="plants plants-with-thumbs">
+    <thead>
+      <tr><th class="thumb-col" aria-label="Photo"></th>
+          <th>Plant</th><th>Common name</th><th>IUCN status</th></tr>
+    </thead>
+    <tbody>
+      {% for p in threatened %}
+      <tr>
+        <td class="thumb-col">
+          <span class="plant-thumb">
+            {% if p.frame_ref %}
+            <img src="{{ p.frame_ref }}" alt="{{ p.display_name }}">
+            {% else %}
+            <span class="plant-thumb-none" aria-hidden="true">&#127807;</span>
+            {% endif %}
+          </span>
+        </td>
+        <td class="sci-name">{{ p.display_name }}</td>
+        <td class="muted">{{ p.common_name or '-' }}</td>
+        <td>
+          <span class="iucn iucn-{{ p.category|lower }}">{{ p.category }}</span>
+          {{ p.category_label }}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</section>
+
+{% endblock %}
