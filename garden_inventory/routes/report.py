@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse, StreamingResponse
 from garden_inventory import biodiversity
 from garden_inventory.config import get_settings
 from garden_inventory.db import connect
-from garden_inventory.frames import plant_frame_refs
+from garden_inventory.frames import plant_frame_refs, zone_frame_refs
 from garden_inventory.models import Plant
 from garden_inventory.routes.dashboard import _inventory_rows
 from garden_inventory.routes.diversity import _order_coverage
@@ -38,6 +38,7 @@ def report(request: Request) -> HTMLResponse:
         rows = _inventory_rows(conn, visible_only=False, min_conf=0.0)
         garden_area_sqm = get_garden_area_sqm(conn)
         frame_refs = plant_frame_refs(conn)
+        zone_frames = zone_frame_refs(conn)
 
         # Threatened taxa (same query as scorecard/threatened)
         severity = {c: i for i, c in enumerate(reversed(_THREATENED))}
@@ -60,6 +61,19 @@ def report(request: Request) -> HTMLResponse:
     total_plants = sum((r["count"] or 1) for r in kept)
     total_cultivars = len({r["display_name"] for r in kept if r["cultivar"]})
     total_zones = len({r["location_id"] for r in kept})
+
+    # Zone summary table
+    zones: dict[int, dict] = {}
+    for row in rows:
+        zone = zones.setdefault(
+            row["location_id"],
+            {"id": row["location_id"], "name": row["location_name"], "rows": []},
+        )
+        zone["rows"].append(row)
+    for zone in zones.values():
+        zone["counts"] = biodiversity.zone_counts(zone["rows"], 0.0)
+        zone["frame_ref"] = zone_frames.get(zone["id"])
+    zone_list = sorted(zones.values(), key=lambda x: x["name"])
 
     # Taxonomic breakdown (same logic as diversity_taxonomy)
     families: dict[str, set[int]] = {}
@@ -114,6 +128,7 @@ def report(request: Request) -> HTMLResponse:
         total_plants=total_plants,
         total_cultivars=total_cultivars,
         total_zones=total_zones,
+        zones=zone_list,
         held_orders=held_orders,
         gap_orders=gap_orders,
         n_families_held=len(family_counts),

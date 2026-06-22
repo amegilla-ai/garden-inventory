@@ -69,6 +69,43 @@
   </div>
 </section>
 
+{# ---------- Zones ---------- #}
+<section class="tax-section">
+  <h2>Zones</h2>
+  <div class="zones-wrap">
+    <table class="zones zones-with-thumbs">
+      <thead>
+        <tr>
+          <th class="thumb-col" aria-label="Photo"></th>
+          <th>Zone</th><th>Families</th><th>Genera</th>
+          <th>Species</th><th>Cultivars</th><th>Plants</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for zone in zones %}
+        <tr>
+          <td class="thumb-col">
+            <span class="plant-thumb">
+              {% if zone.frame_ref %}
+              <img src="{{ zone.frame_ref }}" alt="{{ zone.name }}">
+              {% else %}
+              <span class="plant-thumb-none" aria-hidden="true">&#127807;</span>
+              {% endif %}
+            </span>
+          </td>
+          <td>{{ zone.name }}</td>
+          <td>{{ zone.counts.families }}</td>
+          <td>{{ zone.counts.genera }}</td>
+          <td>{{ zone.counts.species }}</td>
+          <td>{{ zone.counts.cultivars }}</td>
+          <td class="plants-cell">{{ zone.counts.plants }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
 {# ---------- Taxonomic breakdown ---------- #}
 <section class="tax-section">
   <h2>Taxonomic breakdown</h2>
