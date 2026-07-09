@@ -4,7 +4,7 @@
 > decision history lives in `specs/journal.md`, the task list in
 > `specs/tasks.md`.
 
-Last updated: 2026-06-04.
+Last updated: 2026-07-09.
 
 ---
 
@@ -62,7 +62,15 @@ daemon-thread worker, the CLI, the FastAPI server.
 - `/scorecard` - the collection scored against institutional benchmarks;
   `/scorecard/threatened` lists the threatened plants with thumbnails
 - `/plants` - the sortable master plant table with a photo thumbnail
-  column; `/plants/{id}` plant detail with a photo gallery
+  column and a genus filter; `/plants/{id}` plant detail with a photo
+  gallery
+- `/report` - printable collection report (REQ-045 / T-46): count tiles +
+  diversity metrics, taxonomic breakdown, and the threatened-taxa list,
+  dated at the top, with a `@media print` block that hides nav and editor
+  chrome
+- `/export/plants.csv` - downloadable CSV, one row per plant (genus,
+  species, cultivar, common name, family, inventory count, observation
+  count); stdlib `csv`, no new deps (REQ-062)
 - `/locations`, `/locations/{id}` (zone page with thumbnails, rename,
   "walk this zone"), `/locations/{id}/walk` - the zone walkthrough; walk
   cards carry a `return_to` so editing an observation lands you back on
@@ -99,7 +107,7 @@ draw + crop before PlantNet (T-62), Settings page for `garden_area_sqm`
 and `plantnet_api_key` (T-63), species-density row on the scorecard
 (T-64).
 
-293 tests pass; the repo is ruff-clean. `main` is on
+323 test functions; the repo is ruff-clean. `main` is on
 `github.com/amegilla-ai/garden-inventory`. Licensed PolyForm Noncommercial
 1.0.0 (source-available - see `LICENSE.md`).
 
@@ -111,134 +119,58 @@ and `plantnet_api_key` (T-63), species-density row on the scorecard
 
 ## What is next
 
-**Session 2026-06-04 (diversity work, committed):**
+**Recently committed (through 2026-07-09, branch `ui-review-and-cleanup`):**
 
-- **REQ-062 / T-79 - Monotypic-genera view.** New `genus_species_count` on
-  `plants` (migration 0010), sourced from POWO; `/diversity/monotypic` lists
-  the held plants whose genus is monotypic worldwide. Live DB backfilled
-  (one-off, no re-ingest). Data fixes along the way: genus misspellings
-  (Lagarostrobos, Sinningia, Sarracenia), deleted a junk `Testus plantus`
-  record, fixed the `Poaeceae`->`Poaceae` family typo.
-- **REQ-063 / T-80 - Taxonomy breakdown** (`/diversity/taxonomy`): deepest
-  genera (2+ species held), monotypic genera, and a family-coverage grid
-  grouped by APG IV order (bundled `garden_inventory/data/apg_orders.json`)
-  showing held families shaded by count and the orders held nothing in as
-  gaps. Held family cells link to `/plants?family=NAME` (new filter on the
-  plant list). Dashboard Monotypic tile replaced with a Taxonomy nav tile.
-- **REQ-042 - Taxa-to-plant ratio removed** from the scorecard (the metric was
-  not adding signal); scored benchmarks now families / pure species /
-  threatened + informational density.
+- **Report + CSV export** (commits `0159d9e`, `f202b4b`). `GET /report`
+  (REQ-045 / T-46) - printable page combining count tiles + diversity
+  metrics, taxonomic breakdown, and the threatened-taxa list, dated, with
+  a print stylesheet that hides nav and editor chrome. `GET
+  /export/plants.csv` (REQ-062) - one row per plant, stdlib `csv`, no new
+  deps. Nav link added; image-shuffle fix and a genus filter on `/plants`
+  rode along.
+- **Diversity work** (commit `2e746fc`, session 2026-06-04). Monotypic-
+  genera view (`/diversity/monotypic`, `genus_species_count` from POWO,
+  migration 0010, live DB backfilled), taxonomy breakdown
+  (`/diversity/taxonomy` - deepest genera, monotypic genera, APG IV
+  family-coverage grid from bundled `apg_orders.json`, held cells link to
+  `/plants?family=NAME`), and taxa-to-plant ratio removed from the
+  scorecard. Data fixes: genus misspellings, deleted junk `Testus plantus`
+  record, `Poaeceae`->`Poaceae` family typo.
+- **Settings, manual-add bbox, species density, user photos** (T-61..64,
+  REQ-049..052). Settings page (`app_settings` table, `garden_area_sqm`
+  and `plantnet_api_key` moved out of `.env`), manual-add draw-a-box
+  before PlantNet, species-per-m² scorecard row, user photos pinnable as
+  the plant snapshot, shared `image_resize` helper.
 
-Note: `.gitignore` `data/` was anchored to `/data/` this session so the new
-`garden_inventory/data/` package dir is committed (was being silently
-ignored).
+**Working tree:** only untracked `scripts/make_highlight_video.py` is
+uncommitted. Branch `ui-review-and-cleanup` has not been merged to `main`.
 
-**Pick up here.** Branch `ui-review-and-cleanup` is still the working branch.
-One commit (`67cfddc` - T-61 user photos on observations) was made today;
-T-62/63/64 work that landed after that commit is **uncommitted** in the
-working tree at session end. Restart point tomorrow: review the dirty
-tree (`git status`, `git diff`), decide whether to commit T-62/63/64 as
-one batch or split, then move to whichever is next on the agenda.
+**What is next**
 
-**Uncommitted-tree summary (at end of session 2026-05-20):**
+User-requested future actions (2026-07-09):
 
-```
-new files:
-  garden_inventory/image_resize.py
-  garden_inventory/routes/settings.py
-  garden_inventory/settings_store.py
-  garden_inventory/templates/manual_add_bbox.html
-  garden_inventory/templates/settings.html
-  migrations/0009_app_settings.sql
+- **Reduce PDF size for reports.** The `/report` page prints to a large
+  PDF; shrink it (image resizing / compression in the print path, or a
+  print-specific image variant). Not yet specced.
+- **Visual map for selected zones.** A spatial layout view of chosen zones
+  (rather than the current table/thumbnail listing). Needs a design pass -
+  no location coordinates exist today, and GPS / location services are
+  explicitly out of scope (see journal), so this is a hand-placed or
+  schematic map, not geo. Spec + design decision needed before code.
 
-modified:
-  .env.example                 (env vars deprecated)
-  CLAUDE.md                    (note about shared specs)
-  STATUS.md                    (this file)
-  docs/glossary.md             (Anthropogenic Density -> Species density)
-  garden_inventory/biodiversity.py  (T-64 density row)
-  garden_inventory/config.py        (removed env-var fields)
-  garden_inventory/routes/dashboard.py, scorecard.py  (read from settings_store)
-  garden_inventory/routes/manual_add.py  (T-62 bbox flow, T-63 key lookup, resize)
-  garden_inventory/routes/observation_photos.py  (uses shared image_resize)
-  garden_inventory/routes/review.py  (T-63 key lookup, redraw 404 fix)
-  garden_inventory/server.py  (routers + bootstrap_from_env)
-  garden_inventory/stages/orchestrator.py  (PlantNet key from app_settings)
-  garden_inventory/static/style.css  (T-63 settings form, density tile size,
-                                       scorecard column removal)
-  garden_inventory/templates/base.html  (Settings nav link)
-  garden_inventory/templates/manual_add.html  (Draw-a-box-first button)
-  garden_inventory/templates/scorecard.html  (dropped World-class column)
-  specs/requirements.md, tasks.md, journal.md
-                  (REQ-050..052, T-62..64, plus REQ-053..061, T-65..78 spec)
-  tests/test_db.py, test_manual_add.py
-       (gitignored tree: also test_orchestrator.py, test_manual_add_bbox.py,
-        test_settings.py, test_observation_photos.py, test_biodiversity.py)
-```
+Deferred / open backlog:
 
-**Today's session (2026-05-20):**
-
-1. **Committed - T-61** user photos on observations (REQ-049). Upload a
-   photo to a mention's observation; pin one as the plant snapshot across
-   the app. Migration 0008, `garden_inventory/routes/observation_photos.py`,
-   shuffle picker reads pinned photo first. Commit `67cfddc`.
-2. **Uncommitted - T-62** manual-add bbox before PlantNet (REQ-050).
-   Optional "Draw a box first" step on `/manual-add` - the bbox lives in a
-   sidecar JSON alongside the staged photo, Identify crops to the bbox
-   before sending to PlantNet, the bbox persists onto a `placements` row
-   at finalise. Also fixed the redraw flow for manual-add observations
-   (`/observations/{id}/placement` now works when there's no source
-   video, by using the cached frame file directly).
-3. **Uncommitted - T-63** Settings page (REQ-051). New `app_settings` table
-   (migration 0009). `garden_area_sqm` and `plantnet_api_key` moved out of
-   `.env` entirely; the Settings page (`/settings`, link in top-nav) is
-   the only writer. One-shot bootstrap on app startup copies any legacy
-   env value into `app_settings` the first time after the migration runs.
-4. **Uncommitted - T-64** species density on the scorecard (REQ-052).
-   New "Species per m²" row, informational (`met = None`). Institutional
-   reference text on the row removed - the institutional comparison was
-   misleading because their figures divide all taxa by all grounds
-   (including paths/lawns), so a domestic ex-situ collection appears
-   denser by an artefact of the geometry. The World-class column on the
-   scorecard page was dropped accordingly. Number-tile font size shrunk
-   from 1.7rem to 1.3rem; tile labels switched from DM Mono to Inter
-   Semibold at 0.7rem for readability.
-5. **Shared resize helper** - factored `_resize_and_save` and
-   `_exif_captured_at` out of `routes/observation_photos.py` into
-   `garden_inventory/image_resize.py`. Manual-add upload now resizes too
-   (1600 px long edge, JPEG q85). Both routes use the same helper.
-6. **Spec only - REQ-053..061 / T-65..78: bonsai-collection.** A new
-   sibling app specced (no code). Individuals-first schema with a
-   spine + attribute bag; pots as independent entities with repot
-   history; log entries with parsed categories from
-   `bonsai_collection/log_categories.json`; multi-photo galleries with
-   one chosen reference; VLM identity matching against reference
-   photos; per-tree image-selection UI after a walk; manual tree add
-   and manual log entries (single + bulk) as first-class flows.
-   `pipeline/` becomes the shared substrate between the two apps;
-   per-domain prompts live in each package. See journal entry
-   2026-05-20 under `### bonsai-collection`.
-
-**Tomorrow's choices:**
-
-- **Commit the dirty tree** - T-62/63/64 plus the shared resize helper.
-  Probably one commit per task is cleanest; the resize refactor can ride
-  with T-63 or stand alone.
-- **Pick up the bonsai work** - T-65 (the pipeline neutrality audit) is
-  the natural first step; it's read-only and the deliverable is a short
-  journal note. T-66 (`bonsai_collection/` package scaffolding) follows.
-- **Or push on the deferred packaging work** - REQ-047 (multi-garden)
-  and REQ-048 (LLM-less viewer bundle) are still open. The Settings
-  page (T-63) was specced as the first piece of that puzzle; the
-  remaining tasks (multi-garden DB layout, viewer mode, PyInstaller
-  bundle) are not yet specced.
-
-The notable open items (older garden backlog):
-
+- **bonsai-collection** (REQ-053..061 / T-65..78) - specced, no code.
+  Natural first pickup is T-65 (pipeline neutrality audit, read-only,
+  deliverable is a short journal note), then T-66 (`bonsai_collection/`
+  scaffolding).
+- **Packaging** - REQ-047 (multi-garden, one DB file per garden) and
+  REQ-048 (LLM-less viewer bundle) still open; multi-garden DB layout,
+  viewer mode, and PyInstaller bundle not yet specced.
 - Editor: **T-26** edit segment boundaries, **T-23b** archive plants,
   **T-22d/e/g**.
 - **T-54** zone page lists the family names (small).
-- **T-45/46** scorecard recommendations + a publishable report card.
+- **T-45** scorecard recommendations (T-46 report card is now done).
 - **T-34** run history + delete.
 - Release prep: **T-38** fixtures, **T-40** CI, **T-41** resolver eval in CI.
 
