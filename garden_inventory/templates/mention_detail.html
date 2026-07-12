@@ -128,20 +128,24 @@
 
       <form method="post" action="/observations/{{ obs_id }}/edit"
             class="quick-edit-row">
-        {# Confidence and notes are kept but not in the quick edit - the common
-           change is the count. The hidden fields preserve the stored values. #}
+        {# Count and notes are edited here; the confidences and timestamp are
+           preserved as hidden fields (the common change is the count/notes). #}
         <input type="hidden" name="extraction_confidence"
                value="{% if observation.extraction_confidence is not none %}{{ observation.extraction_confidence }}{% endif %}">
         <input type="hidden" name="identification_confidence"
                value="{% if observation.identification_confidence is not none %}{{ observation.identification_confidence }}{% endif %}">
         <input type="hidden" name="timestamp_s"
                value="{% if observation.timestamp_s is not none %}{{ observation.timestamp_s }}{% endif %}">
-        <input type="hidden" name="notes" value="{{ observation.notes or '' }}">
         {{ return_field() }}
         <label for="count-input">Count</label>
         <input type="number" id="count-input" class="count-input"
                name="count" min="0" required value="{{ observation.count }}">
-        <button type="submit">Save count</button>
+        <label for="obs-notes-input" class="obs-notes-label">Notes for this
+          sighting</label>
+        <textarea id="obs-notes-input" name="notes" rows="3"
+                  class="obs-notes-input"
+                  placeholder="Where this one came from, its condition, anything specific to this sighting...">{{ observation.notes or '' }}</textarea>
+        <button type="submit">Save count &amp; notes</button>
       </form>
 
     {% set current_zone = (zone_options | selectattr('id', 'equalto', observation.location_id) | first) %}

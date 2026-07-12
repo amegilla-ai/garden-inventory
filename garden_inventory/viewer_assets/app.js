@@ -208,12 +208,23 @@ function renderPlant(id) {
   const zoneRows = (p.zones || []).map((z) =>
     `<div class="row"><span class="k">${esc(z.name)}</span><span class="v">${esc(z.count)}</span></div>`).join("");
 
+  // Notes: the plant note, then any per-sighting notes (with their zone).
+  // `esc` then turn newlines into <br> so typed line breaks survive.
+  const asText = (s) => esc(s).replace(/\n/g, "<br>");
+  let notes = "";
+  if (p.notes) notes += `<p class="note">${asText(p.notes)}</p>`;
+  (p.obs_notes || []).forEach((o) => {
+    const where = o.zone ? `<span class="note-where">${esc(o.zone)}</span>` : "";
+    notes += `<p class="note obs">${where}${asText(o.note)}</p>`;
+  });
+
   view.innerHTML = `
     <a class="back" href="#/plants">← Plants</a>
     ${img}
     <h2 class="title-name">${nameHTML(p)}</h2>
     ${p.common_name ? `<p class="title-common">${esc(p.common_name)}</p>` : ""}
     ${chips.length ? `<div class="chips">${chips.join("")}</div>` : ""}
+    ${notes ? `<h2 class="section">Notes</h2><div class="card notes-card">${notes}</div>` : ""}
     ${lin ? `<h2 class="section">Classification</h2><div class="card">${lin}</div>` : ""}
     ${regions ? `<h2 class="section">Native range</h2><div class="chips">${regions}</div>` : ""}
     ${zoneRows ? `<h2 class="section">Where it grows</h2><div class="card">${zoneRows}</div>` : ""}`;

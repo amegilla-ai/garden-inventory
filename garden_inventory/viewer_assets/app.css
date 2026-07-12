@@ -257,6 +257,13 @@ h2.section::after { content: ""; flex: 1; height: 1px; background: var(--hair); 
   background: var(--paper); border: 1px solid var(--hair); }
 .order .fam b { font-family: var(--mono); color: var(--moss); font-weight: 500; margin-left: 3px; }
 
+/* ---- Notes ---- */
+.notes-card { padding: 4px 15px 12px; }
+.note { margin: 12px 0 0; line-height: 1.5; }
+.note.obs { padding-left: 12px; border-left: 2px solid var(--fern); color: var(--muted); }
+.note-where { display: block; font-family: var(--mono); font-size: .62rem;
+  letter-spacing: .1em; text-transform: uppercase; color: var(--fern); margin-bottom: 2px; }
+
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; scroll-behavior: auto !important; }
 }

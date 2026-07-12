@@ -1064,7 +1064,8 @@ and the threatened-taxa list (`threatened_plants`). These were lifted out of the
 app produce identical report data from one source of truth. The exporter writes
 a `reports` block into `data.json`, and each plant gains `order` (derived from
 its family via the APG reference - there is no order column), `native_regions`,
-and a `monotypic` flag.
+a `monotypic` flag, its `notes` (the plant note), and `obs_notes` (per-sighting
+notes with their zone). The viewer shows notes read-only on the plant card.
 
 **Client.** Four tabs - Garden (a specimen-photo strip, count tiles, metrics,
 scorecard summary), Zones (each zone as a photo-banner card with its counts and

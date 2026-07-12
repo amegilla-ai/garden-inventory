@@ -221,6 +221,22 @@ On the mention page, **Mark unknown** when you cannot identify the plant and
 do not want it sitting in Review. It moves to the Unknown queue, where it
 waits until someone gives it a name.
 
+### Add notes to a plant or a sighting
+
+Two places to jot things down, for two kinds of note:
+
+- **About the plant** (its history, interesting facts, where the species is
+  from): open the plant page (`/plants/{id}`), expand **Edit identity &
+  notes**, and write in the Notes box. This note belongs to the plant and shows
+  at the top of its page.
+- **About one sighting** (where this particular plant came from, its condition
+  in that video, anything specific to that moment): open the observation from
+  its **evidence** link, and use the **Notes for this sighting** box next to the
+  count, then **Save count & notes**.
+
+Both kinds of note also travel into the offline phone viewer - the plant note
+and any per-sighting notes appear (read-only) on the plant's card there.
+
 ### Add a plant the pipeline missed
 
 From the **Add plant** nav link:

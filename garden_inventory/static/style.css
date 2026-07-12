@@ -1404,6 +1404,7 @@ section { margin-top: 1.5rem; }
 .quick-edit-row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.5rem;
   margin-top: 0.7rem;
 }
@@ -1411,6 +1412,16 @@ section { margin-top: 1.5rem; }
 .quick-edit-row input { font-size: 0.9rem; }
 .quick-edit-row button { font-size: 0.9rem; padding: 0.35rem 0.9rem; }
 .count-input { width: 4.5rem; }
+/* The observation-notes label + textarea each take a full row below the count,
+   so the flex row wraps them onto their own lines. */
+.obs-notes-label { flex-basis: 100%; margin-top: 0.35rem; }
+.obs-notes-input {
+  flex-basis: 100%;
+  font-size: 0.9rem;
+  font-family: inherit;
+  padding: 0.4rem 0.5rem;
+  resize: vertical;
+}
 .quick-edit .move-zone select { flex: 0 1 12rem; }
 .zone-hint { margin: 0.35rem 0 0; font-size: 0.85rem; }
 

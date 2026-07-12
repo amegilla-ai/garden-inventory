@@ -187,7 +187,15 @@ User-requested future actions (2026-07-09):
   no location coordinates exist today, and GPS / location services are
   explicitly out of scope (see journal), so this is a hand-placed or
   schematic map, not geo. Spec + design decision needed before code.
-- **Add Stories to each plant and observation as optional.** A plant story tells the history and interesting facts about the plant species or variety. An observation story can include where the plant came from or things related to it specifically.
+- ~~**Add Stories to each plant and observation as optional.**~~ Done
+  2026-07-12 as **notes on both plant and observation**. Decision: reuse the
+  existing `notes` fields rather than add a separate "story" column - both were
+  essentially unused (2 plants, 0 observations) and `plants.notes` already
+  prompts for history/provenance. The plant-notes edit and the observation
+  edit endpoint already existed; the only gap was the mention editor hiding
+  observation notes in a hidden field. Now `/mentions/{id}` has an editable
+  "Notes for this sighting" textarea, and the offline viewer shows the plant
+  note + per-sighting notes (with zone) read-only on the plant card.
 
 
 Deferred / open backlog:

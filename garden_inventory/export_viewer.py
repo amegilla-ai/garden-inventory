@@ -146,7 +146,7 @@ def _plant_list(conn) -> list[dict]:
     for r in conn.execute(
         """
         SELECT p.id, p.genus, p.species, p.cultivar, p.common_name, p.family,
-               p.iucn_category, p.native_regions, p.genus_species_count,
+               p.iucn_category, p.native_regions, p.genus_species_count, p.notes,
                (SELECT COUNT(*) FROM plant_observations o
                  WHERE o.plant_id = p.id AND o.status != 'superseded') AS obs_count
         FROM plants p
@@ -166,6 +166,20 @@ def _plant_list(conn) -> list[dict]:
             ).fetchall()
         ]
         native_regions = json.loads(r["native_regions"]) if r["native_regions"] else []
+        # Per-sighting notes across this plant's live observations, with the
+        # zone for context. Only observations that actually carry a note.
+        obs_notes = [
+            {"note": o["notes"], "zone": o["location_name"]}
+            for o in conn.execute(
+                "SELECT o.notes, l.name AS location_name "
+                "FROM plant_observations o "
+                "LEFT JOIN locations l ON l.id = o.location_id "
+                "WHERE o.plant_id = ? AND o.status != 'superseded' "
+                "AND o.notes IS NOT NULL AND o.notes != '' "
+                "ORDER BY o.created_at, o.id",
+                (r["id"],),
+            ).fetchall()
+        ]
         plants.append({
             "id": r["id"],
             "display_name": plant.display_name,
@@ -177,6 +191,8 @@ def _plant_list(conn) -> list[dict]:
             "native_regions": native_regions,
             "monotypic": r["genus_species_count"] == 1,
             "iucn_category": r["iucn_category"],
+            "notes": r["notes"] or None,
+            "obs_notes": obs_notes,
             "zones": zones,
         })
     plants.sort(key=lambda p: p["display_name"].lower())
