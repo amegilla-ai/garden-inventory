@@ -1,13 +1,19 @@
 {
-  "_note": "APG IV order -> family reference for the taxonomic-coverage grid (REQ-063). Orders are listed in approximate phylogenetic sequence (gymnosperms and ferns first, then APG IV angiosperm orders). For each order, `families` lists the families relevant here. Orders the collection holds carry their full set of families; orders included only to show gaps may list just their largest families. This is curated reference data, not exhaustive - APG IV recognises ~416 angiosperm families.",
+  "_note": "APG IV order -> family reference for the taxonomic-coverage grid (REQ-063). Orders are listed in approximate phylogenetic sequence (gymnosperms, lycophytes and ferns first, then early-diverging and APG IV angiosperm orders). For each order, `families` lists the families relevant here. Orders the collection holds carry their full set of families; orders included only to show gaps may list just their largest families. This is curated reference data, not exhaustive - APG IV recognises ~416 angiosperm families.",
   "orders": [
     {"name": "Cycadales", "clade": "Gymnosperms", "families": ["Cycadaceae", "Zamiaceae"]},
     {"name": "Ginkgoales", "clade": "Gymnosperms", "families": ["Ginkgoaceae"]},
     {"name": "Pinales", "clade": "Gymnosperms", "families": ["Pinaceae", "Araucariaceae", "Podocarpaceae", "Cupressaceae", "Taxaceae", "Cephalotaxaceae", "Sciadopityaceae"]},
     {"name": "Gnetales", "clade": "Gymnosperms", "families": ["Gnetaceae", "Welwitschiaceae", "Ephedraceae"]},
 
-    {"name": "Polypodiales", "clade": "Ferns", "families": ["Aspleniaceae", "Athyriaceae", "Dryopteridaceae", "Polypodiaceae", "Pteridaceae", "Blechnaceae"]},
+    {"name": "Selaginellales", "clade": "Lycophytes", "families": ["Selaginellaceae"]},
+
+    {"name": "Polypodiales", "clade": "Ferns", "families": ["Aspleniaceae", "Athyriaceae", "Dryopteridaceae", "Nephrolepidaceae", "Polypodiaceae", "Pteridaceae", "Blechnaceae"]},
     {"name": "Cyatheales", "clade": "Ferns", "families": ["Dicksoniaceae", "Cyatheaceae"]},
+    {"name": "Salviniales", "clade": "Ferns", "families": ["Marsileaceae"]},
+
+    {"name": "Nymphaeales", "clade": "Early angiosperms", "families": ["Nymphaeaceae"]},
+    {"name": "Austrobaileyales", "clade": "Early angiosperms", "families": ["Schisandraceae"]},
 
     {"name": "Magnoliales", "clade": "Magnoliids", "families": ["Magnoliaceae", "Annonaceae", "Myristicaceae"]},
     {"name": "Laurales", "clade": "Magnoliids", "families": ["Lauraceae", "Calycanthaceae"]},
@@ -36,13 +42,13 @@
     {"name": "Malpighiales", "clade": "Rosids / Fabids", "families": ["Euphorbiaceae", "Salicaceae", "Violaceae", "Passifloraceae", "Hypericaceae"]},
     {"name": "Celastrales", "clade": "Rosids / Fabids", "families": ["Celastraceae"]},
 
-    {"name": "Geraniales", "clade": "Rosids / Malvids", "families": ["Geraniaceae"]},
+    {"name": "Geraniales", "clade": "Rosids / Malvids", "families": ["Geraniaceae", "Pelargoniaceae"]},
     {"name": "Myrtales", "clade": "Rosids / Malvids", "families": ["Myrtaceae", "Lythraceae", "Onagraceae", "Melastomataceae", "Combretaceae"]},
     {"name": "Sapindales", "clade": "Rosids / Malvids", "families": ["Sapindaceae", "Anacardiaceae", "Rutaceae", "Meliaceae", "Simaroubaceae"]},
     {"name": "Malvales", "clade": "Rosids / Malvids", "families": ["Malvaceae", "Thymelaeaceae", "Cistaceae"]},
     {"name": "Brassicales", "clade": "Rosids / Malvids", "families": ["Brassicaceae", "Tropaeolaceae", "Caricaceae", "Capparaceae"]},
 
-    {"name": "Caryophyllales", "clade": "Eudicots / Core", "families": ["Cactaceae", "Caryophyllaceae", "Aizoaceae", "Didiereaceae", "Nyctaginaceae", "Polygonaceae", "Amaranthaceae", "Droseraceae", "Nepenthaceae", "Portulacaceae"]},
+    {"name": "Caryophyllales", "clade": "Eudicots / Core", "families": ["Cactaceae", "Caryophyllaceae", "Aizoaceae", "Didiereaceae", "Nyctaginaceae", "Polygonaceae", "Amaranthaceae", "Plumbaginaceae", "Droseraceae", "Nepenthaceae", "Portulacaceae"]},
     {"name": "Cornales", "clade": "Asterids", "families": ["Cornaceae", "Nyssaceae", "Hydrangeaceae"]},
     {"name": "Ericales", "clade": "Asterids", "families": ["Ericaceae", "Primulaceae", "Theaceae", "Sarraceniaceae", "Balsaminaceae", "Ebenaceae", "Sapotaceae"]},
 

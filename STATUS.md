@@ -4,7 +4,7 @@
 > decision history lives in `specs/journal.md`, the task list in
 > `specs/tasks.md`.
 
-Last updated: 2026-07-09.
+Last updated: 2026-07-12.
 
 ---
 
@@ -96,6 +96,23 @@ daemon-thread worker, the CLI, the FastAPI server.
 - `/search` - find plants by name or note
 - A PlantNet daily-quota warning banner; an ingest-running banner
 
+**Offline phone viewer** (`garden export-viewer`, REQ-048 / T-81) - a
+static, installable PWA copy of the inventory for browsing on an Android
+phone with the Spark powered off. `garden export-viewer [--out PATH]
+[--name NAME]` writes a `viewer/` folder (default `output/viewer/`): an
+`index.html` + vanilla-JS app, `data.json` snapshot, self-hosted fonts, a
+service worker precaching everything, and per-plant + per-zone WebP images
+(320 px thumb / 640 px detail, ~20 MB on the live dataset). Four read-only
+tabs - Garden (specimen strip, tiles, metrics), Zones (photo-banner cards),
+Plants (search -> detail with full Order->Family->Genus->Species lineage,
+native-range chips, monotypic chip), and Reports (full scorecard,
+threatened taxa, deepest/monotypic genera, native regions, families by
+order). Herbarium-plate visual identity (Fraunces/Inter/DM Mono, light +
+dark). Pure read of the DB and image caches - never writes the DB or runs
+the pipeline. The report numbers come from a shared `reports.py` module the
+web routes also use, so they match the web app. Refresh is manual
+(re-export + reload on the phone).
+
 **Editor tools** - pick-candidate, redraw crop box (T-27a, save and
 re-run-PlantNet are separate steps), nudge a mention's frame (T-27c),
 mark still unknown (T-27b), re-attribute, bulk re-attribute, manual add
@@ -107,13 +124,14 @@ draw + crop before PlantNet (T-62), Settings page for `garden_area_sqm`
 and `plantnet_api_key` (T-63), species-density row on the scorecard
 (T-64).
 
-323 test functions; the repo is ruff-clean. `main` is on
+326 test functions; the repo is ruff-clean. `main` is on
 `github.com/amegilla-ai/garden-inventory`. Licensed PolyForm Noncommercial
 1.0.0 (source-available - see `LICENSE.md`).
 
-**Docs** - current as of 2026-05-19: `README.md`, `LICENSE.md`, `STATUS.md`,
+**Docs** - current as of 2026-07-12: `README.md`, `LICENSE.md`, `STATUS.md`,
 `docs/user-guide.md`, `docs/runbook.md`, `docs/glossary.md`, and
-`specs/design.md` refreshed against the built system.
+`specs/design.md` refreshed against the built system (the offline phone
+viewer is documented in all of them).
 
 ---
 
@@ -121,6 +139,17 @@ and `plantnet_api_key` (T-63), species-density row on the scorecard
 
 **Recently committed (through 2026-07-09, branch `ui-review-and-cleanup`):**
 
+- **Offline phone viewer** (REQ-048 / T-81, 2026-07-12, uncommitted in the
+  working tree). New `garden export-viewer` CLI + `garden_inventory/
+  export_viewer.py` build a static installable PWA under `output/viewer/`;
+  new `garden_inventory/viewer_assets/` (HTML/CSS/JS/manifest/sw + PWA
+  icons generated at export) and a shared `garden_inventory/reports.py`
+  (report computations lifted out of the diversity / scorecard / report
+  routes so the viewer and web app share one source of truth). Four
+  read-only tabs incl. a Reports tab mirroring the web reports; per-plant
+  order / native regions / monotypic flag. Photos re-encoded to WebP.
+  `pyproject.toml` package-data now ships `viewer_assets/` and
+  `static/fonts/`. See journal 2026-07-12.
 - **Report + CSV export** (commits `0159d9e`, `f202b4b`). `GET /report`
   (REQ-045 / T-46) - printable page combining count tiles + diversity
   metrics, taxonomic breakdown, and the threatened-taxa list, dated, with
@@ -142,8 +171,9 @@ and `plantnet_api_key` (T-63), species-density row on the scorecard
   before PlantNet, species-per-m² scorecard row, user photos pinnable as
   the plant snapshot, shared `image_resize` helper.
 
-**Working tree:** only untracked `scripts/make_highlight_video.py` is
-uncommitted. Branch `ui-review-and-cleanup` has not been merged to `main`.
+**Working tree:** the offline phone viewer (REQ-048 / T-81, listed above) is
+uncommitted, along with untracked `scripts/make_highlight_video.py`. Branch
+`ui-review-and-cleanup` has not been merged to `main`.
 
 **What is next**
 
@@ -157,6 +187,8 @@ User-requested future actions (2026-07-09):
   no location coordinates exist today, and GPS / location services are
   explicitly out of scope (see journal), so this is a hand-placed or
   schematic map, not geo. Spec + design decision needed before code.
+- **Add Stories to each plant and observation as optional.** A plant story tells the history and interesting facts about the plant species or variety. An observation story can include where the plant came from or things related to it specifically.
+
 
 Deferred / open backlog:
 
@@ -164,9 +196,9 @@ Deferred / open backlog:
   Natural first pickup is T-65 (pipeline neutrality audit, read-only,
   deliverable is a short journal note), then T-66 (`bonsai_collection/`
   scaffolding).
-- **Packaging** - REQ-047 (multi-garden, one DB file per garden) and
-  REQ-048 (LLM-less viewer bundle) still open; multi-garden DB layout,
-  viewer mode, and PyInstaller bundle not yet specced.
+- **Packaging** - REQ-047 (multi-garden, one DB file per garden) still open;
+  multi-garden DB layout and a PyInstaller bundle not yet specced. REQ-048
+  (the LLM-less viewer) is now built as the offline phone viewer (T-81).
 - Editor: **T-26** edit segment boundaries, **T-23b** archive plants,
   **T-22d/e/g**.
 - **T-54** zone page lists the family names (small).
@@ -242,6 +274,10 @@ inventory/
 │   │                 #   override (T-61)
 │   ├── image_resize.py  # shared photo-upload resize (T-61, T-62 / REQ-049,050)
 │   ├── settings_store.py # app_settings reader/writer (T-63 / REQ-051)
+│   ├── reports.py    # shared report computations - taxonomy / regions /
+│   │                 #   threatened (used by web routes + the viewer, T-81)
+│   ├── export_viewer.py # offline phone viewer builder (REQ-048 / T-81)
+│   ├── viewer_assets/   # the viewer's static HTML/CSS/JS/manifest/sw
 │   ├── templates/    # Jinja2
 │   └── static/       # style.css + self-hosted fonts/
 ├── bonsai_collection/ # PLANNED, NOT BUILT - sibling FastAPI app (REQ-053)
@@ -312,7 +348,8 @@ inventory/
 - Plant summary across locations (side-by-side comparison view)
 - Cross-run discourse memory (v1 is per-run only)
 - Tuned text-slot channel weights
-- Multiple gardens / export a garden + LLM-less viewer (REQ-047/048)
+- Multiple gardens (REQ-047). The LLM-less viewer (REQ-048) is built - the
+  offline phone viewer (T-81)
 - **bonsai-collection** sibling app (REQ-053..061 / T-65..78) - planned
   2026-05-20, no code yet. The natural next pickup if you want to start
   on it is T-65 (the pipeline neutrality audit) which is read-only.

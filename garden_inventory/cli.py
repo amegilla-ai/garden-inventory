@@ -119,6 +119,35 @@ def serve(host: str, port: int) -> None:
                 factory=True)
 
 
+@cli.command("export-viewer")
+@click.option("--out", "out", default="output/viewer",
+              help="Output folder for the viewer bundle.")
+@click.option("--name", default="Garden", help="Garden name shown in the viewer.")
+@click.option("--icon", "icon", default=None,
+              type=click.Path(exists=True, dir_okay=False),
+              help="Image (PNG/JPG) to use as the phone home-screen icon. "
+                   "Centre-cropped to a square. Defaults to a botanical glyph.")
+def export_viewer_cmd(out: str, name: str, icon: str | None) -> None:
+    """Export an offline phone viewer (REQ-048) - a static, installable PWA.
+
+    Pure read of the database and image caches; never writes the DB or runs the
+    pipeline. Open the folder on a phone, Add to Home Screen, browse offline.
+    """
+    from garden_inventory.export_viewer import export_viewer
+
+    try:
+        result = export_viewer(
+            Path(out), garden_name=name,
+            icon_source=Path(icon) if icon else None,
+        )
+    except FileNotFoundError as e:
+        raise click.ClickException(str(e)) from e
+    click.echo(
+        f"Viewer written to {result['out_dir']} "
+        f"({result['plants']} plants, {result['images']} with images)."
+    )
+
+
 @cli.command()
 def worker() -> None:
     """Run the background worker standalone (no web app)."""

@@ -33,6 +33,10 @@ The app is single-user and produces a browsable inventory database. By
 default everything except the taxonomy lookups runs on your own hardware; the
 model server can also be pointed at a hosted API (see Hardware below).
 
+You can also export the finished collection as an **offline phone viewer** - a
+self-contained web app you add to an Android home screen and browse with the
+server switched off (see "Offline phone viewer" below).
+
 ## Requirements
 
 - Python 3.12
@@ -151,6 +155,56 @@ garden ingest path/to/your-video.mp4 --mode add_or_update --yes
 Videos are large and personal - the `videos/` directory is gitignored and
 stays out of the repository.
 
+## Offline phone viewer
+
+Export the collection as a self-contained web app you can browse on an Android
+phone with the server switched off - useful for checking what is in the garden
+while standing in it.
+
+```bash
+garden export-viewer --name "My Garden"
+```
+
+This writes a `viewer/` folder (default `output/viewer/`; override with
+`--out`). It is a pure read of the database and the image caches - it never
+writes the database or runs the pipeline, so it is safe to run against a live
+collection. Run it from the project root (the default `DB_PATH` is relative);
+re-run it whenever you want to refresh the exported copy.
+
+The folder is an installable Progressive Web App: an `index.html` plus a small
+vanilla-JS app, a `data.json` snapshot, self-hosted fonts, a service worker
+that caches everything for offline use, and compressed WebP photos (one
+thumbnail and one detail image per plant, plus a photo per zone - about 20 MB
+on a ~300-plant collection). It has four read-only tabs - Garden (count tiles,
+diversity metrics, scorecard summary), Zones, Plants (searchable, with a full
+taxonomic lineage and native range per plant), and Reports (the scorecard,
+threatened taxa, deepest and monotypic genera, native regions, and families by
+order - the same figures as the web app).
+
+To get it onto a phone, serve the folder over your network and open it once in
+Chrome, then use the browser's **Add to Home screen**:
+
+```bash
+cd output/viewer && python3 -m http.server 8078 --bind 0.0.0.0
+```
+
+After that first load the app is cached on the phone and works with no network.
+Give it a moment on that first visit: the photos download in the background
+after the app appears, so leave it on Wi-Fi for a bit (or scroll through the
+plant list once) before going offline. Chrome offers a proper install only over
+HTTPS or localhost, so a plain `http://` LAN address may only make a bookmark;
+a Tailscale (or other HTTPS) URL gives the full install. Refreshing the data is
+manual - re-export and reload on the phone.
+
+The home-screen icon defaults to a botanical leaf glyph. To use your own
+picture (a photo of the garden, say), pass `--icon`:
+
+```bash
+garden export-viewer --name "My Garden" --icon path/to/photo.jpg
+```
+
+The image is centre-cropped to a square and written at both required sizes.
+
 ## Configuration
 
 All configuration is through environment variables, with sensible defaults.
@@ -208,7 +262,9 @@ covers the count semantics in full.
 
 - `pipeline/` - the resolver pipeline: parse, resolve, discourse, prompts, eval
 - `garden_inventory/` - the app: config, database, models, ingest stages, the
-  orchestrator and worker, and the FastAPI routes, templates, and static assets
+  orchestrator and worker, and the FastAPI routes, templates, and static assets;
+  also `reports.py` (shared report computations) and `export_viewer.py` +
+  `viewer_assets/` (the offline phone viewer)
 - `docs/` - user guide, runbook, glossary
 
 ## Documentation

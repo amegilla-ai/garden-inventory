@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1d3320">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="app.css">
+  <title>Garden</title>
+</head>
+<body>
+  <header class="topbar">
+    <div class="eyebrow">Living collection</div>
+    <h1 id="garden-title">Garden</h1>
+    <div class="generated" id="generated"></div>
+  </header>
+
+  <main id="view"><div class="loading">Loading...</div></main>
+
+  <nav class="tabbar">
+    <a href="#/garden" data-tab="garden" class="tab">Garden</a>
+    <a href="#/zones" data-tab="zones" class="tab">Zones</a>
+    <a href="#/plants" data-tab="plants" class="tab">Plants</a>
+    <a href="#/reports" data-tab="reports" class="tab">Reports</a>
+  </nav>
+
+  <script src="app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () =>
+        navigator.serviceWorker.register('sw.js').catch(() => {}));
+    }
+  </script>
+</body>
+</html>

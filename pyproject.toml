@@ -33,6 +33,9 @@ garden = "garden_inventory.cli:cli"
 [tool.setuptools]
 packages = ["garden_inventory", "garden_inventory.stages", "garden_inventory.routes", "pipeline", "pipeline.plantnet", "pipeline.transcribe", "pipeline.eval"]
 
+[tool.setuptools.package-data]
+garden_inventory = ["viewer_assets/*", "static/fonts/*.woff2"]
+
 [tool.ruff]
 target-version = "py312"
 line-length = 100

@@ -305,6 +305,41 @@ moving the observations and editing the survivor does the same job.
   to one family.
 - `/search` finds a plant by name or by a note you have added.
 
+### Take the collection with you on a phone
+
+You can export the collection as an offline app for your phone, so you can see
+what is in the garden while standing in it - with the server switched off.
+
+1. On the machine that runs the app, from the project root:
+   ```bash
+   garden export-viewer --name "My Garden"
+   ```
+   This writes a `viewer/` folder (by default `output/viewer/`). It only reads
+   your data - it never changes the inventory - so it is safe to run any time.
+   Run it again whenever you want the phone copy to catch up with edits.
+2. Serve the folder over your network:
+   ```bash
+   cd output/viewer && python3 -m http.server 8078 --bind 0.0.0.0
+   ```
+3. On the phone (on the same network, or over a VPN like Tailscale), open the
+   address in Chrome - for example `http://<server-address>:8078/`. Let it load.
+4. Use Chrome's **Add to Home screen**. From then on, open it from the
+   home-screen icon: it runs full-screen and works offline, because the whole
+   thing is cached on the phone after the first load.
+
+The viewer has four tabs. **Garden** shows the count tiles, diversity metrics,
+and scorecard summary. **Zones** lists each zone with a photo and its counts,
+tapping through to the zone's plants. **Plants** is a searchable list; a plant's
+detail card shows its photo, its full classification (order, family, genus,
+species), its native range, and which zones it is in. **Reports** carries the
+same analytical views as the web app - the scorecard, the threatened taxa, the
+deepest and monotypic genera, native regions, and the families-by-order
+coverage.
+
+To refresh the phone copy after editing the inventory, re-run
+`garden export-viewer` and reload the app on the phone. There is no automatic
+sync - the point of the viewer is that it keeps working when the server is off.
+
 ---
 
 ## What the app does not do

@@ -795,6 +795,18 @@ curate UI). All planned, none built.
 - Link from the `/plants` page ("Download CSV") and from `/report`.
 - **Acceptance:** downloading the CSV from a populated database produces a valid CSV; row count matches the `/plants` page; filename includes today's date.
 
+### T-81 - Offline phone viewer export [REQ-048] [ ] not built
+> Static export of the inventory as an installable offline PWA. Pure read of
+> `garden.db` / `data/frames/` / `data/uploads/` - never writes the DB, never
+> runs the pipeline, so the NO RE-INGEST rule does not gate it.
+- New `garden_inventory/export_viewer.py`: builds a `viewer/` folder from a DB connection.
+  - Data: reuse `routes/dashboard.py:_inventory_rows(conn, visible_only=False, min_conf=0)` for the collection rows; `biodiversity.metrics` / `biodiversity.scorecard` / `biodiversity.zone_counts` for the tiles, metrics, and per-zone counts; the `/plants` query for the plant list (live observations only, T-56). Serialise to `data.json` with top-level keys `collection`, `metrics`, `scorecard`, `zones`, `plants`, `generated_at`.
+  - Images: for each plant, resolve the snapshot via `frames.plant_frame_refs`, map the resulting `/frames/{run}/{ts_ms}` or `/observation-photos/{id}` URL back to a source file on disk, and re-encode with Pillow to `img/thumb/<plant_id>.webp` (320 px long edge) and `img/detail/<plant_id>.webp` (640 px). Skip plants with no resolvable source. WebP quality ~72 (thumb) / ~78 (detail).
+  - Static assets: `index.html`, `app.js`, `app.css`, `manifest.webmanifest`, `sw.js`, and PWA icons - shipped as package data under `garden_inventory/viewer_assets/`, copied into the output folder. `sw.js` precache list is generated to include `data.json` and every emitted image.
+- New CLI command `garden export-viewer [--out PATH]` (default `output/viewer/`) in `cli.py`.
+- Client app (vanilla JS, no framework, no CDN): three tabs - Garden (count tiles + the three metrics + scorecard summary), Zones (each zone with counts + its plants), Plants (searchable list -> detail card). Reads `data.json` once, renders client-side. Read-only: no forms, no POST.
+- **Acceptance:** running `export-viewer` against a seeded temp DB creates the folder with `index.html`, valid `data.json` carrying the expected keys, `manifest.webmanifest`, and `sw.js`; a plant with a resolvable frame gets both `img/thumb/<id>.webp` and `img/detail/<id>.webp`.
+
 ## garden-inventory: Phase 2 (cont.) and later tasks
 
 > The tasks below belong to the garden-inventory app. They are listed after
@@ -969,10 +981,7 @@ Captured here so they are not lost, but explicitly out of scope for v1:
 - **Multiple gardens / new property** (REQ-047) - support more than one garden. v1 assumes a single garden: one `db_path`, a global `garden_area_sqm`, no `garden` table, no garden id on any row. Two models, decision deferred to when the task is picked up:
   - *One DB file per garden* - each garden is its own `garden.db`; the app switches which file it opens, with a garden-management screen to create/pick one. Per-garden config (name, area) moves from env vars into a config table inside the DB. Fits the current architecture (one DB already is one garden, implicitly); pairs naturally with the export feature below.
   - *Multi-garden in one DB* - a `gardens` table, every `runs`/`locations`/`plants` row scoped by `garden_id`, a garden picker in the nav. Touches nearly every query and route. Large.
-- **Export a garden + viewer for LLM-less users** (REQ-048) - let someone with a populated garden share it with people who have no local LLM. Key fact: the web app's routes never call the LLM - browsing, dashboard, scorecard, editor, and review queues are pure DB reads/writes; only the ingest pipeline (and PlantNet re-ID) need the LLM. So a populated `garden.db` is fully browsable with no LLM. Two shapes, decision deferred:
-  - *Export DB + read-only app mode* - export bundles the populated `garden.db` + `data/frames/`; the recipient runs the same app in a no-ingest mode (browse / dashboard / scorecard work, upload and ingest disabled). Needs Python + the app, no LLM, no PlantNet. Reuses everything.
-  - *Static HTML export* - pre-render the whole inventory to standalone HTML; the recipient needs only a browser. More work; no live editing or review queues.
-  - Interlocks with REQ-047: in both, "a garden = a DB file", so the per-DB-per-garden model and export share the same unit.
+- **Offline phone viewer export** (REQ-048, T-81) - being built 2026-07-12. Decision resolved: the *static export* shape (an installable offline PWA folder), not the ship-the-DB-and-run-the-app shape, because the target is an Android phone with the Spark off. See T-81 for the build steps. Interlocks with REQ-047: one exported viewer = one garden's DB.
 
 ## UI tweaks backlog
 

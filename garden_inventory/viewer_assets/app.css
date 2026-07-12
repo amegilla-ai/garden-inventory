@@ -1,0 +1,262 @@
+/* Offline phone viewer (REQ-048). Herbarium-plate visual identity:
+   warm paper ground, foliage + bark accents, Fraunces display / Inter body /
+   DM Mono for data. Self-hosted fonts, dark + light themes. */
+
+/* Source files are style-swapped vs their names - see the exporter. */
+@font-face { font-family: "Fraunces"; src: url("fonts/fraunces-roman.woff2") format("woff2");
+  font-weight: 100 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "Inter"; src: url("fonts/inter-roman.woff2") format("woff2");
+  font-weight: 100 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "Inter"; src: url("fonts/inter-italic.woff2") format("woff2");
+  font-weight: 100 900; font-style: italic; font-display: swap; }
+@font-face { font-family: "DM Mono"; src: url("fonts/dmmono-roman.woff2") format("woff2");
+  font-weight: 400; font-style: normal; font-display: swap; }
+
+:root {
+  /* Light: warm herbarium paper, green-biased neutrals, bark + moss accents. */
+  --paper: #f2efe3;
+  --card: #fbf9f1;
+  --ink: #23291f;
+  --muted: #6a7361;
+  --hair: #ded9c6;
+  --moss: #3f6b3a;
+  --fern: #5a8a4a;
+  --bark: #8a6a44;
+  --rust: #a8482e;      /* semantic: threatened. Not the accent. */
+  --hero-ink: #f2efe3;
+  --tabbar-h: 58px;
+
+  --display: "Fraunces", Georgia, serif;
+  --body: "Inter", system-ui, sans-serif;
+  --mono: "DM Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #12160f;
+    --card: #1b2117;
+    --ink: #e9ecdf;
+    --muted: #98a48c;
+    --hair: #2b3324;
+    --moss: #7bb06e;
+    --fern: #96c884;
+    --bark: #c39a68;
+    --rust: #e0764f;
+    --hero-ink: #eef2e2;
+  }
+}
+:root[data-theme="light"] {
+  --paper: #f2efe3; --card: #fbf9f1; --ink: #23291f; --muted: #6a7361;
+  --hair: #ded9c6; --moss: #3f6b3a; --fern: #5a8a4a; --bark: #8a6a44;
+  --rust: #a8482e; --hero-ink: #f2efe3;
+}
+:root[data-theme="dark"] {
+  --paper: #12160f; --card: #1b2117; --ink: #e9ecdf; --muted: #98a48c;
+  --hair: #2b3324; --moss: #7bb06e; --fern: #96c884; --bark: #c39a68;
+  --rust: #e0764f; --hero-ink: #eef2e2;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--body);
+  font-size: 16px;
+  line-height: 1.5;
+  padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+  -webkit-text-size-adjust: 100%;
+}
+img { max-width: 100%; }
+
+/* ---- Masthead: a herbarium-label header, not a flat green bar ---- */
+.topbar {
+  position: sticky; top: 0; z-index: 10;
+  background:
+    linear-gradient(180deg, rgba(0,0,0,.10), rgba(0,0,0,.28)),
+    radial-gradient(120% 140% at 15% -20%, #2c4a2b 0%, #1d3320 55%, #14251a 100%);
+  color: var(--hero-ink);
+  padding: 16px 18px 18px;
+  padding-top: calc(14px + env(safe-area-inset-top));
+  border-bottom: 3px solid var(--bark);
+}
+.eyebrow {
+  font-family: var(--mono);
+  font-size: .66rem; letter-spacing: .22em; text-transform: uppercase;
+  opacity: .82; margin-bottom: 4px;
+}
+.topbar h1 {
+  font-family: var(--display);
+  font-weight: 560; font-size: 1.7rem; line-height: 1.05;
+  margin: 0; text-wrap: balance;
+  font-variation-settings: "opsz" 40, "SOFT" 30;
+}
+.generated { font-family: var(--mono); font-size: .68rem; opacity: .72; margin-top: 6px; }
+
+main { padding: 16px 14px 28px; max-width: 780px; margin: 0 auto; }
+.loading { color: var(--muted); padding: 48px 0; text-align: center; font-family: var(--mono); }
+
+/* ---- Tab bar ---- */
+.tabbar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+  height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
+  display: flex; background: var(--card);
+  border-top: 1px solid var(--hair);
+  box-shadow: 0 -6px 20px rgba(0,0,0,.06);
+}
+.tab {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 2px; text-decoration: none; color: var(--muted);
+  font-size: .72rem; font-weight: 600; letter-spacing: .02em;
+}
+.tab::before { content: ""; width: 6px; height: 6px; border-radius: 50%;
+  background: transparent; transition: background .15s; }
+.tab.active { color: var(--moss); }
+.tab.active::before { background: var(--moss); }
+.tab:focus-visible { outline: 2px solid var(--fern); outline-offset: -3px; }
+
+/* ---- Specimen strip (home hero) ---- */
+.strip {
+  display: grid; grid-auto-flow: column; grid-auto-columns: 30%;
+  gap: 8px; overflow-x: auto; margin: 0 -14px 20px; padding: 0 14px 2px;
+  scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.strip::-webkit-scrollbar { display: none; }
+.strip a { scroll-snap-align: start; border-radius: 12px; overflow: hidden;
+  aspect-ratio: 3/4; background: var(--hair); position: relative; display: block; }
+.strip img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.strip .cap {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  font-family: var(--display); font-style: italic; font-size: .74rem;
+  color: #fff; padding: 14px 8px 6px; line-height: 1.15;
+  background: linear-gradient(180deg, transparent, rgba(0,0,0,.72));
+}
+
+/* ---- Count tiles ---- */
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; }
+.tile {
+  background: var(--card); border: 1px solid var(--hair); border-radius: 12px;
+  padding: 13px 8px; text-align: center;
+}
+.tile .n {
+  font-family: var(--display); font-weight: 580; font-size: 1.75rem; line-height: 1;
+  color: var(--moss); font-variant-numeric: tabular-nums;
+}
+.tile.wide .n { color: var(--bark); }
+.tile .l {
+  font-family: var(--mono); font-size: .6rem; color: var(--muted);
+  text-transform: uppercase; letter-spacing: .12em; margin-top: 6px;
+}
+
+/* ---- Section headings ---- */
+h2.section {
+  font-family: var(--mono); font-size: .68rem; text-transform: uppercase;
+  letter-spacing: .18em; color: var(--muted); margin: 26px 0 10px;
+  display: flex; align-items: center; gap: 10px;
+}
+h2.section::after { content: ""; flex: 1; height: 1px; background: var(--hair); }
+
+/* ---- Metric / scorecard rows ---- */
+.card { background: var(--card); border: 1px solid var(--hair); border-radius: 12px; padding: 2px 15px; }
+.row { display: flex; justify-content: space-between; align-items: baseline;
+  padding: 12px 0; border-bottom: 1px solid var(--hair); gap: 12px; }
+.row:last-child { border-bottom: 0; }
+.row .k { color: var(--muted); }
+.row .v { font-family: var(--mono); font-weight: 500; text-align: right;
+  font-variant-numeric: tabular-nums; }
+.row .v.met { color: var(--moss); }
+.row .v.below { color: var(--rust); }
+
+/* ---- Lists (zones / plants) ---- */
+.list { display: flex; flex-direction: column; gap: 10px; }
+.item {
+  display: flex; gap: 13px; align-items: center; text-decoration: none; color: inherit;
+  background: var(--card); border: 1px solid var(--hair); border-radius: 12px;
+  padding: 10px; transition: border-color .12s, transform .12s;
+}
+.item:active { transform: scale(.99); }
+.item:focus-visible { outline: 2px solid var(--fern); outline-offset: 1px; }
+.item .thumb, .item .ph {
+  width: 66px; height: 66px; border-radius: 10px; object-fit: cover;
+  flex: 0 0 66px; background: var(--hair); }
+.ph { display: flex; align-items: center; justify-content: center; color: var(--fern); }
+.ph svg { width: 30px; height: 30px; }
+.item .body { min-width: 0; flex: 1; }
+.item .name { font-weight: 600; line-height: 1.2; }
+.item .name i { font-style: italic; }
+.item .sub { font-size: .82rem; color: var(--muted); margin-top: 2px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item .sub .mono { font-family: var(--mono); }
+
+/* Zone cards: a wider photo banner. */
+.zone-card { display: block; text-decoration: none; color: inherit;
+  background: var(--card); border: 1px solid var(--hair); border-radius: 14px;
+  overflow: hidden; }
+.zone-card:focus-visible { outline: 2px solid var(--fern); outline-offset: 1px; }
+.zone-banner { position: relative; aspect-ratio: 16/9; background: var(--hair); }
+.zone-banner img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.zone-banner .ph { width: 100%; height: 100%; border-radius: 0; }
+.zone-banner .label {
+  position: absolute; left: 0; right: 0; bottom: 0; color: #fff;
+  padding: 26px 14px 12px;
+  background: linear-gradient(180deg, transparent, rgba(0,0,0,.68)); }
+.zone-banner .label .zn { font-family: var(--display); font-size: 1.15rem; font-weight: 560; }
+.zone-meta { display: flex; gap: 16px; padding: 11px 14px; font-family: var(--mono);
+  font-size: .74rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.zone-meta b { color: var(--ink); font-weight: 500; }
+
+/* ---- Search ---- */
+.search {
+  width: 100%; padding: 12px 15px; font-size: 1rem; font-family: var(--body);
+  border-radius: 11px; border: 1px solid var(--hair); background: var(--card);
+  color: var(--ink); margin-bottom: 14px; }
+.search:focus-visible { outline: 2px solid var(--fern); outline-offset: 0; border-color: var(--fern); }
+.count-note { font-family: var(--mono); font-size: .68rem; color: var(--muted);
+  letter-spacing: .04em; margin: -6px 2px 12px; }
+
+/* ---- Plant detail ---- */
+.back { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 12px;
+  color: var(--moss); text-decoration: none; font-weight: 600; font-size: .9rem; }
+.back:focus-visible { outline: 2px solid var(--fern); outline-offset: 2px; }
+.detail-img { width: 100%; border-radius: 14px; margin-bottom: 14px;
+  aspect-ratio: 4/3; object-fit: cover; background: var(--hair);
+  border: 1px solid var(--hair); }
+.detail-ph { width: 100%; aspect-ratio: 4/3; border-radius: 14px; background: var(--card);
+  border: 1px dashed var(--hair);
+  display: flex; align-items: center; justify-content: center; margin-bottom: 14px; }
+.detail-ph svg { width: 64px; height: 64px; color: var(--fern); opacity: .6; }
+.title-name { font-family: var(--display); font-size: 1.55rem; font-weight: 560;
+  margin: 0 0 3px; line-height: 1.1; text-wrap: balance; }
+.title-name i { font-style: italic; }
+.title-common { color: var(--muted); margin: 0 0 12px; }
+.chips { display: flex; flex-wrap: wrap; gap: 7px; }
+.chip { display: inline-block; font-family: var(--mono); font-size: .68rem;
+  letter-spacing: .04em; padding: 4px 10px; border-radius: 999px;
+  background: var(--hair); color: var(--ink); }
+.chip.threat { background: var(--rust); color: #fff; }
+.empty { color: var(--muted); text-align: center; padding: 36px 0; font-family: var(--mono);
+  font-size: .84rem; }
+
+/* ---- Taxonomic detail + Reports ---- */
+.chip.mono { background: var(--bark); color: #fff; }
+.chip.region { background: transparent; border: 1px solid var(--hair); color: var(--muted); }
+.chip.threat.sm { padding: 1px 7px; font-size: .62rem; }
+.row .v.taxon { font-family: var(--body); font-weight: 500; }
+.row .v.taxon i { font-style: italic; }
+.row .k .target { display: block; font-family: var(--mono); font-size: .6rem;
+  letter-spacing: .06em; color: var(--muted); margin-top: 2px; }
+
+/* Families-by-order coverage grid */
+.orders { display: flex; flex-direction: column; gap: 10px; }
+.order { background: var(--card); border: 1px solid var(--hair); border-radius: 12px; padding: 11px 13px; }
+.order .on { font-family: var(--mono); font-size: .66rem; text-transform: uppercase;
+  letter-spacing: .1em; color: var(--muted); margin-bottom: 8px; }
+.order .fams { display: flex; flex-wrap: wrap; gap: 6px; }
+.order .fam { font-size: .78rem; padding: 3px 9px; border-radius: 8px;
+  background: var(--paper); border: 1px solid var(--hair); }
+.order .fam b { font-family: var(--mono); color: var(--moss); font-weight: 500; margin-left: 3px; }
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; scroll-behavior: auto !important; }
+}

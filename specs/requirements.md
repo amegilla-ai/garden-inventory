@@ -781,22 +781,29 @@ Single-user for now. Open-source release is a future goal, so no personally iden
 
 ---
 
-### REQ-048 - Export a garden and view it without an LLM (planned, not built)
+### REQ-048 - Export a garden as an offline phone viewer
 
-**As** a gardener who has populated an inventory
-**I want** to share the finished garden with someone who has no local LLM
-**So that** they can browse the collection without running the ingest pipeline
+**As** a gardener with a populated inventory
+**I want** a self-contained copy of the garden I can browse on my Android phone
+**So that** I can see what is in the garden while standing in it, with the Spark powered off or out of range
 
-**Status:** planned future feature, not built.
+**Status:** being built 2026-07-12 (T-81). The user runs it on an Android phone and wants the dashboard-level view - zones and the diversity/scorecard metrics - as much as the plant list.
 
-**Grounding fact:** the web app's routes never call the LLM. Browsing, the dashboard, the scorecard, the editor, and the review queues are pure DB reads/writes. Only the ingest pipeline (transcribe / parse / resolve) and PlantNet re-identification need the LLM. A populated `garden.db` is therefore fully browsable with no LLM and no PlantNet key.
+**Grounding fact:** the web app's routes never call the LLM. Browsing, the dashboard, the scorecard, and the review queues are pure DB reads. Only the ingest pipeline (transcribe / parse / resolve) and PlantNet re-identification need the LLM. A populated `garden.db` is therefore fully browsable with no LLM and no PlantNet key. The biodiversity metrics and scorecard are pure functions of the inventory rows (`biodiversity.metrics`, `biodiversity.scorecard`, `biodiversity.zone_counts`) - they can be computed once at export time and frozen into a data file.
 
-**Acceptance (intended).** Two candidate shapes, the choice deferred:
+**Decision (resolves the deferred choice):** the **static export** shape, not the "ship the DB + run the app in read-only mode" shape. The export is a folder of static files that opens in a phone browser as a Progressive Web App (PWA) - no Python, no server, no LLM on the phone. This was chosen over the app-mode shape because the target is a phone with the Spark off; a static bundle plus a service worker is fully offline, whereas the app-mode shape needs the recipient to run Python and keep the Spark reachable. It also satisfies "read-only" by construction: static files have no write path back to the garden.
 
-- **Export the DB + a read-only app mode** - export bundles the populated `garden.db` and `data/frames/` into a downloadable artefact. The recipient runs the same app in a no-ingest mode: dashboard, scorecard, browse, and review queues work; upload and ingest are disabled. Needs Python and the app, no LLM, no PlantNet. Reuses the whole existing app.
-- **Static HTML export** - pre-render the inventory to standalone HTML files; the recipient needs only a browser. More build work; no live editing or review queues.
+**Acceptance.**
+- A CLI command `garden export-viewer [--out PATH]` writes a self-contained `viewer/` folder (default `output/viewer/`). The command is a pure read of `garden.db`, `data/frames/`, and `data/uploads/` - it never writes to the database or runs the pipeline, so the NO RE-INGEST rule does not apply to it.
+- The folder is an installable offline PWA: `index.html` + a self-hosted vanilla-JS app (no framework, no external CDN - everything self-hosted, matching the self-hosted-fonts convention), a `manifest.webmanifest` with icons so Android offers "Add to Home Screen", and a `sw.js` service worker. The service worker caches the app shell, `data.json`, and fonts **atomically** (they must all succeed for the app to work), and caches the images **individually and best-effort** - both up front and as they are viewed - so an interrupted first load or one failed image request does not discard the whole cache. Once the background image download finishes (or the user has scrolled through the list), the viewer works with no network. The home-screen icon defaults to a generated botanical glyph; a `--icon PATH` supplies a custom image, centre-cropped to a square.
+- **Data** is a single `data.json` snapshot computed at export time, holding: the collection count tiles (genera / species / cultivars / plants / zones), the three curatorial diversity metrics (`biodiversity.metrics`), the scorecard summary figures (`biodiversity.scorecard`), every zone with its per-zone counts (`biodiversity.zone_counts`) and its plant list, every live plant with taxonomy, family, **order** (derived from family via the APG IV reference), **native regions**, a **monotypic-genus flag**, IUCN category, per-zone counts, and its snapshot image ids, and a **`reports` block** carrying the analytical views (full scorecard benchmark table, the taxonomy breakdown - deepest genera, monotypic genera, family-coverage-by-order - the native-region grouping, and the threatened-taxa list). Plants with no live observation are excluded, matching `/plants` (T-56). The report structures are computed by a shared `reports.py` module that the web `/scorecard`, `/diversity/taxonomy`, `/diversity/regions`, `/scorecard/threatened`, and `/report` routes also use, so the phone reports match the web app exactly. No PlantNet key or other secrets are written to the bundle - only the garden area value, since it drives the density metric already shown on the dashboard.
+- **Images** are compressed for the phone: for each plant, the snapshot is resolved the same way the live app resolves it (`frames.plant_frame_refs` - pinned user photo > chosen thumbnail > most-recent framed observation), then the source JPEG (from `data/frames/` or `data/uploads/`) is re-encoded to two WebP sizes - a 320 px thumbnail for lists and a 640 px image for the plant detail view. Each zone also gets one 640 px WebP banner from its own snapshot (`frames.zone_frame_refs`), for the zone cards and the home specimen strip. A plant or zone with no resolvable source image has no image in the bundle and the viewer shows a pressed-leaf placeholder. Measured on the live dataset (~269 plants, 9 zones), the image bundle is roughly 20 MB.
+- **Typography** ships with the bundle: the same self-hosted faces as the main app (Fraunces display, Inter body, DM Mono for data/labels) are copied into `viewer/fonts/` and referenced by `@font-face`, so the viewer looks styled offline with no font CDN. The visual identity is a herbarium-plate treatment (warm paper ground, foliage + bark accents, a serif display face), not a flat single green.
+- The viewer is **read-only**: four tabs - Garden (a specimen-photo strip, count tiles, the three metrics, scorecard summary), Zones (each zone as a photo-banner card, its counts, its plants), Plants (searchable list, tap to a detail card with the full classification lineage Order->Family->Genus->Species, native-range chips, a monotypic-genus chip, per-zone counts, and the 640 px image), and Reports (the full scorecard table, threatened taxa, deepest genera, monotypic genera, native regions, and families-by-order coverage). Client-side name search only. No forms, no POST, no ingest, no edit controls.
+- **Refresh is manual**: re-running `garden export-viewer` regenerates the folder; the user reloads it on the phone to update. There is no live sync to the Spark (that would defeat the offline goal).
+- An acceptance test runs `export-viewer` against a seeded temp DB and asserts the folder is created with `index.html`, `data.json` (valid JSON with the expected top-level keys), `manifest.webmanifest`, and `sw.js`, and that a plant with a resolvable frame gets thumbnail and detail WebP files.
 
-Interlocks with REQ-047: in both, the unit is "a garden = a DB file".
+Interlocks with REQ-047: under future multi-garden, one exported viewer corresponds to one garden's DB file.
 
 ---
 

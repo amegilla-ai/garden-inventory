@@ -18,6 +18,10 @@ __pycache__/
 pipeline/outputs/
 pipeline/*/outputs/
 
+# Generated artefacts: the offline-viewer bundle (garden export-viewer writes
+# output/viewer/ - ~20 MB of WebP + data.json, regenerable, never hand-edited).
+/output/
+
 # Personal data - never publish. The whole experiments/ tree (recordings,
 # extracted frames, transcripts, raw LLM outputs) and pipeline/truth/
 # (ground truth with spoken phrases) derive from real garden videos.

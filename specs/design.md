@@ -993,6 +993,95 @@ The cross-run garden-context memory (REQ-039, REQ-040) has no editor pages
 yet - `/known-genera` and `/known-corrections` are backlog. The memory is
 computed and used during ingest; it is just not yet browsable.
 
+### Offline phone viewer export (REQ-048, T-81)
+
+`garden export-viewer [--out PATH]` produces a static, installable offline PWA
+copy of the inventory - a folder the user opens on an Android phone and adds to
+the home screen, browsable with the Spark powered off. It is a pure read of the
+database and the image caches; it never writes `garden.db` and never runs the
+pipeline, so the NO RE-INGEST rule does not gate it.
+
+`garden_inventory/export_viewer.py` builds the folder:
+
+```
+viewer/
+  index.html                app shell
+  app.js  app.css           vanilla-JS client (no framework, no CDN)
+  data.json                 the frozen inventory snapshot
+  manifest.webmanifest      PWA manifest + icons -> "Add to Home Screen"
+  sw.js                     service worker, precaches every file for offline
+  icons/                    PWA icons
+  img/thumb/<plant_id>.webp   320 px list thumbnails
+  img/detail/<plant_id>.webp  640 px detail images
+```
+
+**Data (`data.json`).** Computed at export time from the same helpers the live
+routes use, so the numbers match the dashboard exactly:
+
+- `collection` - the count tiles (genera / species / cultivars / plants / zones).
+- `metrics` - `biodiversity.metrics(rows)` (families, genera, regions, species, density).
+- `scorecard` - the summary figures from `biodiversity.scorecard(rows)`.
+- `zones` - one entry per location: name, `biodiversity.zone_counts` figures, and its plant list (plant id, display name, common name, family, count).
+- `plants` - every plant with a live observation (matching `/plants`, T-56): id, display name, genus/species/cultivar, common name, family, IUCN category, per-zone counts, whether an image was emitted.
+- `generated_at` - the export timestamp.
+
+Rows come from `routes/dashboard.py:_inventory_rows(conn, visible_only=False,
+min_conf=0)`; the plant list from the `/plants` query. No secrets are written -
+the PlantNet key is never read; only `garden_area_sqm` (already public on the
+dashboard) is used, to compute the density metric.
+
+**Images.** For each plant the snapshot is resolved with
+`frames.plant_frame_refs` (pinned user photo > chosen thumbnail > most-recent
+framed observation), which yields a `/frames/{run}/{ts_ms}` or
+`/observation-photos/{id}` URL. The exporter maps that URL back to a file on
+disk (the frame cache under `data/frames/<run>/glance/`, extracting from the
+source video if the frame is not cached, mirroring the `GET /frames` route; or
+the upload file for a pinned photo) and re-encodes it to two WebP sizes with
+Pillow - 320 px thumbnail (`img/thumb/<plant_id>.webp`), 640 px detail
+(`img/detail/<plant_id>.webp`). Each zone gets one 640 px banner
+(`img/zone/<index>.webp`) from its own `frames.zone_frame_refs` snapshot, keyed
+by the zone's position in the sorted list. A plant or zone with no resolvable
+source is emitted without an image and the client shows a pressed-leaf SVG
+placeholder. On the live dataset (~269 plants, 9 zones) the image bundle is
+~20 MB; WebP saves ~20-25% over JPEG at equal quality and every current Android
+browser renders it.
+
+**Typography.** The same self-hosted faces as the main app (Fraunces display,
+Inter body, DM Mono for data/labels) are copied from `static/fonts/` into
+`viewer/fonts/` and referenced by `@font-face`, so the viewer is fully styled
+offline with no font CDN. The visual identity is a herbarium-plate treatment -
+warm paper ground, foliage + bark accents, a serif display face - deliberately
+not the flat single green of an unstyled page. Both light and dark themes are
+defined at the token level.
+
+**Reports.** The viewer carries the same analytical views as the web app. A
+shared module `garden_inventory/reports.py` holds the pure computations - the
+family-coverage-by-order grid (`order_coverage` / `taxonomy_breakdown`), the
+deepest genera, the monotypic set, the native-region grouping (`region_groups`),
+and the threatened-taxa list (`threatened_plants`). These were lifted out of the
+`/diversity/taxonomy`, `/diversity/regions`, `/scorecard/threatened`, and
+`/report` routes, which now call the shared module - so the exporter and the web
+app produce identical report data from one source of truth. The exporter writes
+a `reports` block into `data.json`, and each plant gains `order` (derived from
+its family via the APG reference - there is no order column), `native_regions`,
+and a `monotypic` flag.
+
+**Client.** Four tabs - Garden (a specimen-photo strip, count tiles, metrics,
+scorecard summary), Zones (each zone as a photo-banner card with its counts and
+its plants), Plants (client-side name search -> a detail card with the full
+Order->Family->Genus->Species lineage, native-range chips, a monotypic chip,
+per-zone counts, and the 640 px image), and Reports (full scorecard table,
+threatened taxa, deepest genera, monotypic genera, native regions, families by
+order). Read-only: no forms, no POST, no ingest. The specimen strip leads with
+threatened taxa then samples the plant list at even strides so it spans A-Z
+rather than clustering on one genus. The static assets ship as package data
+under `garden_inventory/viewer_assets/` and are copied into the output folder;
+the `sw.js` precache list is generated to include `data.json`, the fonts, and
+every emitted image.
+
+**Refresh** is manual: re-run `export-viewer` and reload on the phone. There is
+no live sync to the Spark - that would defeat the offline goal.
+
 ---
 
 ## 7. Configuration (REQ-016)

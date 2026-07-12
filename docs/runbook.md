@@ -253,6 +253,67 @@ To correct a run's effect after the fact:
 - A manual observation lives on the shared "Manual additions" run (the video
   row has sha256 `__manual__`).
 
+## Offline phone viewer
+
+### `garden export-viewer` fails with "No database at data/garden.db" / `unable to open database file`
+
+- The default `DB_PATH` is the **relative** path `data/garden.db`, so it only
+  resolves when you run the command from the project root. Running it from
+  elsewhere (a common trap: after `cd output/viewer` to serve the last export)
+  makes it look for `data/garden.db` under that directory.
+- Fix: `cd` back to the project root before `garden export-viewer`, or set
+  `DB_PATH` to an absolute path to the `garden.db` you want to export.
+- The exporter now checks first and prints this as a clear message; an older
+  build raised a raw `sqlite3.OperationalError` here.
+
+### The exported viewer shows leaf placeholders instead of photos
+
+- A plant or zone gets no image when its snapshot cannot be resolved to a file:
+  the cached frame is gone and the source video is missing from `videos/`, or a
+  pinned user photo file was deleted. The viewer then shows a pressed-leaf
+  placeholder for that item - the rest of the bundle is unaffected.
+- Fix: restore the source video (or re-pin a photo) and re-export. To confirm
+  which items lack images, the export summary prints how many plants and zones
+  got images.
+
+### The phone won't offer "Add to Home screen" (only a bookmark)
+
+- Chrome installs a PWA only from a **secure context** - HTTPS or localhost. A
+  plain `http://<lan-ip>:PORT/` address often yields just a bookmark, not a
+  full install.
+- Fix: serve the folder over an HTTPS URL. The simplest is Tailscale Serve
+  (`tailscale serve --bg --https=443 http://127.0.0.1:8078` after starting a
+  local `http.server` on 8078), which gives an `https://<host>.ts.net/` URL the
+  phone can install from. A Tailscale IP is also treated as secure by Chrome.
+
+### Photos are missing after turning Wi-Fi off (they showed while online)
+
+- The photos precache in the **background** after the app first appears, and
+  the plant list uses lazy loading (images fetch as they scroll into view). If
+  Wi-Fi goes off before the background download finishes, the not-yet-fetched
+  images are not on the phone.
+- Fix: on the first visit, leave it on the network for a bit, or scroll through
+  the plant list once, before going offline. Anything viewed while online is
+  cached; the full set finishes in the background given a little time.
+- This is expected pacing, not the old bug. The service worker caches images
+  individually now (best-effort), so a single failed request no longer discards
+  the whole cache - and the app shell, data, and fonts always cache atomically,
+  so the viewer itself works offline immediately.
+
+### Changing the home-screen icon
+
+- Default is a botanical leaf glyph generated at export. Use your own with
+  `garden export-viewer --icon path/to/image.png` (centre-cropped to a square).
+- After re-exporting, the phone keeps the old icon until you reload the app (or
+  remove and re-add the home-screen shortcut) - Android caches the manifest.
+
+### The phone viewer shows stale data after editing the inventory
+
+- Expected. The viewer is a point-in-time export with no live sync - that is
+  what lets it work with the server off. Re-run `garden export-viewer` and
+  reload the app on the phone (the service worker's cache name is stamped per
+  export, so a reload picks up the new bundle).
+
 ## Logs
 
 - `garden serve` writes structured logs to stderr
