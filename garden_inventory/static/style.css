@@ -825,6 +825,13 @@ table.zones a:hover { color: var(--bloom); }
 @media (max-width: 48rem) {
   .identity-row { grid-template-columns: 1fr; }
 }
+/* Plant story notes - a readable full-width prose block, not a table cell.
+   Constrained to a comfortable line length for reading. */
+.story-body { max-width: 44rem; }
+.story-body p { margin: 0 0 0.9rem; line-height: 1.6; }
+.story-body p:last-child { margin-bottom: 0; }
+.story-body h4 { margin: 1.2rem 0 0.5rem; }
+.story-body a { text-decoration: underline; }
 .plant-gallery {
   display: grid;
   /* Fixed-max columns so a single photo is a sensible tile, not a

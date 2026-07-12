@@ -29,6 +29,7 @@ Quick lookup for what's in this journal. Search the section heading + entry titl
 
 ### Decisions
 
+- 2026-07-12 - Gemma serving moved from llama.cpp to vLLM. Thermal shutdown under `llama-server`; switched to the spark-vllm-docker `gemma4-26b-a4b` recipe (FP8, port 8000). Config-only via `.env` `LLM_BASE_URL`/`LLM_MODEL`; llama.cpp on :8060 is the fallback. Vision on vLLM unverified.
 - 2026-07-12 - Viewer reports + shared `reports.py` (REQ-048, T-81 cont). Added a 4th "Reports" tab to the offline viewer carrying the web app's analytical views: full scorecard table, threatened taxa, deepest genera, monotypic genera, native regions, and family-coverage-by-order. Each plant gained order (derived from family via the APG reference - no order column exists), native regions, and a monotypic flag, shown as a classification lineage + chips on the detail card. To keep the phone numbers matching the web app, lifted the report computations (`order_coverage`, `taxonomy_breakdown`, `region_groups`, `threatened_plants`) out of the diversity / scorecard / report routes into a shared pure-function module `garden_inventory/reports.py`; those routes now call it, so there is one source of truth. Also: the home specimen strip now leads with threatened taxa then samples A-Z (was the first 12 alphabetically = all A-genus). `data.json` grew 92 KB -> ~180 KB (still text-only, no new images).
 - 2026-07-12 - Offline phone viewer (REQ-048, T-81) - resolved the deferred export shape. Chose static export (an installable offline PWA folder built by `garden export-viewer`) over the ship-the-DB-and-run-the-app-in-read-only-mode shape, because the target is an Android phone with the Spark powered off: static files + a service worker are fully offline, the app-mode shape needs Python running and the Spark reachable. Static files also make read-only structural, not a mode flag. `data.json` is computed at export via the existing `biodiversity` + dashboard/plants helpers so the numbers match the live dashboard. Photos compressed to two WebP sizes per plant (320 px thumb / 640 px detail) via Pillow - ~20 MB on the live dataset. Manual refresh (re-export + reload); no live sync (would defeat offline). Pure read of `garden.db` / `data/frames/` / `data/uploads/` - the NO RE-INGEST rule does not gate it.
 - 2026-06-21 - Report page (REQ-045, T-79) and CSV export (REQ-062, T-80) built. Report at `/report` combines count tiles, diversity benchmarks, taxonomic breakdown, and threatened taxa with thumbnails. Print-to-PDF via browser (no server deps). CSV at `/export/plants.csv` (stdlib csv, live inventory only). Nav strip shuffle bug fixed: strip order was frozen at query time; now persisted in `app_settings` as `nav_strip_plant_order` JSON and re-randomised on `shuffle_all_thumbnails`. Genus filter added to `/plants?genus=` mirroring existing family filter. Back-links from filtered plant list point to `/diversity/taxonomy` not `/plants`. Report thumbnails use eager loading (no `loading="lazy"`) so browser print-to-PDF captures all images.
@@ -314,6 +315,20 @@ a `sold` log entry. Auto-watering integrations. Multi-user. Cross-run
 voiceprint matching of the keeper.
 
 ### garden-inventory
+
+### 2026-07-12 - Gemma serving moved from llama.cpp to vLLM
+
+The Spark thermally shut down mid-session under the llama.cpp `llama-server`.
+Switched the Gemma 4 26B-A4B backend to vLLM using the existing
+spark-vllm-docker recipe `gemma4-26b-a4b` (FP8 online quant, port 8000,
+`google/gemma-4-26B-A4B-it`, container `vllm-node-tf5`, solo `-tp 1`). The app
+reads the endpoint from `.env` (`LLM_BASE_URL` / `LLM_MODEL`), so this was a
+config change, not code; removing those two lines falls back to llama.cpp on
+:8060. Also updated the standalone `scripts/plant_stories.py` constants and the
+`pipeline/{parse,resolve,test}.py` click defaults to :8000 / the HF model id.
+Not verified: vision (the locate stage) on vLLM - check an image request
+before the next ingest. Launch and health-check commands are in
+`docs/runbook.md` ("Launch the Gemma server").
 
 ### 2026-06-04 - Taxonomic breakdown page (REQ-063, T-80) and its family-view iterations
 

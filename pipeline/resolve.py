@@ -1814,8 +1814,8 @@ def run(
     type=click.Path(exists=True, file_okay=False, path_type=Path),
 )
 @click.option("--out", "out_dir", default=None, type=click.Path(file_okay=False, path_type=Path))
-@click.option("--model", default="gemma-4-26b-a4b")
-@click.option("--base-url", default="http://127.0.0.1:8060/v1")
+@click.option("--model", default="google/gemma-4-26B-A4B-it")
+@click.option("--base-url", default="http://127.0.0.1:8000/v1")
 def main(mentions_dir: Path, e03_path: Path | None, out_dir: Path | None,
          model: str, base_url: str) -> None:
     mentions_dir = mentions_dir.resolve()

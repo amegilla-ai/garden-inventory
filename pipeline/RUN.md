@@ -14,13 +14,17 @@ cd ~/Projects/garden-apps/inventory/pipeline
 
 The PlantNet API key is loaded automatically from `inventory/.env` (gitignored). If you want to override per-shell, `export PLANTNET_API_KEY=...` takes precedence.
 
-## 1. Confirm Gemma server is up on :8060
+## 1. Confirm Gemma server is up on :8000 (vLLM)
 
 ```bash
-curl -s http://127.0.0.1:8060/v1/models | head -c 200
+curl -s http://127.0.0.1:8000/v1/models | head -c 300
 ```
 
-If you see `"Loading model"` or no response, wait for the server to finish loading (or relaunch per `scripts/launch-llm.sh` once T-01 lands; for now the existing pattern is `~/Projects/improvz/scripts/launch-llama-cpp-gemma.sh`) before continuing.
+If no response, launch it (see `docs/runbook.md` "Launch the Gemma server"):
+
+```bash
+~/vllm/spark-vllm-docker/run-recipe.sh gemma4-26b-a4b --solo
+```
 
 ## 2. Dry-run the plan (prints commands, no execution)
 

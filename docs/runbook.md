@@ -125,6 +125,29 @@
 
 ## Models
 
+### Launch the Gemma server (vLLM, current default since 2026-07-12)
+
+Switched from llama.cpp after a thermal shutdown. `.env` points the app at
+vLLM via `LLM_BASE_URL` / `LLM_MODEL`.
+
+```bash
+~/vllm/spark-vllm-docker/run-recipe.sh gemma4-26b-a4b --solo
+```
+
+Verify it is up (model name should be `google/gemma-4-26B-A4B-it`):
+
+```bash
+curl -s http://127.0.0.1:8000/v1/models | head -c 300
+```
+
+- Recipe: `~/vllm/spark-vllm-docker/recipes/gemma4-26b-a4b.yaml` (FP8 online
+  quant, port 8000, container `vllm-node-tf5`; solo mode sets `-tp 1`)
+- The model is already in the HF cache (`models--google--gemma-4-26B-A4B-it`)
+- Tool calling is on (`--tool-call-parser gemma4`) - `scripts/plant_stories.py`
+  relies on it
+- To fall back to llama.cpp: remove the `LLM_BASE_URL` / `LLM_MODEL` lines
+  from `.env` and run `scripts/launch-llm.sh` (port 8060)
+
 ### LLM parse returning garbage
 
 - Check the LLM is alive: `curl $LLM_BASE_URL/models`

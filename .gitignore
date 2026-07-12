@@ -42,3 +42,5 @@ plant_list.txt
 # Stray screenshots dropped in the repo root (design refs belong in specs/)
 # Stray screenshots dropped in the repo root (design refs belong in specs/)
 /image*.png
+/output/viewer/key.pem
+/output/viewer/cert.pem

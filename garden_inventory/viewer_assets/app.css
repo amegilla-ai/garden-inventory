@@ -261,6 +261,10 @@ h2.section::after { content: ""; flex: 1; height: 1px; background: var(--hair); 
 .notes-card { padding: 4px 15px 12px; }
 .note { margin: 12px 0 0; line-height: 1.5; }
 .note.obs { padding-left: 12px; border-left: 2px solid var(--fern); color: var(--muted); }
+.story-body p { margin: 0 0 10px; line-height: 1.55; }
+.story-body p:last-child { margin-bottom: 0; }
+.story-body h4 { margin: 14px 0 6px; }
+.story-body a { text-decoration: underline; }
 .note-where { display: block; font-family: var(--mono); font-size: .62rem;
   letter-spacing: .1em; text-transform: uppercase; color: var(--fern); margin-bottom: 2px; }
 

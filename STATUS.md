@@ -304,9 +304,14 @@ inventory/
 
 - **Python venv:** `source ~/Projects/.venv/bin/activate` before anything
   that imports project deps. Python is `python3`.
-- **LLM + VLM:** one llama.cpp `llama-server` on `:8060` serving Gemma 4
-  26B-A4B (multimodal via `--mmproj`). Launch with `scripts/launch-llm.sh`.
-  The user starts the server.
+- **LLM + VLM:** vLLM on `:8000` serving `google/gemma-4-26B-A4B-it` (FP8
+  online quant), via the spark-vllm-docker recipe (switched 2026-07-12 after
+  a thermal shutdown under llama.cpp). Launch:
+  `~/vllm/spark-vllm-docker/run-recipe.sh gemma4-26b-a4b --solo`.
+  `.env` sets `LLM_BASE_URL` / `LLM_MODEL`; remove those lines to fall back
+  to llama.cpp on `:8060` (`scripts/launch-llm.sh`). The user starts the
+  server. Vision (the locate stage) is untested on vLLM - verify with an
+  image request before the next ingest.
 - **Transcription:** `whisper-timestamped` (openai-whisper + DTW), GPU,
   model `large-v3`.
 - **PlantNet:** `PLANTNET_API_KEY` in `.env`. Daily limit 500; a warning

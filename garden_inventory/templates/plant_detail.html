@@ -73,7 +73,6 @@
       <dt>Common name</dt><dd>{{ plant.common_name or '-' }}</dd>
       {% if plant.family %}<dt>Family</dt><dd>{{ plant.family }}</dd>{% endif %}
       {% if plant.iucn_category %}<dt>IUCN</dt><dd>{{ plant.iucn_category }}</dd>{% endif %}
-      {% if plant.notes %}<dt>Notes</dt><dd>{{ plant.notes }}</dd>{% endif %}
     </dl>
   </div>
 
@@ -115,6 +114,13 @@
   </div>
   {% endif %}
 </section>
+
+{% if plant.notes %}
+<section class="plant-notes">
+  <h2>Notes</h2>
+  <div class="story-body">{{ plant.notes | story_md | safe }}</div>
+</section>
+{% endif %}
 
 <section>
   <h2>Per-location summary</h2>

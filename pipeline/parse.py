@@ -443,8 +443,8 @@ def run(transcript_doc: dict, model: str, base_url: str) -> tuple[ParseResult, d
     type=click.Path(exists=True, file_okay=False, path_type=Path),
 )
 @click.option("--out", "out_dir", required=True, type=click.Path(file_okay=False, path_type=Path))
-@click.option("--model", default="gemma-4-26b-a4b")
-@click.option("--base-url", default="http://127.0.0.1:8060/v1")
+@click.option("--model", default="google/gemma-4-26B-A4B-it")
+@click.option("--base-url", default="http://127.0.0.1:8000/v1")
 def main(e01_path: Path, out_dir: Path, model: str, base_url: str) -> None:
     e01_path = e01_path.resolve()
     out_dir = out_dir.resolve()

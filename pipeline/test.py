@@ -107,8 +107,8 @@ def main() -> int:
                          "(default: continue, score gaps as 'unscored')")
     ap.add_argument("--canonical-truth", type=Path, default=CANONICAL_TRUTH,
                     help=f"Canonical truth file (default: {CANONICAL_TRUTH})")
-    ap.add_argument("--model", default="gemma-4-26b-a4b")
-    ap.add_argument("--base-url", default="http://127.0.0.1:8060/v1")
+    ap.add_argument("--model", default="google/gemma-4-26B-A4B-it")
+    ap.add_argument("--base-url", default="http://127.0.0.1:8000/v1")
     args = ap.parse_args()
 
     if args.mentions:

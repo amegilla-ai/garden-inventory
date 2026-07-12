@@ -8,6 +8,29 @@ const esc = (s) =>
   String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+// Render the small Markdown subset the plant stories use (paragraphs,
+// ## headings, **bold**, *italic*, [text](url) links). Escapes first, then
+// only re-introduces the whitelisted tags, so it is safe. Mirrors the web
+// app's garden_inventory/story_md.py so both surfaces match.
+const storyMd = (md) => {
+  if (!md) return "";
+  const inline = (t) =>
+    t
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,
+        '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/(^|[^*])\*([^*]+)\*(?!\*)/g, "$1<em>$2</em>");
+  return md.trim().split(/\n\s*\n/).map((block) => {
+    block = block.trim();
+    const h = block.match(/^(#{1,6})\s+(.*)$/);
+    if (h) {
+      const lvl = Math.min(h[1].length + 2, 6);
+      return `<h${lvl}>${inline(esc(h[2]))}</h${lvl}>`;
+    }
+    return "<p>" + block.split("\n").map((ln) => inline(esc(ln))).join("<br>") + "</p>";
+  }).join("");
+};
+
 // A pressed-leaf glyph for the placeholder - suits a herbarium, unlike an emoji.
 const LEAF = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
   '<path d="M20 4C9 4 4 9 4 20c11 0 16-5 16-16Z" stroke="currentColor" stroke-width="1.5"/>' +
@@ -212,7 +235,7 @@ function renderPlant(id) {
   // `esc` then turn newlines into <br> so typed line breaks survive.
   const asText = (s) => esc(s).replace(/\n/g, "<br>");
   let notes = "";
-  if (p.notes) notes += `<p class="note">${asText(p.notes)}</p>`;
+  if (p.notes) notes += `<div class="note story-body">${storyMd(p.notes)}</div>`;
   (p.obs_notes || []).forEach((o) => {
     const where = o.zone ? `<span class="note-where">${esc(o.zone)}</span>` : "";
     notes += `<p class="note obs">${where}${asText(o.note)}</p>`;

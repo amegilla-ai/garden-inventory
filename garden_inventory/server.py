@@ -25,10 +25,12 @@ from fastapi.templating import Jinja2Templates
 from garden_inventory.config import get_settings
 from garden_inventory.db import connect
 from garden_inventory.nav import nav_counts, nav_strip_frames
+from garden_inventory.story_md import render as render_story_md
 from garden_inventory.worker import worker_loop
 
 _PKG_DIR = Path(__file__).parent
 _TEMPLATES = Jinja2Templates(directory=str(_PKG_DIR / "templates"))
+_TEMPLATES.env.filters["story_md"] = render_story_md
 
 
 def _asset_version() -> int:
