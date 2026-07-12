@@ -129,9 +129,10 @@ and `plantnet_api_key` (T-63), species-density row on the scorecard
 1.0.0 (source-available - see `LICENSE.md`).
 
 **Docs** - current as of 2026-07-12: `README.md`, `LICENSE.md`, `STATUS.md`,
-`docs/user-guide.md`, `docs/runbook.md`, `docs/glossary.md`, and
-`specs/design.md` refreshed against the built system (the offline phone
-viewer is documented in all of them).
+`docs/user-guide.md`, `docs/runbook.md`, `docs/glossary.md`,
+`docs/plant-stories-pipeline.md`, and `specs/design.md` refreshed against the
+built system (the offline phone viewer is documented in all of them). The vLLM
+serving switch is reflected in the README, user-guide, runbook, and journal.
 
 ---
 
@@ -196,6 +197,20 @@ User-requested future actions (2026-07-09):
   observation notes in a hidden field. Now `/mentions/{id}` has an editable
   "Notes for this sighting" textarea, and the offline viewer shows the plant
   note + per-sighting notes (with zone) read-only on the plant card.
+- **Plant stories researched and loaded** (2026-07-12). A four-step research
+  pipeline (`scripts/plant_stories.py`, `plant_news_stories.py`,
+  `plant_combine_stories.py`, `load_stories_to_notes.py`; see
+  `docs/plant-stories-pipeline.md`) produced a botanical + news/discovery story
+  per species, merged them de-duplicated into `docs/plant-combined-stories.md`,
+  and loaded them into `plants.notes` (294 rows; DB backed up first). Notes now
+  render as Markdown - full-width "Notes" section on the web plant page via new
+  `garden_inventory/story_md.py`, matching `storyMd` in the viewer's `app.js`.
+  Observation-level notes remain empty (none ever entered; parser never emits
+  them) so the phone's per-sighting notes show nothing - by data, not by bug.
+- **LLM serving switched to vLLM** (2026-07-12). Gemma now served by vLLM on
+  `:8000` (spark-vllm-docker recipe `gemma4-26b-a4b`, FP8) after a thermal
+  shutdown under llama.cpp; `.env` sets `LLM_BASE_URL`/`LLM_MODEL`, llama.cpp on
+  `:8060` is the fallback. Vision on vLLM unverified. See runbook + journal.
 
 
 Deferred / open backlog:
@@ -254,8 +269,9 @@ cd ~/Projects/garden-apps/inventory && source ~/Projects/.venv/bin/activate
 garden serve --port 8077
 ```
 
-`scripts/dev-restart.sh` restarts a running server cleanly. The LLM server on
-`:8060` is only needed for an ingest, not for browsing. For development with a
+`scripts/dev-restart.sh` restarts a running server cleanly. The LLM server
+(vLLM on `:8000`, or llama.cpp on `:8060`) is only needed for an ingest, not
+for browsing. For development with a
 throwaway DB, point `DB_PATH` at a different file and `garden init-db` it -
 never rebuild the live `data/garden.db`.
 

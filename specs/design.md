@@ -1101,7 +1101,17 @@ Notes that are not obvious from `.env.example`:
 
 ### Launching the model server
 
-`llama-server` is launched separately from this app via `scripts/launch-llm.sh`. Pattern:
+The model server is launched separately from this app; the app reaches it via `LLM_BASE_URL` / `LLM_MODEL` (`.env`). Two backends are set up (switched to vLLM as the default 2026-07-12 after a thermal shutdown under llama.cpp - see journal):
+
+**vLLM (current default, port 8000).** Via the spark-vllm-docker recipe:
+
+```bash
+~/vllm/spark-vllm-docker/run-recipe.sh gemma4-26b-a4b --solo
+```
+
+Serves `google/gemma-4-26B-A4B-it` (FP8 online quant). Vision on vLLM is unverified against a live ingest.
+
+**llama.cpp (fallback, port 8060).** Remove `LLM_BASE_URL` / `LLM_MODEL` from `.env` to fall back. `scripts/launch-llm.sh` wraps:
 
 ```bash
 ~/llama.cpp/build/bin/llama-server \
@@ -1110,8 +1120,6 @@ Notes that are not obvious from `.env.example`:
   -c 32768 -np 2 \
   -ngl 99 --jinja -fa on
 ```
-
-This project ships a convenience launcher at `scripts/launch-llm.sh` that wraps the above with a pinned model path and port 8060.
 
 ---
 

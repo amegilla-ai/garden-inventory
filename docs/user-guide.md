@@ -159,7 +159,10 @@ The quality of the inventory depends on the recording. While walking:
    default.
 5. Press **Queue ingest job**. You land on `/jobs`.
 
-The LLM server on `:8060` must be running for an ingest.
+The LLM server must be running for an ingest - vLLM on `:8000` (the current
+default; launch with `~/vllm/spark-vllm-docker/run-recipe.sh gemma4-26b-a4b
+--solo`), or llama.cpp on `:8060` (fallback). See the README's "Model server"
+section.
 
 ### Watch a job and read the result
 

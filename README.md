@@ -85,35 +85,36 @@ this; no separate build is needed.
 ### Model server
 
 The parse and vision stages call a local OpenAI-compatible model server. Any
-such server works; the project runs llama.cpp's `llama-server` with Gemma 4
-26B-A4B, a multimodal model whose vision projector also serves the
-plant-bounding-box stage.
+such server works; the project runs Gemma 4 26B-A4B, a multimodal model whose
+vision also serves the plant-bounding-box stage. Two serving paths are set up,
+selected by `LLM_BASE_URL` / `LLM_MODEL` in `.env` (see Configuration):
 
-Download the model files from Hugging Face - the quantised GGUF and its
+**vLLM (current default, port 8000).** The app's `.env` points here. Uses the
+spark-vllm-docker recipe (FP8 online quantisation):
+
+```bash
+~/vllm/spark-vllm-docker/run-recipe.sh gemma4-26b-a4b --solo
+curl -s http://127.0.0.1:8000/v1/models | head -c 200   # verify
+```
+
+The model (`google/gemma-4-26B-A4B-it`) downloads to the Hugging Face cache on
+first run. Note: vision (the locate stage) on vLLM is not yet verified against
+a live ingest - confirm an image request works before relying on it.
+
+**llama.cpp (fallback, port 8060).** Remove the `LLM_BASE_URL` / `LLM_MODEL`
+lines from `.env` to fall back to this. Download the quantised GGUF and its
 multimodal projector:
-
-- GGUF: [`unsloth/gemma-4-26b-a4b-it-gguf`](https://huggingface.co/unsloth/gemma-4-26b-a4b-it-gguf)
-  - the `gemma-4-26B-A4B-it-UD-Q4_K_XL.gguf` file
-- Multimodal projector: the `mmproj-BF16.gguf` file from the same repository
 
 ```bash
 pip install huggingface_hub
 huggingface-cli download unsloth/gemma-4-26b-a4b-it-gguf \
   gemma-4-26B-A4B-it-UD-Q4_K_XL.gguf mmproj-BF16.gguf
+scripts/launch-llm.sh                       # uses the cached GGUF on :8060
 ```
 
-Then start the server. `scripts/launch-llm.sh` runs `llama-server` on port
-8060 with the multimodal projector wired in; it picks the GGUF up from the
-Hugging Face cache by default, or takes a path as its first argument:
-
-```bash
-scripts/launch-llm.sh                       # uses the cached GGUF
-scripts/launch-llm.sh /path/to/model.gguf   # or an explicit path
-```
-
-The script expects `llama-server` at `~/llama.cpp/build/bin/`; set `LLAMA_BIN`
-if yours is elsewhere. A different model or server is fine - point
-`LLM_BASE_URL` / `VLM_BASE_URL` (see Configuration) at it.
+`scripts/launch-llm.sh` expects `llama-server` at `~/llama.cpp/build/bin/`; set
+`LLAMA_BIN` if yours is elsewhere. Any other model or server is fine too - just
+point `LLM_BASE_URL` / `VLM_BASE_URL` at it.
 
 ## Running the web app
 
@@ -211,9 +212,11 @@ All configuration is through environment variables, with sensible defaults.
 Copy `.env.example` to `.env` and set what you need:
 
 - `DB_PATH` - inventory database file
-- `LLM_BASE_URL` - OpenAI-compatible endpoint for the parse calls
-  (default `http://127.0.0.1:8060/v1`)
-- `LLM_MODEL` - model name the server reports
+- `LLM_BASE_URL` - OpenAI-compatible endpoint for the parse calls. The shipped
+  `.env` sets `http://127.0.0.1:8000/v1` (vLLM); the built-in code default if
+  unset is `http://127.0.0.1:8060/v1` (llama.cpp). See Model server above.
+- `LLM_MODEL` - model name the server reports (`google/gemma-4-26B-A4B-it`
+  on vLLM)
 - `VLM_BASE_URL` / `VLM_MODEL` - multimodal endpoint (defaults to the LLM
   endpoint if unset)
 - `PLANTNET_API_KEY` - your PlantNet key
