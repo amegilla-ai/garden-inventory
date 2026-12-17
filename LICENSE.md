@@ -1,6 +1,6 @@
 # License
 
-Copyright 2026 amegilla-ai (garden-inventory).
+Copyright 2026 Haidi Jenkin (garden-inventory).
 
 This project is **source-available, not open source**. It is licensed under
 the **PolyForm Noncommercial License 1.0.0** (full text below).
@@ -59,7 +59,7 @@ URL for them above, as well as copies of any plain-text lines
 beginning with `Required Notice:` that the licensor provided
 with the software. For example:
 
-> Required Notice: Copyright 2026 amegilla-ai (garden-inventory)
+> Required Notice: Copyright 2026 Haidi Jenkin (garden-inventory)
 
 ## Changes and New Works License
 
